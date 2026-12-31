@@ -416,14 +416,16 @@ impl Render for Servers {
         let left = col()
             .child(set("servers").rows(servers).rows(xvii).row(more))
             .child(self.aliases(window, cx));
-        let right = col().children(here.map(|p| self.shelf(&p, &l, cx))).child(
-            quiet(
-                "a click picks the model for new chats, a star puts it on top",
-                &l,
+        let right = col().children(here.map(|p| {
+            col().child(self.shelf(&p, &l, cx)).child(
+                quiet(
+                    "a click picks the model for new chats, a star puts it on top",
+                    &l,
+                )
+                .px(u(6.))
+                .pb(u(14.)),
             )
-            .px(u(6.))
-            .pb(u(14.)),
-        );
+        }));
         two(window, left, right)
     }
 }
