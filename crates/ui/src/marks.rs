@@ -294,6 +294,7 @@ pub struct Swap {
     size: f32,
     weight: FontWeight,
     shines: bool,
+    middle: bool,
 }
 pub fn swap(id: impl Into<ElementId>, text: impl Into<SharedString>, color: Hsla) -> Swap {
     Swap {
@@ -303,9 +304,15 @@ pub fn swap(id: impl Into<ElementId>, text: impl Into<SharedString>, color: Hsla
         size: 13.,
         weight: FontWeight::SEMIBOLD,
         shines: false,
+        middle: false,
     }
 }
 impl Swap {
+    /// it stands in the middle of its place
+    pub fn middle(mut self) -> Self {
+        self.middle = true;
+        self
+    }
     pub fn size(mut self, n: f32) -> Self {
         self.size = n;
         self
@@ -364,6 +371,7 @@ impl RenderOnce for Swap {
                 .whitespace_nowrap()
                 .overflow_hidden()
                 .text_ellipsis()
+                .when(self.middle, |d| d.text_center())
                 .child(t)
         };
         div()

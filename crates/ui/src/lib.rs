@@ -12,6 +12,7 @@ pub mod motion;
 pub mod prose;
 pub mod scaled;
 pub mod scroll;
+pub mod sets;
 #[cfg(all(feature = "shots", target_os = "linux"))]
 pub mod shots;
 pub mod words;

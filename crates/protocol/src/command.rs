@@ -2,7 +2,7 @@
 use serde::Serialize;
 use serde_json::Value;
 
-use crate::{Given, Mode, ReplyDraft, Text, When};
+use crate::{Given, Mode, Profile, ReplyDraft, Text};
 
 /// The name of a chat. An empty one is a chat that does not exist yet.
 pub type Chat = Text;
@@ -332,6 +332,7 @@ pub enum JobAct {
     Skip {
         id: Text,
         seal: Text,
+        on: bool,
     },
     Run {
         id: Text,
@@ -381,11 +382,42 @@ pub fn answers(rows: impl IntoIterator<Item = (Text, Given, bool)>) -> Value {
         })
         .collect()
 }
-/// A plan in time as the engine takes it.
-pub fn job(title: &str, prompt: &str, when: &When, minutes: Option<u64>) -> Value {
-    serde_json::json!({"title": title, "prompt": prompt, "when": when, "limits": {"minutes": minutes}})
+/// A way to work as the engine takes it.
+pub fn profile(p: &Profile) -> Value {
+    let mut v = serde_json::json!({"id": p.id, "name": p.name, "limits": {}});
+    if let Some(m) = p.mode {
+        v["mode"] = m.word().into()
+    }
+    let words = [
+        ("model", &p.model),
+        ("effort", &p.effort),
+        ("compact", &p.compact),
+        ("workers", &p.workers),
+    ];
+    for (name, word) in words {
+        if !word.is_empty() {
+            v[name] = Value::from(&**word)
+        }
+    }
+    let l = p.limits.clone().unwrap_or_default();
+    for (name, n) in [
+        ("steps", l.steps),
+        ("minutes", l.minutes),
+        ("tokens", l.tokens),
+    ] {
+        if let Some(n) = n {
+            v["limits"][name] = n.into()
+        }
+    }
+    let list = |all: &[Text]| all.iter().map(|t| Value::from(&**t)).collect::<Value>();
+    if let Some(tools) = &p.tools {
+        v["tools"] = list(tools)
+    }
+    if !p.skills.is_empty() {
+        v["skills"] = list(&p.skills)
+    }
+    v
 }
-
 macro_rules! asks {
     ($($t:ident $v:ident),*) => {$(
         impl Default for $t {

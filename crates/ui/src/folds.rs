@@ -269,7 +269,6 @@ pub struct Fold {
     mark: Option<Kind>,
     danger: bool,
     open: bool,
-    first: bool,
     on: Option<bool>,
     flip: Option<Click>,
     switch: Option<Flip>,
@@ -286,7 +285,6 @@ pub fn fold(id: impl Into<ElementId>, title: impl Into<SharedString>, open: bool
         mark: None,
         danger: false,
         open,
-        first: false,
         on: None,
         flip: None,
         switch: None,
@@ -314,11 +312,6 @@ impl Fold {
     }
     pub fn danger(mut self, on: bool) -> Self {
         self.danger = on;
-        self
-    }
-    /// nothing is above it
-    pub fn first(mut self, on: bool) -> Self {
-        self.first = on;
         self
     }
     pub fn on_flip(mut self, f: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static) -> Self {
@@ -470,17 +463,6 @@ impl RenderOnce for Fold {
                     .rounded(u(16.))
                     .bg(l.accent.alpha(back)),
             )
-            .when(!self.first, |d| {
-                d.child(
-                    div()
-                        .absolute()
-                        .top_0()
-                        .left(u(18.))
-                        .right(u(18.))
-                        .h(px(1.))
-                        .bg(l.line),
-                )
-            })
             .child(head)
             .when_some(inside, |d, inside| {
                 d.child(unfold(ElementId::from(("fold", k)), reveal, inside))

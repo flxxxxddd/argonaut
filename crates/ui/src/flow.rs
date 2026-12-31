@@ -4,7 +4,7 @@ use std::{collections::HashMap, time::Instant};
 
 use gpui::{prelude::*, *};
 
-use crate::kit::{at, u};
+use crate::kit::{at, own, u};
 use crate::motion::{self, Ease};
 use crate::scroll::{Roll, scroller};
 
@@ -44,6 +44,8 @@ pub struct Flow<T> {
     aside: f32,
     high: f32,
     begun: bool,
+    /// the line that has a light behind it, and the colour of that
+    pub lit: Option<(usize, Hsla)>,
 }
 impl<T> Flow<T> {
     pub fn new(gap: f32, aside: f32) -> Self {
@@ -56,6 +58,7 @@ impl<T> Flow<T> {
             aside,
             high: 0.,
             begun: false,
+            lit: None,
         }
     }
     /// How high all of it is.
@@ -149,13 +152,32 @@ impl<T> Flow<T> {
                 .h(u(high))
         };
         let mut all = vec![];
+        let id = id.into();
+        // one light for all of them: it goes to where it is wanted
+        if let Some((l, color)) = self.lit.and_then(|(i, c)| Some((self.lines.get(i)?, c))) {
+            let k = own(&id, window);
+            let y = self.places.get(&l.key).map_or(0., Place::now);
+            let y = motion::go(motion::key((k, "lit")), y, 180., Ease::InOut);
+            all.push(
+                div()
+                    .absolute()
+                    .top(u(y))
+                    .left_0()
+                    .w_full()
+                    .h(u(l.high))
+                    .rounded(u(15.))
+                    .bg(color)
+                    .into_any_element(),
+            )
+        }
         for g in self.gone.iter().filter(|g| seen(g.y, g.line.high)) {
             let away = motion::after(g.at, 0., 180., Ease::In);
             all.push(
                 place(g.line.key, g.y, g.line.high)
                     .left(u(if self.aside == 0. { 0. } else { -40. * away }))
                     .opacity(1. - motion::after(g.at, 0., 150., Ease::Out))
-                    .child(line(&g.line, window)),
+                    .child(line(&g.line, window))
+                    .into_any_element(),
             )
         }
         for l in &self.lines {
@@ -176,7 +198,7 @@ impl<T> Flow<T> {
                     Ease::Out,
                 ))
             }
-            all.push(it.child(line(l, window)))
+            all.push(it.child(line(l, window)).into_any_element())
         }
         let body = div().w_full().relative().h(u(self.high)).children(all);
         scroller(id, &self.roll, color, body, window)

@@ -28,6 +28,16 @@ pub fn one_line(s: &str) -> String {
     s.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
+/// letters stay as they are written: `--check` is no dash and a check
+pub fn letters() -> FontFeatures {
+    static OFF: std::sync::LazyLock<FontFeatures> = std::sync::LazyLock::new(|| {
+        FontFeatures(std::sync::Arc::new(vec![
+            ("calt".into(), 0),
+            ("liga".into(), 0),
+        ]))
+    });
+    OFF.clone()
+}
 /// how wide a line of text is, in the lengths of `u`
 pub fn measure(text: &str, size: f32, weight: FontWeight, window: &Window) -> f32 {
     if text.is_empty() {
@@ -175,6 +185,7 @@ pub struct Btn {
     about: SharedString,
     focus: Option<FocusHandle>,
     drawn: Option<AnyElement>,
+    after: Option<(SharedString, f32, Hsla, f32)>,
     click: Option<Click>,
 }
 
@@ -202,11 +213,23 @@ pub fn btn(id: impl Into<ElementId>) -> Btn {
         about: "".into(),
         focus: None,
         drawn: None,
+        after: None,
         click: None,
     }
 }
 
 impl Btn {
+    /// one more icon behind the text, turned by degrees
+    pub fn icon_after(
+        mut self,
+        name: impl Into<SharedString>,
+        size: f32,
+        ink: Hsla,
+        turn: f32,
+    ) -> Self {
+        self.after = Some((name.into(), size, ink, turn));
+        self
+    }
     /// a picture of your own in the place of an icon
     pub fn drawn(mut self, face: impl IntoElement) -> Self {
         self.drawn = Some(face.into_any_element());
@@ -320,7 +343,8 @@ impl Btn {
             } else {
                 self.icon_size + 7.
             };
-            (measure(&text, self.font, FontWeight::SEMIBOLD, window) + 1. + icon + self.pad)
+            let after = self.after.as_ref().map_or(0., |a| a.1 + 7.);
+            (measure(&text, self.font, FontWeight::SEMIBOLD, window) + 1. + icon + after + self.pad)
                 .max(self.least)
                 .min(self.most)
         })
@@ -389,6 +413,9 @@ impl RenderOnce for Btn {
                     .text_size(u(self.font))
                     .text_color(ink),
                 )
+            })
+            .when_some(self.after, |d, (name, size, ink, turn)| {
+                d.child(icon_as(&name, size, ink, 1., turn))
             });
         let about = if self.about.is_empty() {
             self.text.clone()

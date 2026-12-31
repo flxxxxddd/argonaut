@@ -185,6 +185,10 @@ wire! {
         pub approved: Text,
         pub next: Option<u64>,
         pub on: bool,
+        /// the next time is left out
+        pub skip: bool,
+        /// after this it asks no more
+        pub expires: Option<u64>,
         pub last: Option<JobRun>,
     }
     pub struct JobRun {
@@ -250,8 +254,9 @@ wire! {
     pub struct UndoRow {
         pub step: Text,
         pub path: Text,
-        /// `ready`, `conflict` or `undone`
+        /// `ready`, `conflict`, `undone` or `failed`
         pub result: Text,
+        pub error: Text,
     }
     /// The places of one edit, each can be taken back alone.
     pub struct Places {
