@@ -34,14 +34,14 @@ format:
 clippy:
   stage: check
   before_script:
-    - pacman -Syu --noconfirm --needed base-devel git rust
+    - pacman -Syu --noconfirm --needed base-devel git rust fontconfig libxcb libxkbcommon libxkbcommon-x11 wayland
   script:
     - cargo clippy --workspace --all-targets --locked -- -D warnings
 
 test:
   stage: check
   before_script:
-    - pacman -Syu --noconfirm --needed base-devel git rust python bubblewrap imagemagick poppler
+    - pacman -Syu --noconfirm --needed base-devel git rust python bubblewrap imagemagick poppler fontconfig libxcb libxkbcommon libxkbcommon-x11 wayland
     # the tests of the fence are for a user, not for root
     - useradd -m tester
     - chown -R tester .
