@@ -75,6 +75,19 @@ pub fn split(line: &str) -> Vec<String> {
 pub fn one_line(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
+/// `~/projects`, whoever it belongs to
+pub fn tilde(path: &str) -> String {
+    let home = ["/home/", "/Users/"]
+        .iter()
+        .find_map(|h| path.strip_prefix(h));
+    match home {
+        Some(rest) => match rest.split_once('/') {
+            Some((_, rest)) => format!("~/{rest}"),
+            None => "~".into(),
+        },
+        None => path.into(),
+    }
+}
 /// `12 kb`
 pub fn bytes(n: u64) -> String {
     match n {

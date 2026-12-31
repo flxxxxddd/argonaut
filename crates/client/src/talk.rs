@@ -58,6 +58,34 @@ pub struct Known {
     pub look: Option<Arc<ServerLook>>,
     pub copies: Option<Arc<Copies>>,
 }
+/// What a terminal shows: its end, and the part of its history that was asked for.
+#[derive(Clone, Default)]
+pub struct Screens {
+    pub live: Option<Arc<Screen>>,
+    pub page: Option<Arc<Screen>>,
+    pub ended: bool,
+}
+impl Screens {
+    fn take(&mut self, s: &Screen) {
+        if s.ended {
+            self.ended = true;
+            return;
+        }
+        // answers cross live ones on their way
+        let slot = if s.requested.is_some() {
+            &mut self.page
+        } else {
+            self.ended = false;
+            &mut self.live
+        };
+        if slot
+            .as_ref()
+            .is_none_or(|old| s.seq > old.seq || s.requested != old.requested)
+        {
+            *slot = Some(Arc::new(s.clone()))
+        }
+    }
+}
 /// Who shortens the chat right now.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Compacting {
@@ -161,7 +189,7 @@ pub struct Talk {
     /// steps with all of their output, once they were opened
     pub details: HashMap<Text, Arc<Part>>,
     /// what the terminals of steps show
-    pub screens: HashMap<Text, Arc<Screen>>,
+    pub screens: HashMap<Text, Screens>,
     /// how the last act with a helper went, by step and number
     pub helped: HashMap<(Text, usize), Helped>,
 
@@ -256,6 +284,33 @@ impl Talk {
             Some(m) if !self.busy(desk) => m.halt.clone(),
             _ => "".into(),
         }
+    }
+    /// The last answer that is whole.
+    pub fn answered(&self) -> Option<&Arc<Message>> {
+        self.messages
+            .iter()
+            .rev()
+            .find(|m| m.role == Role::Assistant && m.took.is_some())
+    }
+    /// It has stopped somewhere it can go on from.
+    pub fn goes(&self, desk: &Shared) -> bool {
+        desk.typed
+            && !self.busy(desk)
+            && self.messages.last().is_some_and(|m| {
+                m.role == Role::Assistant
+                    && &*m.halt != "scope"
+                    && (!m.halt.is_empty() || m.cut || !m.error.is_empty() || &*m.note == "stopped")
+            })
+    }
+    pub fn resume(&mut self, desk: &mut Shared) {
+        desk.tell(Command::Resume {
+            chat: self.current.clone(),
+        })
+    }
+    pub fn pause(&mut self, desk: &mut Shared) {
+        desk.tell(Command::Pause {
+            chat: self.current.clone(),
+        })
     }
     /// The newest list of steps to do, if it is not long ago.
     pub fn todo(&self) -> Vec<Todo> {
@@ -826,7 +881,7 @@ impl Talk {
                     .insert(d.part.id.clone(), Arc::new(d.part.clone()));
             }
             Event::Screen(s) if mine(&s.chat) => {
-                self.screens.insert(s.step.clone(), Arc::new((**s).clone()));
+                self.screens.entry(s.step.clone()).or_default().take(s)
             }
             Event::Compaction(c) if mine(&c.chat) => {
                 self.compacting = None;

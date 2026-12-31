@@ -184,6 +184,8 @@ wire! {
         pub args: Value,
         pub lazy: bool,
         pub output: Text,
+        /// an edit before it is written, and after
+        pub diff: Text,
         pub code: Option<i64>,
         pub at: u64,
         /// milliseconds, when its work has started
@@ -197,6 +199,9 @@ wire! {
         pub fact: Text,
         /// `inside` or `outside` of the fence
         pub place: Text,
+        /// it has asked to be let out
+        pub outside: bool,
+        /// why it is not inside
         pub unfenced: Text,
         pub terminal: bool,
         pub change: Option<Change>,
