@@ -11,11 +11,12 @@ publish.workspace = true
 
 [features]
 # pictures of a window without a screen
-shots = ["dep:anyhow", "dep:gpui_platform", "dep:gpui_renderer_wgpu", "gpui/test-support", "gpui_platform/test-support"]
+shots = ["dep:anyhow", "dep:gpui_platform", "dep:gpui_platform_apple", "dep:gpui_renderer_wgpu", "gpui/test-support", "gpui_platform/test-support"]
 
 [dependencies]
 anyhow = { workspace = true, optional = true }
 gpui.workspace = true
+gpui_platform = { workspace = true, optional = true }
 image.workspace = true
 include_dir.workspace = true
 pulldown-cmark.workspace = true
@@ -24,8 +25,10 @@ serde_json.workspace = true
 unicode-segmentation.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
-gpui_platform = { workspace = true, optional = true }
 gpui_renderer_wgpu = { version = "0.3.0", optional = true }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+gpui_platform_apple = { version = "0.3.0", features = ["font-kit"], optional = true }
 
 [dev-dependencies]
 gpui = { workspace = true, features = ["test-support"] }

@@ -14,7 +14,7 @@ pub mod pulse;
 pub mod scaled;
 pub mod scroll;
 pub mod sets;
-#[cfg(all(feature = "shots", target_os = "linux"))]
+#[cfg(all(feature = "shots", unix))]
 pub mod shots;
 pub mod words;
 

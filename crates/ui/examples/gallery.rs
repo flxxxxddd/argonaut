@@ -1,13 +1,13 @@
 //! every piece of the window in one picture: `cargo run -p argonaut-ui --features shots --example gallery -- DIR`
-#[cfg(target_os = "linux")]
+#[cfg(unix)]
 fn main() {
-    linux::main()
+    unix::main()
 }
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(unix))]
 fn main() {}
 
-#[cfg(target_os = "linux")]
-mod linux {
+#[cfg(unix)]
+mod unix {
     use argonaut_ui::area::{Area, field};
     use argonaut_ui::prose::{paper, prose};
     use argonaut_ui::shots::Shots;

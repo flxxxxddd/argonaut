@@ -1,14 +1,14 @@
 //! Draws the window with a prepared chat into pictures: `pictures DIR [NAME…]`.
-#[cfg(target_os = "linux")]
+#[cfg(unix)]
 mod scenes;
 
 fn main() {
-    #[cfg(target_os = "linux")]
-    linux::main()
+    #[cfg(unix)]
+    unix::main()
 }
 
-#[cfg(target_os = "linux")]
-mod linux {
+#[cfg(unix)]
+mod unix {
     use argonaut::{host::Host, page::Page, renew, voice::Stage};
     use argonaut_ui::{look::Files, shots::Shots};
     use gpui::{Entity, prelude::*};

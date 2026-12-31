@@ -17,10 +17,14 @@ pub struct Shots {
 impl Shots {
     /// `files`: where the look is read, nothing for our own colours
     pub fn new(files: Files) -> Shots {
-        let text = Arc::new(gpui_renderer_wgpu::CosmicTextSystem::new("DejaVu Sans"));
-        let mut cx = HeadlessAppContext::with_platform(text, Arc::new(assets::Assets), || {
-            gpui_platform::current_headless_renderer()
-        });
+        #[cfg(not(target_os = "macos"))]
+        let text = gpui_renderer_wgpu::CosmicTextSystem::new("DejaVu Sans");
+        #[cfg(target_os = "macos")]
+        let text = gpui_platform_apple::AppleTextSystem::new();
+        let mut cx =
+            HeadlessAppContext::with_platform(Arc::new(text), Arc::new(assets::Assets), || {
+                gpui_platform::current_headless_renderer()
+            });
         cx.allow_parking();
         motion::hold(Duration::ZERO);
         cx.update(|cx| crate::begin(files, cx));
