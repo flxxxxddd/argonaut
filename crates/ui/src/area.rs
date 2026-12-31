@@ -174,6 +174,12 @@ impl Area {
         self.redo.clear();
         cx.notify()
     }
+    /// all of it is picked, to be written over
+    pub fn pick_all(&mut self, cx: &mut Context<Self>) {
+        self.sel = 0..self.text.len();
+        self.back = false;
+        cx.notify()
+    }
     /// over what is picked, or where one writes
     pub fn insert(&mut self, t: &str, cx: &mut Context<Self>) {
         self.put(self.sel.clone(), t, cx)

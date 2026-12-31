@@ -227,11 +227,9 @@ dependencies = [
  "async-channel",
  "gpui",
  "gpui_platform",
- "include_dir",
- "pulldown-cmark",
+ "jiff 1.1.1",
  "serde",
  "serde_json",
- "unicode-segmentation",
 ]
 
 [[package]]

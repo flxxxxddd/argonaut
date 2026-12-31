@@ -23,6 +23,52 @@ mod linux {
         area: Entity<Area>,
         line: Entity<Area>,
     }
+    /// a new chat, and the composer while it works
+    struct Lights;
+    impl Render for Lights {
+        fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            let l = look(cx);
+            motion::begin(2, l.speed);
+            let gap = 16. + measure("plan mode", 12., FontWeight::SEMIBOLD, window);
+            let card = |n: usize, plan: bool, on: bool, busy: bool| {
+                div()
+                    .relative()
+                    .w(u(700.))
+                    .h(u(104.))
+                    .rounded(u(24.))
+                    .bg(l.card)
+                    .child(
+                        edge(("edge", n), 24.)
+                            .plan(plan, (30., gap + 18.))
+                            .focused(on)
+                            .busy(busy),
+                    )
+            };
+            div()
+                .size_full()
+                .relative()
+                .bg(l.bg)
+                .text_color(l.fg)
+                .font_family(l.ui.clone())
+                .child(
+                    div()
+                        .absolute()
+                        .inset_0()
+                        .child(aurora("light", 1., true, &l)),
+                )
+                .child(
+                    col()
+                        .absolute()
+                        .inset(u(40.))
+                        .gap(u(40.))
+                        .items_center()
+                        .child(card(0, false, false, false))
+                        .child(card(1, false, true, false))
+                        .child(card(2, false, true, true))
+                        .child(card(3, true, false, true)),
+                )
+        }
+    }
     impl Render for Gallery {
         fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
             let l = look(cx);
@@ -178,6 +224,9 @@ mod linux {
         s.release(560., 190.);
         s.wait(300);
         s.save(format!("{dir}/gallery-4.png"));
+        s.open(900., 660., |_, cx| cx.new(|_| Lights));
+        s.wait(1700);
+        s.save(format!("{dir}/light-1.png"));
         println!("{:?}", s.cx.update(|cx| words::selected(cx)));
         println!(
             "{:?}",

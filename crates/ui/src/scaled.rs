@@ -77,6 +77,7 @@ impl Element for Scaled {
 }
 
 /// something new comes up into its place; of several each starts a little after the one before it
+#[derive(Clone)]
 pub struct Arrival {
     pub at: Instant,
     pub index: usize,
@@ -110,6 +111,11 @@ impl Arrival {
     }
     pub fn aside(mut self, aside: f32) -> Self {
         self.aside = aside;
+        self
+    }
+    /// how long the next one waits
+    pub fn step(mut self, step: f32) -> Self {
+        self.step = step;
         self
     }
     pub fn small(mut self, small: f32) -> Self {

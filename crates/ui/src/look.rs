@@ -318,6 +318,22 @@ impl Look {
         n * self.radius / 28.
     }
 
+    /// what a page thins out into. Behind glass nobody knows what is there, so it is a shade and not all of it
+    pub fn under(&self, c: Hsla) -> Hsla {
+        if c.a < 1. {
+            c.alpha(0.86f32.max(c.a))
+        } else {
+            c
+        }
+    }
+    /// the back of a card that waits above the composer
+    pub fn waiting(&self, dye: Hsla) -> Hsla {
+        if self.glass {
+            tint(self.bg, dye.alpha(0.08)).alpha(0.72)
+        } else {
+            tint(self.bg, self.bg_alt.alpha(0.7))
+        }
+    }
     /// the shadow of what hangs above the page
     pub fn shadow(&self) -> Vec<BoxShadow> {
         let k = if self.dark { 0.5 } else { 0.2 };

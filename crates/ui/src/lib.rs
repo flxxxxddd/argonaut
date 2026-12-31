@@ -2,20 +2,27 @@
 pub mod area;
 pub mod assets;
 pub mod code;
+pub mod flow;
+pub mod folds;
 pub mod kit;
+pub mod light;
 pub mod look;
 pub mod marks;
 pub mod motion;
 pub mod prose;
 pub mod scaled;
+pub mod scroll;
 #[cfg(all(feature = "shots", target_os = "linux"))]
 pub mod shots;
 pub mod words;
 
+pub use folds::{Fold, Unfold, Work, fold, todo, unfold, work};
 pub use kit::*;
+pub use light::{aurora, edge};
 pub use look::Look;
 pub use marks::*;
 pub use scaled::{arrive, scaled};
+pub use scroll::{Roll, scroller};
 
 /// fonts, icons and colours; the look follows the desktop and the files of the user from now on
 pub fn begin(files: look::Files, cx: &mut gpui::App) {

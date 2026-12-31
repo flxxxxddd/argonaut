@@ -43,6 +43,9 @@ impl Shots {
         self.window = Some(w.into());
         w
     }
+    pub fn window(&self) -> AnyWindowHandle {
+        self.window.expect("no window")
+    }
     /// time goes on in frames
     pub fn wait(&mut self, ms: u64) {
         let end = self.now + Duration::from_millis(ms);

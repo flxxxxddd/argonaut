@@ -61,6 +61,10 @@ pub fn label(text: impl Into<SharedString>) -> Div {
 }
 /// a line that is not ours: it stays as it was written
 pub fn said(text: impl Into<SharedString>) -> Div {
+    line().child(text.into())
+}
+/// a line of the usual size, for what is more than a text
+pub fn line() -> Div {
     div()
         .min_w_0()
         .overflow_hidden()
@@ -69,7 +73,6 @@ pub fn said(text: impl Into<SharedString>) -> Div {
         .font_weight(FontWeight::SEMIBOLD)
         .text_size(u(13.))
         .line_height(relative(1.4))
-        .child(text.into())
 }
 /// a quiet explanation of several lines
 pub fn quiet(text: impl Into<SharedString>, l: &Look) -> Div {
@@ -129,6 +132,14 @@ pub fn lively(d: Stateful<Div>, k: u64) -> Stateful<Div> {
             }
         })
 }
+/// It can be reached with the keyboard. A press of the mouse leaves the focus where it is: one writes on.
+pub fn reached(d: Stateful<Div>, round: f32, l: &Look) -> Stateful<Div> {
+    let ring = l.accent;
+    d.tab_index(0)
+        .rounded(u(round))
+        .focus_visible(move |s| s.border_2().border_color(ring))
+        .on_mouse_down(MouseButton::Left, |_, w, _| w.prevent_default())
+}
 /// only the pointer
 pub fn warmed(d: Stateful<Div>, k: u64) -> Stateful<Div> {
     d.on_hover(move |h, w, _| {
@@ -162,6 +173,8 @@ pub struct Btn {
     verbatim: bool,
     warm: Option<f32>,
     about: SharedString,
+    focus: Option<FocusHandle>,
+    drawn: Option<AnyElement>,
     click: Option<Click>,
 }
 
@@ -187,11 +200,18 @@ pub fn btn(id: impl Into<ElementId>) -> Btn {
         verbatim: false,
         warm: None,
         about: "".into(),
+        focus: None,
+        drawn: None,
         click: None,
     }
 }
 
 impl Btn {
+    /// a picture of your own in the place of an icon
+    pub fn drawn(mut self, face: impl IntoElement) -> Self {
+        self.drawn = Some(face.into_any_element());
+        self
+    }
     pub fn icon(mut self, name: impl Into<SharedString>, size: f32) -> Self {
         (self.icon, self.icon_size) = (name.into(), size);
         self
@@ -275,6 +295,11 @@ impl Btn {
         self.about = text.into();
         self
     }
+    /// the keyboard can be sent to it
+    pub fn focus(mut self, handle: &FocusHandle) -> Self {
+        self.focus = Some(handle.clone());
+        self
+    }
     pub fn on_click(mut self, f: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static) -> Self {
         self.click = Some(Box::new(f));
         self
@@ -345,6 +370,7 @@ impl RenderOnce for Btn {
             .gap(u(7.))
             .rounded(u(self.round.unwrap_or((self.high * 0.36).min(14.))))
             .bg(bg)
+            .children(self.drawn)
             .when(!self.icon.is_empty(), |d| {
                 let mut t =
                     Transformation::scale(gpui::size(if self.icon_flip { -1. } else { 1. }, 1.));
@@ -370,7 +396,8 @@ impl RenderOnce for Btn {
             self.about.clone()
         };
         let enabled = self.enabled;
-        lively(
+        let round = self.round.unwrap_or((self.high * 0.36).min(14.));
+        let place = lively(
             div()
                 .id(self.id)
                 .debug_selector(move || name)
@@ -384,7 +411,13 @@ impl RenderOnce for Btn {
                 .justify_center()
                 .opacity(if enabled { 1. } else { 0.45 }),
             k,
-        )
+        );
+        if enabled {
+            reached(place, round, &l)
+        } else {
+            place
+        }
+        .when_some(self.focus, |d, f| d.track_focus(&f))
         .when(enabled, |d| d.cursor_pointer())
         .child(scaled(size, shape))
         .when_some(self.click.filter(|_| enabled), |d, f| {
@@ -688,12 +721,14 @@ pub fn veil(force: f32, l: &Look) -> Div {
 
 /// the back of a card that hangs over a page
 pub fn frost(l: &Look) -> Div {
+    // nothing can be blurred inside of a window, so nothing may show through either
+    let back = tint(l.bg.alpha(1.), l.float);
     div()
         .rounded(u(l.radius))
         .bg(linear_gradient(
             180.,
-            linear_color_stop(tint(l.float, l.accent.alpha(0.08)), 0.),
-            linear_color_stop(l.float, 1.),
+            linear_color_stop(tint(back, l.accent.alpha(0.08)), 0.),
+            linear_color_stop(back, 1.),
         ))
         .border_1()
         .border_color(l.border)

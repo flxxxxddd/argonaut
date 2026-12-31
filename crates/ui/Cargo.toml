@@ -10,13 +10,13 @@ publish.workspace = true
 
 [features]
 # pictures of a window without a screen
-shots = ["dep:anyhow", "dep:image", "dep:gpui_platform", "dep:gpui_renderer_wgpu", "gpui/test-support", "gpui_platform/test-support"]
+shots = ["dep:anyhow", "dep:gpui_platform", "dep:gpui_renderer_wgpu", "gpui/test-support", "gpui_platform/test-support"]
 
 [dependencies]
 anyhow = { workspace = true, optional = true }
 gpui.workspace = true
 gpui_platform = { workspace = true, optional = true }
-image = { workspace = true, optional = true }
+image.workspace = true
 include_dir.workspace = true
 pulldown-cmark.workspace = true
 serde.workspace = true
