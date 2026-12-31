@@ -26,23 +26,39 @@ jobs:
       - run: cargo fmt --all --check
       - run: scripts/check-commits.sh
 
-  linux:
-    runs-on: ubuntu-24.04
+  # what takes long runs side by side, on both systems
+  clippy:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
-      - run: scripts/ci-ubuntu.sh
-      # Ubuntu shuts user namespaces for programs it does not know, and the fence needs them
-      - run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - if: runner.os == 'Linux'
+        run: scripts/ci-ubuntu.sh
       - run: rustup update stable && rustup default stable
       - uses: Swatinem/rust-cache@v2
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
-      - run: scripts/test.sh
 
-  macos:
-    runs-on: macos-latest
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
+      - if: runner.os == 'Linux'
+        run: |
+          scripts/ci-ubuntu.sh
+          # Ubuntu shuts user namespaces for programs it does not know, and the fence needs them
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - run: rustup update stable && rustup default stable
       - uses: Swatinem/rust-cache@v2
-      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
-      - run: scripts/test.sh argonaut_platform-unit argonaut_engine-unit
+      - run: scripts/test.sh
+      # nobody else uses the clipboard here
+      - if: runner.os == 'macOS'
+        run: cargo test --locked -p argonaut-platform -- --ignored clipboard
