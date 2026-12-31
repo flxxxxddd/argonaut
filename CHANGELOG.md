@@ -5,6 +5,17 @@ The format is that of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), 
 
 ## [Unreleased]
 
+### Changed
+
+- A chat gets its name when it is clear what it is about: a greeting says nothing, the next question may. The name is in
+  the language of the question, and a branch has one of its own.
+- "Or go on with" shows whole names, and only the newest of a chat and its branches.
+
+### Fixed
+
+- An open step no longer shows half of a second button between the command and what it has printed, and the two scroll
+  each by itself.
+
 ## [0.1.0] - 2027-01-01
 
 The engine was a part of the author's desktop shell before; here it is on its own.

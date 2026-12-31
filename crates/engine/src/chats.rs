@@ -156,6 +156,21 @@ pub fn preview(m: &V) -> V {
     }
     view
 }
+/// The begin of a line as a name, cut between words.
+pub(crate) fn first_words(line: &str, most: usize) -> String {
+    let line = line.split_whitespace().collect::<Vec<_>>().join(" ");
+    if line.chars().count() <= most {
+        return line;
+    }
+    let cut: String = line.chars().take(most - 1).collect();
+    let whole = cut.rsplit_once(' ').map_or("", |(a, _)| a);
+    let cut = if whole.chars().count() * 2 > most {
+        whole
+    } else {
+        &cut
+    };
+    format!("{}…", cut.trim_end_matches(|c: char| !c.is_alphanumeric()))
+}
 pub(crate) fn searchable(c: &V) -> String {
     let mut whole = s(&c["title"]).to_owned();
     for m in list(&c["messages"]) {
@@ -389,5 +404,24 @@ impl Chats {
             _ => return Ok(false),
         }
         Ok(true)
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::first_words;
+
+    #[test]
+    fn a_first_name_is_cut_between_words() {
+        assert_eq!(first_words("  why  is it slow?", 60), "why is it slow?");
+        let long = "Look at what loads this computer right now (cpu, memory, temperature)";
+        assert_eq!(
+            first_words(long, 60),
+            "Look at what loads this computer right now (cpu, memory…"
+        );
+        assert_eq!(first_words(&"щ".repeat(80), 60).chars().count(), 60);
+        assert_eq!(
+            first_words("https://example.org/a/very/long/path x", 20),
+            "https://example.org…"
+        );
     }
 }

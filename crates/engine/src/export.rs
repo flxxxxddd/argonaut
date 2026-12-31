@@ -2,6 +2,9 @@
 use crate::{storage::Paths, *};
 use std::{fs, io, path::Path};
 
+/// Stands behind the name of a chat until its branch has one of its own.
+pub(crate) const BRANCH: &str = ", branch";
+
 pub fn fork(paths: &Paths, chat: &V, at: usize) -> io::Result<V> {
     if list(&chat["messages"])[..=at].iter().any(|m| {
         list(&m["parts"])
@@ -41,11 +44,9 @@ pub fn fork(paths: &Paths, chat: &V, at: usize) -> io::Result<V> {
             remove(m, k);
         }
     }
-    let title: String = format!("{}, branch", s(&chat["title"]))
-        .chars()
-        .take(120)
-        .collect();
-    let mut new = json!({"id":id,"created":millis(),"updated":millis(),"title":title,"named":true,"pinned":false,"model":chat["model"],"messages":messages,"parent":{"chat":chat["id"],"message":chat["messages"][at]["id"]}});
+    let whole = s(&chat["title"]).trim_end_matches(BRANCH);
+    let title: String = whole.chars().take(110).collect::<String>() + BRANCH;
+    let mut new = json!({"id":id,"created":millis(),"updated":millis(),"title":title,"branched":messages.len(),"pinned":false,"model":chat["model"],"messages":messages,"parent":{"chat":chat["id"],"message":chat["messages"][at]["id"]}});
     // Settings of the work come along. Trust, approvals and undo copies do not.
     for k in [
         "project",

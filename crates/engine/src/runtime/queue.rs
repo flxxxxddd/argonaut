@@ -120,16 +120,10 @@ impl Owner {
             return restore(&c, "queued message cancelled");
         }
         let mut chat = if fresh {
-            let title = [s(&user["text"]), s(&user["files"][0]["name"]), "new chat"]
+            let title = [s(&user["text"]), s(&user["files"][0]["name"])]
                 .into_iter()
-                .find(|v| !v.is_empty())
-                .unwrap()
-                .lines()
-                .next()
-                .unwrap_or("new chat")
-                .chars()
-                .take(60)
-                .collect::<String>();
+                .find_map(|v| v.lines().find(|l| !l.trim().is_empty()))
+                .map_or("new chat".into(), |l| chats::first_words(l, 60));
             let model = if s(&c["model"]).is_empty() {
                 &self.cfg["model"]
             } else {

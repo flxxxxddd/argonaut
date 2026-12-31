@@ -1,6 +1,10 @@
 pub const CUT: &str = "[from argonaut: your answer reached the limit of its length and was cut off. Go on exactly where it stopped, without repeating what is there.]";
 pub const CUT_COMMAND: &str = "[from argonaut: your answer reached the limit of its length while you wrote a command. That command did not run, nothing of it. Do it in smaller steps: write a large file in parts, about 200 lines with each command, the first with > and the others with >>.]";
-pub const TITLE: &str = "Write a title of 2 to 5 words for a chat that begins like this, in the language of the question. Reply with the title only, no quotes, no period.\n\n";
+pub const TITLE: &str = "Above is the beginning of a chat. Give it a name for a list of chats: 2 to 5 words that say what it is about, so that it can be told from other chats.
+- Write it in the language of the question, not in English when the question is not English.
+- Only the first letter is a capital one, besides names.
+- When there is no subject yet, only a greeting in whatever words, thanks or a test, reply with a single \"-\".
+Reply with the name only, no quotes, no period.";
 use crate::*;
 use base64::{Engine, engine::general_purpose::STANDARD};
 use std::collections::BTreeMap;

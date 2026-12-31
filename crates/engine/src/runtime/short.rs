@@ -66,39 +66,55 @@ impl Owner {
         };
         Ok(self.tuned(r, &V::Null, &V::Null, capabilities::Role::Service))
     }
+    /// A name for a chat, once it is clear what it is about: a greeting says nothing, the next question may.
     pub(super) fn title(&self, id: &str) {
         let c = &self.chats.items[id];
-        let msgs = list(&c["messages"]);
-        if msgs.len() != 2 || c["named"] == true || msgs[1].get("error").is_some() {
+        // what a branch has taken along is in the name of its chat already
+        let own = c["branched"].as_u64().unwrap_or(0) as usize;
+        let own = list(&c["messages"]).get(own..).unwrap_or(&[]);
+        let asked: Vec<&V> = own.iter().filter(|m| m["role"] == "user").collect();
+        let Some(answer) = own.last().filter(|m| m["role"] == "assistant") else {
+            return;
+        };
+        if c["named"] == true
+            || !answer["error"].is_null()
+            || asked.is_empty()
+            || asked.len() > NAMED_BY
+        {
             return;
         }
         let Ok(mut req) = self.quickest(s(&c["model"])) else {
             return;
         };
-        let mut question = s(&msgs[0]["text"]).to_owned();
-        if question.is_empty() {
-            question = list(&msgs[0]["files"])
-                .iter()
-                .map(|f| s(&f["name"]))
-                .collect::<Vec<_>>()
-                .join(", ")
+        let mut prompt = "<chat>\n".to_owned();
+        if own.len() < list(&c["messages"]).len() {
+            prompt += &format!(
+                "(It goes on from another chat, \"{}\". Its own name says what is new in it.)\n\n",
+                s(&c["title"]).trim_end_matches(export::BRANCH)
+            )
         }
-        let answer: String = list(&msgs[1]["parts"])
+        for m in &asked {
+            let mut question = s(&m["text"]).to_owned();
+            if question.is_empty() {
+                let files = list(&m["files"]).iter().map(|f| s(&f["name"]));
+                question = files.collect::<Vec<_>>().join(", ")
+            }
+            let most = 1500 / asked.len();
+            let question: String = question.chars().take(most).collect();
+            prompt += &format!("Question: {question}\n\n")
+        }
+        let answer: String = list(&answer["parts"])
             .iter()
             .filter(|p| p["type"] == "text")
             .flat_map(|p| s(&p["text"]).chars())
             .take(600)
             .collect();
-        let prompt = format!(
-            "{}Question: {}\n\nAnswer: {answer}",
-            context::TITLE,
-            question.chars().take(1500).collect::<String>()
-        );
+        prompt += &format!("Answer: {answer}\n</chat>\n\n{}", context::TITLE);
         let messages = [json!({"role":"user","content":prompt})];
         let tx = self.tx.clone();
         let client = self.http.clone();
         let id = id.to_owned();
-        let first = msgs[0]["id"].clone();
+        let first = c["messages"][0]["id"].clone();
         tokio::spawn(async move {
             let mut text = String::new();
             let result = req
@@ -112,14 +128,7 @@ impl Owner {
             if result.is_err() {
                 text.clear()
             }
-            let title: String = text
-                .split_whitespace()
-                .collect::<Vec<_>>()
-                .join(" ")
-                .trim_matches(|c| "\"'«»“”*#. ".contains(c))
-                .chars()
-                .take(70)
-                .collect();
+            let title = named_so(&text);
             let _ = tx.send(Event::Title(id, first, title, entry)).await;
         });
     }
@@ -143,5 +152,32 @@ impl Owner {
             self.chats.rows()?
         }
         Ok(())
+    }
+}
+/// After so many questions without a subject a chat keeps its first words as its name.
+const NAMED_BY: usize = 4;
+/// The name in the answer of a model, or nothing when it had none to give.
+fn named_so(text: &str) -> String {
+    let line = text.lines().find(|l| !l.trim().is_empty()).unwrap_or("");
+    let words = line.split_whitespace().collect::<Vec<_>>().join(" ");
+    let name = words.trim_matches(|c| "\"'«»“”*#. ".contains(c));
+    if !name.chars().any(char::is_alphanumeric) {
+        return String::new();
+    }
+    name.chars().take(70).collect()
+}
+#[cfg(test)]
+mod tests {
+    use super::named_so;
+
+    #[test]
+    fn a_name_or_none() {
+        assert_eq!(
+            named_so("\n \"Звук после  обновления.\"\n\nmore"),
+            "Звук после обновления"
+        );
+        for none in ["-", " \"-\" ", "—", "", "\n", "..."] {
+            assert_eq!(named_so(none), "", "{none:?}")
+        }
     }
 }
