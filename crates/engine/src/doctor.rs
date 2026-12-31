@@ -7,7 +7,7 @@ fn row(name: &str, state: &str, text: impl Into<String>) -> V {
     json!({"name":name,"state":state,"text":text.into()})
 }
 fn found(tool: &str) -> bool {
-    argonaut_platform::which(tool).is_some()
+    argonaut_platform::tools::there(tool)
 }
 pub fn local(paths: &Paths, cfg: &V) -> Vec<V> {
     let mut out = vec![];
