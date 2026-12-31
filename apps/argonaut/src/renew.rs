@@ -74,6 +74,10 @@ pub fn engine(now: &Path) -> PathBuf {
         })
         .unwrap_or(now.into())
 }
+/// Who hands the files out in another place says so in `ARGONAUT_FEED`. They are signed all the same.
+fn feed() -> String {
+    std::env::var("ARGONAUT_FEED").unwrap_or(FEED.into())
+}
 /// Where one reads what is new in a version.
 pub fn page(version: &str) -> String {
     format!("{}/releases/tag/v{version}", env!("CARGO_PKG_REPOSITORY"))
@@ -125,7 +129,7 @@ impl Renew {
         }
         self.stage = Stage::Looks;
         self.work = cx.spawn(async move |this, cx| {
-            let looks = cx.background_spawn(async { look(FEED, &KEY, VERSION) });
+            let looks = cx.background_spawn(async { look(&feed(), &KEY, VERSION) });
             let new = match looks.await {
                 Ok(Some(new)) => new,
                 Ok(None) => return Self::to(&this, cx, Stage::Newest),

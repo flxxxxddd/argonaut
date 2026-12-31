@@ -31,7 +31,8 @@ Argonaut looks for them every six hours, loads them in the background and says s
 starts when you press *restart*, or the next time. *Settings, window* has the switch and a button to look now.
 
 The list of versions is signed with a key that is on no server, and each archive has to match its sum there. What was
-installed by a package manager or built from the sources is left alone.
+installed by a package manager or built from the sources is left alone. Who hands the files out in another place sets
+`ARGONAUT_FEED` to the address of its `argonaut.json`, for the script and for the program. The signature has to be the same.
 
 ## From the sources
 
