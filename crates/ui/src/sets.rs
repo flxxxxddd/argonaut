@@ -68,10 +68,11 @@ impl RenderOnce for Set {
         let born = *window
             .use_keyed_state(id.clone(), cx, |_, _| motion::now())
             .read(cx);
+        let (lit, seek) = aimed(&self.title, cx);
         let card = col()
             .w_full()
             .rounded(u(l.round(20.)))
-            .bg(l.card)
+            .bg(tint(l.card, l.accent.alpha(0.2 * lit)))
             .overflow_hidden()
             .children(self.rows.into_iter().enumerate().map(|(i, row)| {
                 div().w_full().relative().child(row).when(i > 0, |d| {
@@ -89,6 +90,8 @@ impl RenderOnce for Set {
         let all = col()
             .id(id)
             .w_full()
+            .relative()
+            .children(seek.map(sought))
             .pb(u(14.))
             .opacity(if self.enabled { 1. } else { 0.5 })
             .when(!self.title.is_empty(), |d| {
@@ -244,6 +247,15 @@ impl Entry {
             body: body.into_any_element(),
         }
     }
+    /// The same, but something else at its end opens it.
+    pub fn holds(self, open: bool, body: impl IntoElement) -> Opens {
+        Opens {
+            row: self,
+            open,
+            flip: None,
+            body: body.into_any_element(),
+        }
+    }
 }
 
 /// A row that the search has found: it comes into sight and lights up twice.
@@ -254,27 +266,36 @@ pub struct Aim {
 }
 impl Global for Aim {}
 
+/// How much light is on the row with this name, and what it has to be rolled into sight with.
+fn aimed(title: &str, cx: &App) -> (f32, Option<Roll>) {
+    let Some(a) = cx
+        .try_global::<Aim>()
+        .filter(|a| a.title.eq_ignore_ascii_case(title))
+    else {
+        return (0., None);
+    };
+    // twice: quickly up and slowly down
+    let t = 1480. * motion::after(a.since, 0., 1480., Ease::Linear);
+    let t = if t >= 1480. { 740. } else { t % 740. };
+    let lit = if t < 220. {
+        t / 220.
+    } else {
+        1. - (t - 220.) / 520.
+    };
+    let seeks = motion::after(a.since, 0., 120., Ease::Linear) < 1.;
+    (lit, seeks.then(|| a.roll.clone()))
+}
+fn sought(roll: Roll) -> impl IntoElement {
+    canvas(move |b, w, _| roll.show(b, at(80., w)), |_, _, _, _| {})
+        .absolute()
+        .inset_0()
+}
+
 impl RenderOnce for Entry {
-    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let l = look(cx);
         let id = self.key();
-        let aim = cx
-            .try_global::<Aim>()
-            .filter(|a| a.title.eq_ignore_ascii_case(&self.title));
-        let mut lit = 0.;
-        let mut seek = None;
-        if let Some(a) = aim {
-            // twice: quickly up and slowly down
-            let t = 1480. * motion::after(a.since, 0., 1480., Ease::Linear);
-            let t = if t >= 1480. { 740. } else { t % 740. };
-            lit = if t < 220. {
-                t / 220.
-            } else {
-                1. - (t - 220.) / 520.
-            };
-            seek = (motion::after(a.since, 0., 120., Ease::Linear) < 1.).then(|| a.roll.clone());
-        }
-        let _ = window;
+        let (lit, seek) = aimed(&self.title, cx);
         let marked = !self.icon.is_empty();
         let words =
             match self.name {
@@ -318,13 +339,7 @@ impl RenderOnce for Entry {
                         .bg(l.accent.alpha(0.3 * lit)),
                 )
             })
-            .when_some(seek, |d, roll| {
-                d.child(
-                    canvas(move |b, w, _| roll.show(b, at(80., w)), |_, _, _, _| {})
-                        .absolute()
-                        .inset_0(),
-                )
-            })
+            .children(seek.map(sought))
             .child(
                 row()
                     .w_full()

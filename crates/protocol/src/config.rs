@@ -43,8 +43,10 @@ wire! {
         pub most: Option<u64>,
         pub own: bool,
     }
+    /// The servers of the xvii cloud, when its tool is signed in.
     pub struct Xvii {
-        pub off: Text,
+        /// why not; nobody knows yet when it is not said
+        pub off: Option<Text>,
         pub why: Text,
         pub dropped: bool,
     }

@@ -225,6 +225,7 @@ wire! {
         pub gone: u64,
         #[serde(rename = "limitBytes")]
         pub limit_bytes: Option<u64>,
+        pub error: Text,
     }
 
     // ── files ──
