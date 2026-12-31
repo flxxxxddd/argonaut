@@ -1,0 +1,1 @@
+{"providers":[{"id":"a","name":"Local","type":"openai","key":"{env:TEST_LOCAL_KEY}","url":"http://127.0.0.1:1/v1","models":[{"id":"org/team/M","name":"M","most":4096}],"future":false}],"xvii_made":{"key":"never-expose"},"stars":[],"aliases":[{"id":"fast","name":"fast","model":"a/org/team/M"}],"model":"alias:fast","extra":[null,false,0]}

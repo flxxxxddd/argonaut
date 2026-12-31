@@ -1,0 +1,49 @@
+# the same checks as .github/workflows/ci.yml, which also has a Mac
+stages: [check]
+
+default:
+  image: archlinux:latest
+  cache:
+    key:
+      files: [Cargo.lock]
+      prefix: $CI_JOB_NAME_SLUG
+    paths: [.cargo-home/registry, target]
+
+variables:
+  CARGO_HOME: $CI_PROJECT_DIR/.cargo-home
+  CARGO_TERM_COLOR: always
+  CARGO_BUILD_JOBS: "2"
+  GIT_DEPTH: 0
+
+workflow:
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+    - if: $CI_COMMIT_TAG
+
+format:
+  stage: check
+  cache: []
+  before_script:
+    - pacman -Syu --noconfirm --needed git rust
+    - git config --global --add safe.directory "$CI_PROJECT_DIR"
+  script:
+    - cargo fmt --all --check
+    - scripts/check-commits.sh
+
+clippy:
+  stage: check
+  before_script:
+    - pacman -Syu --noconfirm --needed base-devel git rust
+  script:
+    - cargo clippy --workspace --all-targets --locked -- -D warnings
+
+test:
+  stage: check
+  before_script:
+    - pacman -Syu --noconfirm --needed base-devel git rust python bubblewrap imagemagick poppler
+    # the tests of the fence are for a user, not for root
+    - useradd -m tester
+    - chown -R tester .
+  script:
+    - su tester -c "CARGO_HOME=$CARGO_HOME scripts/test.sh"

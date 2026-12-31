@@ -1,0 +1,32 @@
+[workspace]
+resolver = "3"
+members = ["crates/*", "apps/*"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.96"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/flxxxxddd/argonaut"
+publish = false
+
+[workspace.dependencies]
+argonaut-platform = { path = "crates/platform" }
+argonaut-sync = { path = "apps/sync" }
+
+axum = { version = "0.8", default-features = false, features = ["http1", "json", "query", "tokio"] }
+nix = { version = "0.32.0", features = ["signal", "process", "fs", "term", "poll", "ioctl", "socket", "user", "hostname"] }
+reqwest = { version = "0.12", default-features = false }
+ring = "0.17"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tempfile = "3"
+tokio = "1"
+
+# Tests run whole conversations: plain debug code spends most of their time in JSON.
+[profile.dev]
+opt-level = 1
+
+[profile.release]
+strip = true
+lto = "thin"

@@ -1,0 +1,19 @@
+{"do":"open","chat":"aa"}
+{"do":"tool-detail","chat":"aa","message":"cc","step":"dd"}
+{"do":"trust","chat":"aa","on":true}
+{"do":"trust","chat":"aa","on":false}
+{"do":"rename","chat":"aa","title":" renamed "}
+{"do":"pin","chat":"aa","on":true}
+{"do":"draft","text":"test","files":["/fake"]}
+{"do":"model","chat":"aa","model":"a/org/team/M"}
+{"do":"image","model":"a/image"}
+{"do":"look","model":"alias:fast"}
+{"do":"star","on":true,"model":"a/org/team/M"}
+{"do":"model-add","id":"a","model":"extra"}
+{"do":"model-drop","id":"a","model":"extra"}
+{"do":"alias","id":"fast","name":"Quick"}
+{"do":"alias-drop","id":"fast"}
+{"do":"provider","id":"a","type":"openai","name":"Server","url":"localhost:1234/v1"}
+{"do":"provider-drop","id":"a"}
+{"do":"delete","chat":"aa"}
+{"do":"wipe"}

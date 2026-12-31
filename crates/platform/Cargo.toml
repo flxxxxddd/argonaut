@@ -1,0 +1,15 @@
+[package]
+name = "argonaut-platform"
+description = "What differs between Linux and macOS: folders, limits of time, notices, the fence"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+nix.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

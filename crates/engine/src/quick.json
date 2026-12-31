@@ -1,0 +1,7 @@
+{
+    "fix": "Correct the spelling, punctuation and grammar of the text. Keep its language, meaning, tone, line breaks and formatting. If nothing is wrong, repeat it as it is.",
+    "translate": "Translate the text: into English when it is Russian, into Russian when it is in any other language. Keep line breaks and formatting; leave code, names and links as they are.",
+    "shorten": "Say the same in about half of the words, in the language of the text, without losing facts.",
+    "explain": "Explain in Russian, briefly and plainly, what the text says or what the code or the error in it means, and what to do about it if something has to be done.",
+    "formal": "Rewrite the text politely and in a businesslike tone, in its own language. Same meaning, about the same length."
+}

@@ -1,0 +1,393 @@
+use crate::{protocol::emit, storage::*, *};
+use std::{
+    collections::BTreeMap,
+    fs,
+    io::{self, Read, Seek, SeekFrom},
+    path::{Path, PathBuf},
+    time::Duration,
+};
+pub fn valid(id: &str) -> bool {
+    !id.is_empty()
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_digit() || matches!(b, b'a'..=b'f'))
+}
+fn grant(id: &str) -> Option<PathBuf> {
+    let dir = argonaut_platform::dirs::Dirs::discover().ok()?.run?;
+    let session = argonaut_platform::user::session()?;
+    valid(id).then(|| dir.join("trust").join(session).join(id))
+}
+pub(crate) fn unlink(p: &Path) -> io::Result<()> {
+    match fs::remove_file(p) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
+        r => r,
+    }
+}
+fn trust(id: &str, on: bool) -> io::Result<()> {
+    if let Some(path) = grant(id) {
+        if on {
+            store(&path, &json!(true))?
+        } else {
+            unlink(&path)?
+        }
+    }
+    Ok(())
+}
+pub fn printed(path: &Path) -> io::Result<String> {
+    let mut f = fs::File::open(path)?;
+    let size = f.metadata()?.len();
+    let mut head = vec![];
+    (&mut f).take(16000).read_to_end(&mut head)?;
+    let mut text = String::from_utf8_lossy(&head).into_owned();
+    if size > 16000 {
+        f.seek(SeekFrom::Start(16000.max(size - 8000)))?;
+        let mut tail = vec![];
+        f.take(8000).read_to_end(&mut tail)?;
+        text += &format!(
+            "\n[... {size} bytes in all, the middle is left out ...]\n{}",
+            String::from_utf8_lossy(&tail)
+        )
+    }
+    Ok(text.trim().into())
+}
+fn interrupted(m: &mut V, runs: &Path) {
+    remove(m, "busy");
+    remove(m, "wait");
+    remove(m, "retrying");
+    if !list(&m["queued"]).is_empty() {
+        m["unsent"] = remove(m, "queued").unwrap()
+    }
+    m["took"] = json!(0);
+    m["cut"] = json!(true);
+    m["usage"]["stopped"] = json!(true);
+    m["note"] = json!("interrupted: the shell has started anew");
+    for p in m["parts"].as_array_mut().into_iter().flatten() {
+        remove(p, "since");
+        if p["state"] == "ask" {
+            p["state"] = json!("stopped");
+            p["told"] = json!("This did not run: the shell started anew before the user answered.")
+        } else if p["state"] == "running" {
+            let id = s(&p["id"]);
+            let mut code = None;
+            let mut text = String::new();
+            if valid(id) {
+                let path = runs.join(id);
+                for _ in 0..25 {
+                    code = read(path.with_extension("code"))
+                        .ok()
+                        .and_then(|v| v.as_i64());
+                    if code.is_some() || !path.exists() {
+                        break;
+                    }
+                    std::thread::sleep(Duration::from_millis(100))
+                }
+                text = if p.get("args").is_some() {
+                    tools::platform_output(&path)
+                } else {
+                    printed(&path)
+                }
+                .unwrap_or_default()
+            }
+            p["output"] = json!(text);
+            if let Some(code) = code {
+                p["state"] = json!("done");
+                p["code"] = json!(code);
+                p["told"] = json!(format!(
+                    "The shell started anew while this ran, it ran to its end.\nexit code {code}\n{}",
+                    if text.is_empty() {
+                        "(no output)"
+                    } else {
+                        &text
+                    }
+                ))
+            } else {
+                p["state"] = json!("stopped");
+                let mut told="This command was started, then the shell started anew and the answer was cut off. It may have done all of its work, a part or nothing: look before you run it again.".to_owned();
+                if !text.is_empty() {
+                    told += &format!("\nWhat it had printed:\n{text}")
+                }
+                p["told"] = json!(told)
+            }
+        }
+    }
+}
+pub fn preview(m: &V) -> V {
+    let mut view = V::Object(
+        m.as_object()
+            .into_iter()
+            .flatten()
+            .filter(|(k, _)| !matches!(k.as_str(), "parts" | "context" | "usage"))
+            .map(|(k, v)| (k.clone(), v.clone()))
+            .collect(),
+    );
+    if m.get("took").is_some() && m["usage"]["attempts"].is_u64() {
+        let mut receipt = accounting::summary(&m["usage"]);
+        receipt["route"] = pick(&m["usage"]["last"]["context"], &["provider", "model"]);
+        view["receipt"] = receipt;
+    }
+    if m.get("context").is_some() {
+        view["context"] = V::Array(
+            list(&m["context"])
+                .iter()
+                .map(|x| pick(x, &["name"]))
+                .collect(),
+        )
+    }
+    // Small and shown as cards of their own: they never load later.
+    let card = |p: &V| {
+        matches!(
+            s(&p["name"]),
+            "todo" | "ask_user" | "propose_plan" | "delegate"
+        )
+    };
+    if m.get("parts").is_some() {
+        let parts=list(&m["parts"]).iter().map(|p| {
+            if p["type"]=="tool" && !card(p) && p["state"]=="done" && !s(&p["id"]).is_empty(){
+                let mut v=json!({"type":"tool","id":p["id"],"state":"done","lazy":!s(&p["output"]).is_empty() || p.get("diff").is_some(),"command":s(&p["command"]),"args":p["args"].as_object().is_some_and(|a|!a.is_empty()),"why":s(&p["why"]),"code":p["code"],"root":p["root"]==true});
+                for key in ["name","change","fact","links","page","stepId","attempt","at","took"] {
+                    if let Some(value)=p.get(key){v[key]=value.clone();}
+                }
+                v
+            }else{
+                let mut v=p.clone();remove(&mut v,"told");v
+            }
+        }).collect();
+        view["parts"] = V::Array(parts);
+    }
+    view
+}
+pub(crate) fn searchable(c: &V) -> String {
+    let mut whole = s(&c["title"]).to_owned();
+    for m in list(&c["messages"]) {
+        whole.push('\n');
+        if m["role"] == "user" {
+            whole += s(&m["text"])
+        } else {
+            let mut newline = false;
+            for p in list(&m["parts"]).iter().filter(|p| p["type"] == "text") {
+                if newline {
+                    whole.push('\n')
+                }
+                whole += s(&p["text"]);
+                newline = true;
+            }
+        }
+    }
+    whole
+}
+pub struct Chats {
+    pub items: BTreeMap<String, V>,
+    /// What was written or deleted since somebody last asked.
+    pub touched: std::cell::RefCell<std::collections::BTreeSet<String>>,
+    state: PathBuf,
+}
+impl Chats {
+    pub fn load(state: &Path) -> io::Result<Self> {
+        let mut db = Self {
+            items: BTreeMap::new(),
+            touched: Default::default(),
+            state: state.into(),
+        };
+        let dir = state.join("chats");
+        if !dir.try_exists()? {
+            return Ok(db);
+        }
+        for entry in fs::read_dir(dir)? {
+            let entry = entry?;
+            let path = entry.path();
+            if !entry.file_type()?.is_file() || path.extension().is_none_or(|v| v != "json") {
+                continue;
+            }
+            let Ok(mut c) = read(&path) else { continue };
+            let id = s(&c["id"]).to_owned();
+            if !valid(&id)
+                || !c["messages"].is_array()
+                || path.file_stem().and_then(|s| s.to_str()) != Some(&id)
+            {
+                continue;
+            }
+            renamed::chat(&mut c);
+            c["trusted"] = json!(grant(&id).and_then(|g| read(g).ok()) == Some(json!(true)));
+            let mut dirty = false;
+            for m in c["messages"].as_array_mut().unwrap() {
+                if m["role"] == "assistant" && m.get("took").is_none() {
+                    interrupted(m, &state.join("runs"));
+                    dirty = true
+                }
+            }
+            if dirty {
+                db.save(&c)?
+            }
+            db.items.insert(id, c);
+        }
+        Ok(db)
+    }
+    pub fn save(&self, c: &V) -> io::Result<()> {
+        let id = s(&c["id"]);
+        if !valid(id) {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
+        let mut disk = c.clone();
+        remove(&mut disk, "trusted");
+        self.touched.borrow_mut().insert(id.into());
+        store(&self.state.join("chats").join(format!("{id}.json")), &disk)
+    }
+    pub fn rows(&self) -> io::Result<()> {
+        let mut rows: Vec<_> = self
+            .items
+            .values()
+            .map(|c| {
+                let msgs = list(&c["messages"]);
+                let mut row = pick(c, &["id", "title", "updated", "pinned", "model"]);
+                row["count"] = json!(msgs.iter().filter(|m| m["role"] == "user").count());
+                if let Some(from) = c["link"]["from"].as_str() {
+                    row["from"] = json!(from)
+                }
+                row["busy"] = json!(
+                    msgs.last()
+                        .is_some_and(|m| m["role"] == "assistant" && m.get("took").is_none())
+                );
+                row["asks"] = json!(msgs.last().is_some_and(|m| {
+                    list(&m["parts"])
+                        .iter()
+                        .any(|p| matches!(s(&p["state"]), "ask" | "question"))
+                }));
+                row
+            })
+            .collect();
+        rows.sort_by_key(|r| std::cmp::Reverse(r["updated"].as_u64().unwrap_or_default()));
+        emit(json!({"chats":rows}))
+    }
+    pub fn dialog(&self, id: &str) -> io::Result<()> {
+        let c = self.items.get(id).unwrap_or(&V::Null);
+        let msgs: Vec<_> = list(&c["messages"]).iter().map(preview).collect();
+        let mut out = json!({"id":s(&c["id"]),"messages":msgs,"model":s(&c["model"]),"trusted":c["trusted"]==true});
+        // The mode of the next message, as chosen or as it was last time.
+        let sent = list(&c["messages"])
+            .iter()
+            .rev()
+            .find(|m| m["role"] == "user" && m["mode"].is_string())
+            .map(|m| &m["mode"]);
+        if let Some(mode) = c.get("mode").or(sent) {
+            out["mode"] = mode.clone()
+        }
+        for k in ["project", "view", "workers", "mute", "parent", "compact"] {
+            if let Some(v) = c.get(k) {
+                out[k] = if k == "view" {
+                    let mut view = pick(
+                        v,
+                        &["id", "at", "before", "after", "method", "model", "spent"],
+                    );
+                    view["covered"] = json!(list(&v["covered"]).len());
+                    view
+                } else {
+                    v.clone()
+                }
+            }
+        }
+        if let Some(reply) = c.get("reply")
+            && msgs.last().is_some_and(|m| {
+                list(&m["parts"]).iter().any(|p| {
+                    p["state"] == "question"
+                        && p["id"] == reply["step"]
+                        && p["args"]["revision"] == reply["revision"]
+                })
+            })
+        {
+            out["reply"] = reply.clone();
+        }
+        emit(json!({"dialog":out}))
+    }
+    pub(crate) fn delete(&mut self, id: &str) -> io::Result<()> {
+        if !self.items.contains_key(id) {
+            return Ok(());
+        }
+        let _checkpoints = edits::checkpoint_lock(&self.state)?;
+        trust(id, false)?;
+        unlink(&self.state.join("chats").join(format!("{id}.json")))?;
+        self.items.remove(id);
+        self.touched.borrow_mut().insert(id.into());
+        let files = self.state.join("files").join(id);
+        if files.try_exists()? {
+            fs::remove_dir_all(files)?
+        }
+        let copies = self.state.join("checkpoints").join(id);
+        if copies.try_exists()? {
+            fs::remove_dir_all(copies)?
+        }
+        Ok(())
+    }
+    pub fn command(&mut self, cmd: &V) -> io::Result<bool> {
+        let id = s(&cmd["chat"]);
+        let op = s(&cmd["do"]);
+        match op {
+            "open" => self.dialog(id)?,
+            "draft" => store(
+                &self.state.join("draft.json"),
+                &pick(cmd, &["text", "files"]),
+            )?,
+            "forget" => {
+                let path = Path::new(s(&cmd["path"]));
+                if path.parent() == Some(&self.state.join("made")) {
+                    unlink(path)?
+                }
+            }
+            "wipe" => {
+                for id in self.items.keys().cloned().collect::<Vec<_>>() {
+                    self.delete(&id)?
+                }
+                self.dialog("")?;
+                self.rows()?
+            }
+            "delete" => {
+                self.delete(id)?;
+                self.rows()?
+            }
+            "trust" => {
+                if let Some(c) = self.items.get_mut(id) {
+                    let on = cmd["on"] == true;
+                    trust(id, on)?;
+                    c["trusted"] = json!(on);
+                    emit(json!({"trusted":{"chat":id,"on":on}}))?
+                }
+            }
+            "tool-detail" => {
+                if let Some(c) = self.items.get(id)
+                    && let Some(m) = list(&c["messages"])
+                        .iter()
+                        .rev()
+                        .find(|m| m["id"] == cmd["message"])
+                    && let Some(part) = list(&m["parts"]).iter().find(|p| {
+                        p["id"] == cmd["step"] && p["type"] == "tool" && p["state"] == "done"
+                    })
+                {
+                    let mut view = part.clone();
+                    remove(&mut view, "told");
+                    emit(json!({"detail":{"chat":id,"part":view}}))?
+                }
+            }
+            "rename" | "pin" | "model" => {
+                if let Some(mut c) = self.items.get(id).cloned() {
+                    match op {
+                        "rename" => {
+                            let title = s(&cmd["title"]).trim();
+                            if title.is_empty() {
+                                return Ok(true);
+                            }
+                            c["title"] = json!(title.chars().take(120).collect::<String>());
+                            c["named"] = json!(true)
+                        }
+                        "pin" => c["pinned"] = json!(cmd["on"] == true),
+                        _ => c["model"] = cmd["model"].clone(),
+                    }
+                    self.save(&c)?;
+                    self.items.insert(id.into(), c);
+                    self.rows()?
+                }
+                return Ok(op != "model");
+            }
+            _ => return Ok(false),
+        }
+        Ok(true)
+    }
+}
