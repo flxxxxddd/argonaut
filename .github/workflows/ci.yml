@@ -59,6 +59,8 @@ jobs:
       - run: rustup update stable && rustup default stable
       - uses: Swatinem/rust-cache@v2
       - run: scripts/test.sh
-      # nobody else uses the clipboard here
+      # nobody else uses the clipboard and the services here
       - if: runner.os == 'macOS'
-        run: cargo test --locked -p argonaut-platform -- --ignored clipboard
+        run: |
+          cargo build --locked -p argonaut-engine
+          ARGONAUT_ENGINE=$PWD/target/debug/argonaut-engine cargo test --locked -p argonaut-platform -- --ignored
