@@ -1,4 +1,5 @@
 use super::V;
+use argonaut_platform::settle;
 use std::{
     fs,
     io::{self, Write},
@@ -35,7 +36,7 @@ pub fn store(p: &Path, data: &V) -> io::Result<()> {
     serde_json::to_writer(&mut buf, data)?;
     buf.flush()?;
     drop(buf);
-    tmp.as_file().sync_all()?;
+    settle(tmp.as_file())?;
     tmp.persist(p)?;
-    fs::File::open(dir)?.sync_all()
+    settle(&fs::File::open(dir)?)
 }

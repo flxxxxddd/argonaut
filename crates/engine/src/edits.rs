@@ -119,7 +119,7 @@ fn save(path: &Path, data: &[u8], mode: Option<u32>) -> std::io::Result<()> {
     tmp.write_all(data)?;
     tmp.as_file()
         .set_permissions(fs::Permissions::from_mode(mode.unwrap_or(0o644)))?;
-    tmp.as_file().sync_all()?;
+    argonaut_platform::settle(tmp.as_file())?;
     tmp.persist(path)?;
     Ok(())
 }
