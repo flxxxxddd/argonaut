@@ -3,7 +3,8 @@ name = "argonaut"
 description = "The window of Argonaut"
 version.workspace = true
 edition.workspace = true
-rust-version.workspace = true
+# gpui wants it, the rest gets along with that of the workspace
+rust-version = "1.100"
 license.workspace = true
 repository.workspace = true
 publish.workspace = true

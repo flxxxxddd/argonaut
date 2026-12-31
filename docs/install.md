@@ -43,8 +43,8 @@ just install        # Linux: builds, then installs into ~/.local
 just bundle         # macOS: makes out/argonaut-VERSION-macos-ARCH.dmg
 ```
 
-To build: Rust 1.96 or newer, a C compiler and `pkg-config`. On Linux also the development files of `alsa-lib`,
-`fontconfig`, `libxcb`, `libxkbcommon`, `libxkbcommon-x11` and `wayland`.
+To build: Rust 1.100 or newer (1.96 for the engine and the sync server alone), a C compiler and `pkg-config`. On Linux
+also the development files of `alsa-lib`, `fontconfig`, `libxcb`, `libxkbcommon`, `libxkbcommon-x11` and `wayland`.
 
 Speaking wants a whisper beside the program. `scripts/build-whisper.sh FOLDER` builds it, with `cmake`, and on Linux with
 `glslc` and the headers of Vulkan and SPIR-V. Then `WHISPER=FOLDER/argonaut-whisper just install`. Without it Argonaut

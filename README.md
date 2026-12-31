@@ -42,7 +42,7 @@ curl -fsSL https://github.com/flxxxxddd/argonaut/releases/latest/download/instal
 For Linux and macOS, without a password. It renews itself after that. [docs/install.md](docs/install.md) tells what it
 needs, why a Mac may grumble about it, and how to take it away again.
 
-From the sources, with Rust 1.96 or newer:
+From the sources, with Rust 1.100 or newer:
 
 ```sh
 just build          # everything, into target/release
