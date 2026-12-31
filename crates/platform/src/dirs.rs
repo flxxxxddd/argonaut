@@ -50,7 +50,9 @@ impl Dirs {
             })
         };
         let (config, state) = (or(config, ".config"), or(state, ".local/state"));
-        let old = !config.join(NAME).exists() && config.join(OLD).join("config.json").exists();
+        // an empty folder says nothing, the settings do
+        let has = |name: &str| config.join(name).join("config.json").exists();
+        let old = has(OLD) && !has(NAME);
         let name = if old { OLD } else { NAME };
         // macOS has no folder of the session. The names there are short enough for a socket.
         let run = run.or_else(|| mac.then(|| support.join(NAME).join("run")));
@@ -92,6 +94,8 @@ mod tests {
         assert!(old.config.ends_with("c/shell-ai") && old.state.ends_with("s/shell-ai"));
         assert_eq!(old.run, Some("/r/shell-ai".into()));
         std::fs::create_dir_all(home.path().join("c/argonaut")).unwrap();
+        assert_eq!(of(), old, "nobody has settings there yet");
+        std::fs::write(home.path().join("c/argonaut/config.json"), "{}").unwrap();
         assert!(of().config.ends_with("c/argonaut"), "a new one wins");
     }
 }

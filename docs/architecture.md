@@ -109,7 +109,7 @@ needs no screen.
 | the socket, what is trusted until the logout | `$XDG_RUNTIME_DIR/argonaut` | `run` in the same folder |
 
 The `XDG_*` variables win on both. A `shell-ai` folder with settings from before is used as it is, as long as there is no
-`argonaut` one: a desktop shell with the same engine then has the same chats.
+`argonaut` one with settings: a desktop shell with the same engine then has the same chats.
 
 Everything is only for the user (`0700`, `0600`). Settings hold keys; `{env:NAME}` in the place of a key reads it from the
 environment instead.
