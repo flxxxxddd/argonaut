@@ -43,12 +43,14 @@ pub fn on(engine: &Path, path: Option<&str>) -> Result<(), String> {
     keep(&file, &text).map_err(|e| e.to_string())?;
     let done = if cfg!(target_os = "macos") {
         let _ = tell(&["launchctl", "bootout", &place(true)]);
-        tell(&[
-            "launchctl",
-            "bootstrap",
-            &place(false),
-            &file.to_string_lossy(),
-        ])
+        // the one before it may still be on its way out, and until then there is no room for another
+        let (end, at) = (Instant::now() + COMES, place(false));
+        loop {
+            match tell(&["launchctl", "bootstrap", &at, &file.to_string_lossy()]) {
+                Err(_) if Instant::now() < end => thread::sleep(Duration::from_millis(200)),
+                done => break done,
+            }
+        }
     } else {
         tell(&["systemctl", "--user", "daemon-reload"])
             .and_then(|_| tell(&["systemctl", "--user", "enable", "--now", UNIT]))
@@ -209,6 +211,25 @@ mod tests {
         let text = plist(Path::new("/A & B/<x>"), Some("/bin"));
         assert!(text.contains("<string>/A &amp; B/&lt;x&gt;</string><string>daemon</string>"));
         assert!(text.contains("<key>PATH</key><string>/bin</string>\n"));
+    }
+    /// The whole way with the real launchd. `ARGONAUT_ENGINE` says which engine it runs, in the home of this user.
+    #[cfg(target_os = "macos")]
+    #[test]
+    #[ignore = "it starts a service of whoever runs it"]
+    fn the_login_runs_it() {
+        let engine = PathBuf::from(env::var_os("ARGONAUT_ENGINE").expect("ARGONAUT_ENGINE"));
+        assert!(!here(), "there is one already");
+        for n in 0..2 {
+            let at = Instant::now();
+            on(&engine, Some("/usr/bin:/bin")).unwrap();
+            assert!(here());
+            eprintln!("on, {n}: {:?}", at.elapsed());
+        }
+        again().unwrap();
+        off().unwrap();
+        assert!(!here());
+        assert!(tell(&["launchctl", "print", &place(true)]).is_err());
+        assert!(off().is_err(), "nothing is left to stop");
     }
     /// The system reads it too, where it is here to be asked.
     #[test]
