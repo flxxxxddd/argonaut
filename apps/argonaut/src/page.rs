@@ -63,7 +63,7 @@ impl Page {
         let ear = cx.new(|_| Ear::default());
         let me = cx.weak_entity();
         let chats = cx.new(|cx| Chats::new(host.clone(), me.clone(), window, cx));
-        let beside = cx.new(|cx| Side::new(host.clone(), me, cx));
+        let beside = cx.new(|cx| Side::new(me, cx));
         let subs = vec![
             cx.observe_in(&host, window, |p, _, window, cx| {
                 p.follow(window, cx);
@@ -108,6 +108,16 @@ impl Page {
     }
     /// A column for every chat that is open.
     fn follow(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // another chat has come to the front: what is beside belongs to that one now
+        if let Some(kind) = self.side {
+            let front = self.host.read(cx).desk.front();
+            if self.beside.read(cx).whose != Some((front.id, front.current.clone())) {
+                let me = cx.weak_entity();
+                window.defer(cx, move |w, cx| {
+                    me.update(cx, |p, cx| p.fill(kind, w, cx)).ok();
+                })
+            }
+        }
         let ids: Vec<TalkId> = self.host.read(cx).desk.talks.iter().map(|t| t.id).collect();
         let have: Vec<TalkId> = self.columns.iter().map(|c| c.read(cx).id).collect();
         if ids == have {
@@ -277,7 +287,7 @@ impl Page {
             }
             "b" if main => self.toggle_list(window, cx),
             "f" | "k" if main => self.find(window, cx),
-            "," if main => self.settings("ai", window, cx),
+            "," if main => self.settings("models", window, cx),
             "tab" if m.control => self.step(if m.shift { -1 } else { 1 }, window, cx),
             "left" | "right"
                 if m.alt && !m.control && several && cfg!(not(target_os = "macos")) =>
@@ -325,10 +335,22 @@ impl Page {
                 self.drawer = false;
                 self.side = Some(kind);
                 self.lately = kind;
-                self.beside.update(cx, |s, cx| s.show(kind, window, cx))
+                self.fill(kind, window, cx)
             }
         }
         cx.notify()
+    }
+    /// The panel beside shows this of the chat in front.
+    fn fill(&mut self, kind: &'static str, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(c) = self.front_column(cx) {
+            let to = c.update(cx, |c, cx| c.hands(cx));
+            self.beside.update(cx, |s, cx| s.show(kind, to, window, cx))
+        }
+    }
+    /// The panel beside goes, and one writes on.
+    pub fn dismiss(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.side = None;
+        self.home(window, cx)
     }
     fn open_pane(&mut self, name: &str, window: &mut Window, cx: &mut Context<Self>) {
         let kind = match name {
@@ -641,6 +663,10 @@ impl Render for Page {
         let l = look(cx);
         window.set_rem_size(px(16. * l.zoom));
         motion::begin(self.scope, l.speed);
+        // a field that was left gives the keyboard to nobody, and then no shortcut would work
+        if window.focused(cx).is_none() {
+            window.focus(&self.focus, cx)
+        }
         let one = f32::from(at(1., window));
         let wide = self.wide(window);
         let high = f32::from(window.viewport_size().height) / one - 14. - EDGE;
@@ -809,6 +835,7 @@ impl Render for Page {
             .bg(l.panel)
             .text_color(l.fg)
             .font_family(l.ui.clone())
+            .font_features(letters())
             .text_size(u(14.))
             .child(crate::frame::handle(window, cx))
             .child(

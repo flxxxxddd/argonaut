@@ -268,7 +268,7 @@ pub fn start(
                 )
                 .w_full()
                 .h(u(58.))
-                .on_click(to.page(|p, w, cx| p.settings("ai", w, cx))),
+                .on_click(to.page(|p, w, cx| p.settings("models", w, cx))),
             )
         })
         .child(col().w_full().gap(u(8.)).children(rows))

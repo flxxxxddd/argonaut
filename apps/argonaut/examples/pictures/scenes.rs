@@ -205,3 +205,60 @@ pub fn weighed(seq: u64) -> Vec<Value> {
         }}),
     ]
 }
+/// All that the panel beside a chat asks for.
+pub fn known() -> Vec<Value> {
+    let edit = |step: &str, path: &str, added: u64, removed: u64, now: &str| json!({"step": step, "path": path, "added": added, "removed": removed, "existed": true, "at": self::now() - HOUR / 8, "now": now});
+    let fact = |id: &str, text: &str, more: Value| {
+        let mut f = json!({"id": id, "text": text, "at": now(), "used": true});
+        for (k, v) in more.as_object().unwrap() {
+            f[k] = v.clone()
+        }
+        f
+    };
+    vec![
+        json!({"limits": {"chat": "a", "now": {"steps": 200, "minutes": 30}, "own": {"minutes": 30}}}),
+        json!({"profiles": {"chat": "a", "rows": [
+            {"id": "coding", "name": "Coding", "mode": "agent", "effort": "high", "skills": ["rust"], "template": true},
+            {"id": "review", "name": "Review", "mode": "ask", "effort": "high", "limits": {"steps": 40}, "tools": ["read_file", "grep"], "template": true, "edited": true},
+            {"id": "own", "name": "по-быстрому", "mode": "agent", "effort": "low", "compact": "local"}],
+            "change": {"id": "review", "seal": "s", "missing": ["qml"], "rows": [
+                {"what": "mode", "from": "agent", "to": "ask"},
+                {"what": "limits", "from": null, "to": {"steps": 40, "tokens": null}},
+                {"what": "tools", "from": null, "to": ["read_file", "grep"]}]}}}),
+        json!({"changes": {"chat": "a", "rows": [
+            edit("s2", "src/pack/encoder.rs", 48, 12, "conflict"),
+            edit("s3", "src/pack/mod.rs", 6, 2, "undone"),
+            edit("s4", "Cargo.toml", 1, 1, "applied"),
+            edit("s5", "tests/pack.rs", 31, 0, "applied")],
+            "places": {"step": "s5", "rows": [
+                {"index": 0, "diff": " use engine::pack;\n+use engine::Level;\n \n"},
+                {"index": 1, "diff": "     let out = pack(&data);\n-    assert!(out.len() > 0);\n+    assert!(out.len() < data.len());\n+    assert_eq!(unpack(&out), data);\n }\n"}]}}}),
+        json!({"instructions": {"chat": "a", "rows": [
+            {"path": "AGENTS.md", "hash": "1", "tokens": 420, "state": "changed", "text": "# Engine\n\nRun `cargo test` before a commit.\nNo unwrap in the library."},
+            {"path": "docs/AGENTS.md", "hash": "2", "tokens": 130, "state": "trusted", "text": "Short sentences."}]}}),
+        json!({"skills": {"chat": "a", "rows": [
+            {"id": "rust", "name": "Rust", "description": "Errors, traits and async without surprises", "source": "built in", "version": "2", "on": true, "pinned": true, "text": "# Rust"},
+            {"id": "deploy", "name": "Deploy", "description": "How this project goes to its server", "source": "project", "state": "new", "path": ".agents/skills/deploy/SKILL.md", "hash": "3", "text": "# Deploy\n\nFirst the tests, then the tag."},
+            {"id": "mail", "name": "Letters", "description": "Short letters in the voice of the user", "source": "yours", "on": false, "text": "# Letters"}]}}),
+        json!({"memory": {"chat": "a", "root": "/home/me/projects/engine", "private": false,
+            "project": {"mode": "ask", "facts": [
+                fact("1", "The tests need the service on port 7070", json!({"pinned": true, "evidence": "make up && cargo test"})),
+                fact("2", "zstd is built from source", json!({"learned": true}))]},
+            "global": {"mode": "auto", "facts": [
+                fact("3", "Ответы по-русски, код и комментарии по-английски", json!({})),
+                fact("4", "Prefers small commits", json!({"used": false}))]}}}),
+        json!({"verify": {"root": "/home/me/projects/engine", "rows": [
+            {"id": "t", "label": "cargo test", "argv": ["cargo", "test"], "last": {"state": "failed", "code": 101, "seconds": 38.2, "at": now(), "output": "test pack::small ... FAILED\n\nassertion failed: out.len() < data.len()"}},
+            {"id": "c", "label": "cargo clippy", "argv": ["cargo", "clippy"], "last": {"state": "passed", "code": 0, "seconds": 9.1, "at": now()}},
+            {"id": "f", "label": "cargo fmt --check", "argv": ["cargo", "fmt", "--check"], "running": true}],
+            "offers": [{"label": "npm test", "argv": ["npm", "test"]}, {"label": "make lint", "argv": ["make", "lint"]}]}}),
+        json!({"doctor": {"done": true, "network": false, "rows": [
+            {"name": "Configuration", "state": "ok", "text": "read and written"},
+            {"name": "xvii ai", "provider": "xvii", "state": "ok", "models": 14, "text": "answers in 0.2 s"},
+            {"name": "at home", "provider": "home", "state": "failed", "text": "nobody listens at 127.0.0.1:8080"},
+            {"name": "ripgrep", "state": "missing", "text": "searches use grep and are slower"},
+            {"name": "Notices", "state": "not_tested", "text": ""}]}}),
+        json!({"handoff": {"chat": "a", "tokens": 180, "text": "Goal\nMake the engine build again.\n\nDone\n- zstd is built from source now, see Cargo.toml\n- 41 of 41 tests pass\n\nOpen\n- pin the version in Cargo.lock"}}),
+        json!({"exportPreview": {"chat": "a", "format": "md", "seal": "x", "offset": 0, "end": 4000, "bytes": 18_300, "text": "# почему не собирается движок\n\n**you** · today\n\nпосмотри, почему не собирается движок, и почини\n\n**Claude Opus 5.6**\n\nСначала посмотрю на лог и на то, что изменилось.\n"}}),
+    ]
+}

@@ -1,7 +1,10 @@
 //! What a piece of a chat needs to do something: whose chat it is, and where it stands.
 use std::time::Instant;
 
-use argonaut_client::{Shared, Talk, TalkId, protocol::Command};
+use argonaut_client::{
+    Shared, Talk, TalkId,
+    protocol::{Command, Text},
+};
 use gpui::{App, ClickEvent, Entity, PathPromptOptions, WeakEntity, Window};
 
 use crate::{column::Column, host::Host, page::Page};
@@ -33,6 +36,31 @@ impl Hands {
     }
     pub fn tell(&self, c: Command, cx: &mut App) {
         self.host.update(cx, |h, cx| h.tell(c, cx))
+    }
+    /// Something about this chat, by the name it has at that moment.
+    pub fn say(&self, cx: &mut App, f: impl FnOnce(Text) -> Command) {
+        let chat = self.talk(cx).map(|t| t.current.clone()).unwrap_or_default();
+        self.tell(f(chat), cx)
+    }
+    /// The same as what a click does.
+    pub fn says(
+        &self,
+        f: impl Fn(Text) -> Command + 'static,
+    ) -> impl Fn(&ClickEvent, &mut Window, &mut App) + 'static {
+        let me = self.clone();
+        move |_, _, cx| me.say(cx, &f)
+    }
+    /// Something with the page, when what happens now is over.
+    pub fn later(
+        &self,
+        window: &mut Window,
+        cx: &mut App,
+        f: impl FnOnce(&mut Page, &mut Window, &mut gpui::Context<Page>) + 'static,
+    ) {
+        let page = self.page.clone();
+        window.defer(cx, move |w, cx| {
+            page.update(cx, |p, cx| f(p, w, cx)).ok();
+        })
     }
     pub fn page(
         &self,

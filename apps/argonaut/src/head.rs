@@ -181,7 +181,7 @@ pub fn head(
                     d.child(
                         small("settings", "settings", "settings")
                             .turns(60.)
-                            .on_click(to.page(|p, w, cx| p.settings("ai", w, cx))),
+                            .on_click(to.page(|p, w, cx| p.settings("models", w, cx))),
                     )
                 }),
         )

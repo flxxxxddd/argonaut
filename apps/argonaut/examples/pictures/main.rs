@@ -144,5 +144,47 @@ mod linux {
                 s.wait(1500).save(&format!("pane-{name}"));
             }
         }
+        if wants("open") {
+            let mut s = Set::new(&dir, 1280., 1000.);
+            s.feed(scenes::begin()).feed([scenes::finished()]).wait(900);
+            s.command("limits").wait(60).feed(scenes::known());
+            s.wait(1500).s.click(1075., 690.);
+            s.wait(130).save("open-way").wait(900).save("open-ways");
+            s.command("diff").feed(scenes::known()).wait(1500);
+            s.s.click(1233., 247.);
+            s.feed(scenes::known()).wait(900);
+            s.s.click(1100., 380.);
+            s.s.click(1000., 247.);
+            s.wait(600).save("open-diff");
+            s.command("skills").wait(1200);
+            s.s.click(1000., 270.);
+            s.wait(900).save("open-skill");
+            s.command("memory").wait(1200);
+            s.s.click(1100., 310.);
+            s.wait(900).save("open-fact");
+        }
+        if wants("side") {
+            let mut s = Set::new(&dir, 1280., 1000.);
+            s.feed(scenes::begin()).feed([scenes::finished()]).wait(900);
+            for name in [
+                "limits",
+                "diff",
+                "timeline",
+                "instructions",
+                "skills",
+                "memory",
+                "verify",
+                "doctor",
+                "handoff",
+                "export",
+                "help",
+            ] {
+                s.command(name).wait(60).feed(scenes::known());
+                if name == "diff" {
+                    s.wait(120).save("side-turns");
+                }
+                s.wait(1500).save(&format!("side-{name}"));
+            }
+        }
     }
 }

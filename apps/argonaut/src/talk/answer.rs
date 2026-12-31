@@ -180,7 +180,7 @@ fn wrong(r: &Row, e: &End, to: &Hands, cx: &App) -> impl IntoElement + use<> {
                                 btn("settings")
                                     .icon("settings", 15.)
                                     .text("open settings")
-                                    .on_click(to.page(|p, w, cx| p.settings("ai", w, cx))),
+                                    .on_click(to.page(|p, w, cx| p.settings("models", w, cx))),
                             ),
                     )
                 }),
