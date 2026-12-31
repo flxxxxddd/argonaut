@@ -2,6 +2,8 @@
 # Builds the tests once, then runs their files side by side, away from your session and home:
 #
 #   scripts/test.sh [NAME…]   only the test files with these names
+#
+# AT_ONCE says how many files run at the same time. Each of them starts engines of its own.
 set -euo pipefail
 
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
@@ -17,17 +19,25 @@ for line in sys.stdin:
     except ValueError: continue
     if m.get("executable") and m.get("profile", {}).get("test"):
         name = m["target"]["name"]
-        if "lib" in m["target"]["kind"] or "bin" in m["target"]["kind"]: name += "-unit"
+        if "lib" in m["target"]["kind"]: name += "-unit"
+        # a library and its program often have the same name, and each needs a log of its own
+        if "bin" in m["target"]["kind"]: name += "-bin"
         print(name, m["executable"], m["manifest_path"].rsplit("/", 1)[0])' >"$logs/programs" ||
     { cat "$logs/build"; exit 1; }
 
+cores=$(nproc 2>/dev/null || sysctl -n hw.ncpu)
+at_once=${AT_ONCE:-$((cores / 2 > 2 ? cores / 2 : 2))}
+# two with one name would hide what the first of them says
+twice=$(cut -d' ' -f1 "$logs/programs" | sort | uniq -d)
+[[ -z $twice ]] || { echo "two test programs are called $twice" >&2; exit 1; }
 names=()
 while read -r name program dir; do
     if (($#)) && [[ " $* " != *" $name "* ]]; then continue; fi
     names+=("$name")
+    while (($(jobs -pr | wc -l) >= at_once)); do sleep .05; done
     # no way to the session: no test may start a service or talk to a program that runs
     (cd "$dir"; code=0; env -u WAYLAND_DISPLAY -u DISPLAY DBUS_SESSION_BUS_ADDRESS=unix:path=/nowhere \
-        "$program" >"$logs/$name.log" 2>&1 || code=$?; echo "$code" >"$logs/$name.code") &
+        "$program" --test-threads "$((cores > 4 ? 4 : cores))" >"$logs/$name.log" 2>&1 || code=$?; echo "$code" >"$logs/$name.code") &
 done <"$logs/programs"
 wait
 
