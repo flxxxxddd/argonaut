@@ -1,0 +1,90 @@
+# The protocol
+
+What a window and the engine say to each other. [crates/protocol](../crates/protocol/src) has every command and event as a
+type with its fields; this is how they go together.
+
+## Lines
+
+One JSON object in a line, UTF-8, both ways.
+
+- A command has its name in `do`: `{"do":"rename","chat":"…","title":"…"}`.
+- An event has its name as a key: `{"chats":[…]}`. A line can have two of them; `note`, a sentence for the user, comes
+  after the other one.
+- What one does not know is left alone, a field as well as an event. That is how old windows and new engines get along.
+
+`argonaut-engine serve` speaks on its standard input and output. With `ARGONAUT_CONTEXT=1` it greets first. Pass that
+always: only engines from before the first release did not know it.
+
+## The first words
+
+```text
+engine   {"config":{…}}  {"engine":1,"release":"0.1.0","compact":"auto","detached":true}  {"chats":[…]}  {"draft":{…}}
+window   {"do":"hello","deltas":true,"tools":true}
+engine   {"hello":{…}}
+```
+
+`engine` is the version of the protocol, `release` that of the program. `detached` says that it runs as a service and
+other windows may be there. `config` has no keys of servers in it, only whether there is one.
+
+`tools` in `hello` says that the window can show steps of tools, questions and plans. `deltas` says that it can put an
+answer together from pieces; without it every piece brings the whole answer again.
+
+### Coming back
+
+A service counts what it says: events have `seq`, and `hello` tells the `epoch`, a name for this run of the service. A
+window that lost the line says both, `{"do":"hello","since":812,"epoch":"…",…}`. It gets what it missed, or
+`"gap":true`: too much has happened, and it opens its chat anew.
+
+To a service each command also has a `req`, a name of its own that is never used again. The engine answers `ack` with it
+and does a command only once, so it can be sent again after the line broke.
+
+## Who hears what
+
+News of the store go to every window: `chats`, `live`, `delta`, `message`, `config`, `trusted`, `terminal`, `link` and the
+like. An answer goes only to the window that has asked.
+
+`watch` says which chats somebody is looking at. For those there is no notice from the desktop.
+
+## A question and its answer
+
+```text
+window   {"do":"send","chat":"","text":"why is it slow?","files":[],"with":[],"model":"alias:smart","followup":false}
+engine   {"chats":[…]}  {"live":{…}}  {"delta":{…}}  {"delta":{…}}  …  {"message":{…}}
+```
+
+An empty `chat` makes a new one. `live` is the answer as it stands, `delta` is what was added, and `message` is the whole
+of it when it is over. An answer is a list of `parts`: `text`, `thinking`, `tool`, `image`.
+
+A `tool` part has a `state`:
+
+| | |
+|:--|:--|
+| `ask` | it waits for `{"do":"allow","chat":…,"step":…,"allow":true}` |
+| `question` | it waits for `answer` or, for a plan, `plan`. Both name the `revision` they are about |
+| `running` | the model still writes it, or it is done right now. `terminal` lets a window see it and type |
+| `done` | it is over, well or not. Its full output comes with `tool-detail` |
+| `refused`, `stopped` | nobody wanted it, or it was cut off |
+
+`send` while an answer is on its way waits for its turn. With `followup` it goes to the model at the next step.
+
+## Everything else
+
+| | Commands |
+|:--|:--|
+| chats | `open` `rename` `pin` `mute` `delete` `wipe` `find` `fork` `project` `trust` `mode` |
+| while it works | `stop` `pause` `resume` `limits` `terminal` `terminal-input` `terminal-size` |
+| what was changed | `changes` `undo` `copies` `export` `handoff` |
+| how much fits | `inspect` `compact` `compact-apply` `compact-undo` `compact-mode` `context-limit` |
+| what it knows | `instructions` `skills` `memory` `profiles` |
+| what runs beside | `verify` `hooks` `schedules` `mcp` `workers` `helper` |
+| settings | `provider` `check` `fetch` `alias` `star` `model` `effort` `web` `fence` `link` `doctor` |
+| a few words without a chat | `quick` |
+
+A command that shows something and one that changes it are often the same: without the field that changes something it only
+answers what is there.
+
+## Rules
+
+- The engine never trusts a window: what is asked of the user is decided there, and a window only passes on the answer.
+- Keys go from a window to the engine and never back.
+- A new event or field is no new version. The number goes up when something that was there means something else.

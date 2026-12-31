@@ -9,6 +9,11 @@ The engine was a part of the author's desktop shell before; here it is on its ow
 
 ### Added
 
+- The window: chats with their steps, plans and questions, several chats side by side, a panel with the diffs, the
+  timeline and what the agent knows, and settings that can be searched.
+- Speaking instead of typing, heard by whisper on the computer itself.
+- New versions come by themselves, signed. The engine can go on as a service of the login.
+- Builds for Linux and macOS, x86_64 and aarch64, and a script that installs them.
 - The engine: chats with servers of the Anthropic and the OpenAI protocol, tools, plans, questions, helpers, skills,
   memory, MCP, schedules, a fence around commands, web search, and the same chats on several computers.
 - The sync server that keeps the sealed chats.

@@ -4,22 +4,42 @@ One Cargo workspace. An arrow means "depends on", and there are no others.
 
 ```mermaid
 flowchart BT
-    platform["<b>platform</b><br/>folders, fence, limits,<br/>notices, tools of the desktop"]
+    platform["<b>platform</b><br/>folders, fence, service,<br/>notices, tools of the desktop"]
+    protocol["<b>protocol</b><br/>commands and events"]
+    fetch["<b>fetch</b><br/>files from the net"]
     engine["<b>engine</b><br/>chats, models, tools,<br/>permissions, sealing"]
+    client["<b>client</b><br/>a window without the window"]
+    ui["<b>ui</b><br/>colours, movement, controls"]
+    voice["<b>voice</b><br/>microphone, whisper"]
+    update["<b>update</b><br/>new versions"]
+    argonaut["<b>argonaut</b><br/>the window"]
     sync["<b>sync</b><br/>keeps sealed boxes"]
-    window["<b>argonaut</b><br/>the window, not there yet"]
     engine --> platform
-    window -. "JSON lines" .-> engine
+    client --> protocol & platform
+    voice --> fetch & platform
+    update --> fetch
+    argonaut --> client & ui & voice & update
+    argonaut -. "JSON lines" .-> engine
     engine -. "https" .-> sync
 ```
+
+The window never links to the engine. It starts it, or finds it running, and speaks [the protocol](protocol.md) with it.
 
 ## Folders
 
 ```text
 crates/platform    what differs between Linux and macOS
+crates/protocol    what the engine and a window say to each other, as types
 crates/engine      the agent: a library, and the program argonaut-engine
+crates/client      what the chats look like right now, without drawing any of it
+crates/ui          what the window is drawn with, in GPUI
+crates/voice       the microphone, and the model of speech
+crates/fetch       files from the net, continued and checked
+crates/update      new versions, signed
+apps/argonaut      the window
 apps/sync          the server that keeps the sealed chats
-scripts            tests side by side, the check of commit messages
+packaging          icon, menu entry, the bundle of a Mac, a PKGBUILD
+scripts            tests, checks, and all that makes a release
 docs               you are here
 ```
 
@@ -50,12 +70,42 @@ A window that comes back says what it has seen last. It gets what it missed, or 
 | `link` | sealing chats and joining changes of two computers |
 | `daemon`, `protocol` | the socket, the lines |
 
+## The window from inside
+
+`client::Desk` has every open chat and what a window has to know of it. Lines of the engine go in, commands come out, and
+it can be tested without a screen. Around it:
+
+| Module | What is in it |
+|:--|:--|
+| `host` | the one who has everything: the desk, the line to the engine, what the window remembers |
+| `page`, `column` | the parts of the window; a column is one chat, and there can be several |
+| `chats`, `start`, `head` | the list, the empty page, the title |
+| `composer`, `pane` | the field to write in, and what opens above it: models, effort, context |
+| `talk`, `dock`, `terminal` | the answers, the cards that ask, a command that runs |
+| `side`, `settings` | the panel beside a chat, and the settings |
+| `voice`, `renew` | speaking, new versions |
+| `run`, `single`, `frame`, `menus` | the program around it: one per user, its edge, the menu of a Mac |
+
+What a view shows it reads from the host for every frame, and what it changes goes through the host. Nothing is kept twice.
+
+**Movement** is in `ui::motion`. A view says where something should be, `motion::go(key, to, ms, ease)`, and gets where it
+is right now. As long as something is on its way the next frame is asked for, and no frame is drawn when all is at rest.
+One setting makes it slower, faster or takes it away.
+
+**Colours** come from `ui::look`: what the user chose, else what a desktop shell has written down, else our own. The shell
+of the author keeps `rice/look.json` and `quickshell-shell.json` beside the state of Argonaut, any other can do the same.
+
+`cargo run -p argonaut --features shots --example pictures DIR` draws the window with prepared chats into pictures. It
+needs no screen.
+
 ## Where things are kept
 
 | | Linux | macOS |
 |:--|:--|:--|
 | settings and keys | `~/.config/argonaut` | `~/Library/Application Support/argonaut` |
 | chats, files, copies for undo | `~/.local/state/argonaut` | the same folder |
+| what the window remembers | `window.json` there, and `look.json` with the settings | the same |
+| the model of speech | `~/.local/share/whisper` | `whisper` in the same folder |
 | the socket, what is trusted until the logout | `$XDG_RUNTIME_DIR/argonaut` | `run` in the same folder |
 
 The `XDG_*` variables win on both. A `shell-ai` folder with settings from before is used as it is, as long as there is no
@@ -68,3 +118,4 @@ environment instead.
 
 Each file in `crates/engine/tests` starts the real program with a home of its own and plays the server of the model
 against it, so whole conversations are tested without a network. `link.rs` lets two engines meet at the real sync server.
+The window is tested below its drawing, in `crates/client/tests`.

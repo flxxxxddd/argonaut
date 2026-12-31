@@ -37,6 +37,19 @@ Chats are sealed on your computer with a key the server never gets. The server s
 they are, when they change and from which address. The code that adds a computer holds the key: who has it can read the
 chats. Settings and keys of models are never sent.
 
+## What you say
+
+The microphone is open only while you hold or have pressed the button, five minutes at most. It is written down by whisper
+on this computer. The sound is kept in a file only you can read, until that is done, and goes nowhere.
+
+## New versions
+
+The list of versions is signed with a key that is on no server and that the program knows the open half of. An archive has
+to match its sum in that list, and has to start once before it takes the place of the old one. So a changed file on GitHub
+is not installed. The first installation has only the certificate of GitHub to go by.
+
+The Mac app has no signature of Apple, see [install](install.md#a-mac-says-that-it-can-not-check-it).
+
 ## Reports
 
 Please do not open a public issue for a hole. Use *Report a vulnerability* in the security tab of the repository on GitHub.

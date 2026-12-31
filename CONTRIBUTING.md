@@ -20,7 +20,8 @@ How the code is laid out is in [docs/architecture.md](docs/architecture.md).
 - `cargo fmt`, and no warnings of clippy.
 - Everything is in English: names, comments, the interface, documentation.
 - A comment says why, not what.
-- What differs between systems is in `crates/platform`. Nothing above it has a `cfg(target_os)`.
+- What differs between systems is in `crates/platform`, and the engine has no `cfg(target_os)`. The window asks for the
+  system only where it meets the desktop: its edge, its menu, its keys.
 - The engine does not know the window. Whatever a window needs goes through the protocol.
 - A tool or a service may be missing. Look first, and say in words what does not work.
 - What changes something of the user's asks first. A new tool comes with a test that shows it asking.
@@ -49,6 +50,19 @@ Why, when that is not clear from the subject.
 ## Changes that people notice
 
 Add a line to the *Unreleased* part of [CHANGELOG.md](CHANGELOG.md).
+
+## A release
+
+The version is in one place, `Cargo.toml`, and follows [Semantic Versioning](https://semver.org).
+
+```sh
+just release 0.2.0               # the number, the changelog, a commit and a tag
+git push origin main v0.2.0      # the tag makes GitHub build, sign and hand it out
+```
+
+[release.yml](.github/workflows/release.yml) builds on Linux and macOS and signs the list of versions with the secret
+`ARGONAUT_KEY`. Its open half is `crates/update/src/key.pub`. Who changes the key shuts out everybody who has the program:
+they look for the old one.
 
 ## License of your work
 
