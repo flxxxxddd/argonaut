@@ -16,7 +16,6 @@ shots = ["dep:anyhow", "dep:gpui_platform", "dep:gpui_renderer_wgpu", "gpui/test
 [dependencies]
 anyhow = { workspace = true, optional = true }
 gpui.workspace = true
-gpui_platform = { workspace = true, optional = true }
 image.workspace = true
 include_dir.workspace = true
 pulldown-cmark.workspace = true
@@ -25,6 +24,7 @@ serde_json.workspace = true
 unicode-segmentation.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
+gpui_platform = { workspace = true, optional = true }
 gpui_renderer_wgpu = { version = "0.3.0", optional = true }
 
 [dev-dependencies]
