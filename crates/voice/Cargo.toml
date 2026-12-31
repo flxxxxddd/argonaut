@@ -1,0 +1,17 @@
+[package]
+name = "argonaut-voice"
+description = "Speech to text on this computer: the microphone, and whisper that hears it"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+argonaut-fetch.workspace = true
+argonaut-platform.workspace = true
+cpal = "0.18.2"
+
+[dev-dependencies]
+tempfile.workspace = true

@@ -1,0 +1,16 @@
+[package]
+name = "argonaut-fetch"
+description = "Files from the net: with their progress, continued after a break, and checked"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+ring.workspace = true
+ureq.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

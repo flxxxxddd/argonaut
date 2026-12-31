@@ -13,11 +13,14 @@ publish.workspace = true
 shots = ["argonaut-ui/shots"]
 
 [dependencies]
+anyhow.workspace = true
 argonaut-client.workspace = true
 argonaut-platform.workspace = true
 argonaut-protocol.workspace = true
 argonaut-ui.workspace = true
+argonaut-voice.workspace = true
 async-channel.workspace = true
+futures-lite.workspace = true
 gpui.workspace = true
 jiff.workspace = true
 serde.workspace = true
