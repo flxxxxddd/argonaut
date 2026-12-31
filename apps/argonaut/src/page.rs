@@ -1,6 +1,5 @@
 //! The whole window: up to three chats side by side in the middle, the list on their left, what belongs to the front
 //! one on the right. It only puts the parts together and knows what the commands do.
-use std::time::Duration;
 
 use argonaut_client::{
     MOST, Said, Scope, TalkId,
@@ -55,7 +54,7 @@ pub struct Page {
     drops: bool,
     /// a column has come or gone: the others make room
     moves: Option<std::time::Instant>,
-    awake: Option<Task<()>>,
+    pulse: Pulse,
     scope: u64,
     /// what the window was told about what is behind it
     glass: bool,
@@ -113,7 +112,7 @@ impl Page {
             left: None,
             drops: false,
             moves: None,
-            awake: None,
+            pulse: Pulse::default(),
             scope: cx.entity_id().as_u64(),
             glass: look(cx).glass,
             _subs: subs,
@@ -678,22 +677,6 @@ impl Page {
     fn docks(&self, window: &Window) -> bool {
         self.wide(window) >= BESIDE + self.narrow() * self.columns.len() as f32
     }
-    /// The next frame, when something moves.
-    fn go_on(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        match motion::next() {
-            None => self.awake = None,
-            Some(Duration::ZERO) => {
-                self.awake = None;
-                window.request_animation_frame()
-            }
-            Some(wait) => {
-                self.awake = Some(cx.spawn(async move |this, cx| {
-                    cx.background_executor().timer(wait).await;
-                    this.update(cx, |_, cx| cx.notify()).ok();
-                }))
-            }
-        }
-    }
 }
 
 impl Focusable for Page {
@@ -869,7 +852,6 @@ impl Render for Page {
             self.left = None
         }
         let settings = self.left.clone();
-        self.go_on(window, cx);
         let all = div()
             .id("page")
             .size_full()
@@ -922,7 +904,8 @@ impl Render for Page {
                         .child(s),
                 )
             }))
-            .children(drop);
+            .children(drop)
+            .child(self.pulse.end());
         crate::frame::framed(all, &l, window, cx)
     }
 }

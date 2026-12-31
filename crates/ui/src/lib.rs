@@ -10,6 +10,7 @@ pub mod look;
 pub mod marks;
 pub mod motion;
 pub mod prose;
+pub mod pulse;
 pub mod scaled;
 pub mod scroll;
 pub mod sets;
@@ -22,6 +23,7 @@ pub use kit::*;
 pub use light::{aurora, edge};
 pub use look::Look;
 pub use marks::*;
+pub use pulse::Pulse;
 pub use scaled::{arrive, scaled};
 pub use scroll::{Roll, scroller};
 
