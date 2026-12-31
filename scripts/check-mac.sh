@@ -18,7 +18,7 @@ export CARGO_TARGET_DIR=${CARGO_TARGET_DIR:-target}
 check=(cargo check --locked --target "$target" --features gpui_platform/runtime_shaders)
 
 # only a Mac can put the shaders of the window together: here an empty file stands for them
-"${check[@]}" -p argonaut >/dev/null 2>&1 || true
+"${check[@]}" -p argonaut "$@" >/dev/null 2>&1 || true
 for out in "$CARGO_TARGET_DIR/$target"/debug/build/gpui_platform_apple/*/out; do
     [[ -e $out/stitched_shaders.metal ]] || : >"$out/stitched_shaders.metal"
 done
