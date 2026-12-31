@@ -247,6 +247,7 @@ dependencies = [
  "argonaut-platform",
  "argonaut-protocol",
  "argonaut-ui",
+ "argonaut-update",
  "argonaut-voice",
  "async-channel",
  "futures-lite",
@@ -351,6 +352,17 @@ dependencies = [
  "serde",
  "serde_json",
  "unicode-segmentation",
+]
+
+[[package]]
+name = "argonaut-update"
+version = "0.1.0"
+dependencies = [
+ "argonaut-fetch",
+ "ring",
+ "serde",
+ "serde_json",
+ "tempfile",
 ]
 
 [[package]]

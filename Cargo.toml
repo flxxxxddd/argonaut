@@ -17,6 +17,7 @@ argonaut-platform = { path = "crates/platform" }
 argonaut-protocol = { path = "crates/protocol" }
 argonaut-sync = { path = "apps/sync" }
 argonaut-ui = { path = "crates/ui" }
+argonaut-update = { path = "crates/update" }
 argonaut-voice = { path = "crates/voice" }
 
 gpui = "0.3.0"
