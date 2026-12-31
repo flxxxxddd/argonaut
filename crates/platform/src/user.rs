@@ -1,5 +1,11 @@
 //! Who is asking, and in which login.
-use std::os::unix::net::UnixStream;
+use std::{
+    io::Read,
+    os::unix::net::UnixStream,
+    process::{Command, Stdio},
+    sync::mpsc,
+    time::Duration,
+};
 
 /// Whether the other end of a socket is a program of the same user.
 pub fn same(stream: &UnixStream) -> bool {
@@ -43,6 +49,43 @@ pub fn session() -> Option<String> {
         (done == 0 && at.tv_sec > 0).then(|| format!("boot-{}", at.tv_sec))
     }
 }
+/// The `PATH` of a terminal, for a program that was not started from one. A Mac gives its programs a short one, and then
+/// nothing is found that was installed by the user. Nothing when ours is the right one already. This can take seconds.
+pub fn path() -> Option<String> {
+    let from_terminal = std::env::var_os("TERM").is_some();
+    if cfg!(not(target_os = "macos")) || from_terminal {
+        return None;
+    }
+    let shell = std::env::var("SHELL").unwrap_or("/bin/zsh".into());
+    path_of(&shell, Duration::from_secs(5))
+}
+/// What a login shell makes of it. A shell that asks something or never ends is not waited for.
+fn path_of(shell: &str, wait: Duration) -> Option<String> {
+    let mut child = Command::new(shell)
+        .args(["-ilc", "/usr/bin/env"])
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .ok()?;
+    let mut out = child.stdout.take()?;
+    let (tx, rx) = mpsc::channel();
+    std::thread::spawn(move || {
+        let mut all = vec![];
+        let _ = out.read_to_end(&mut all);
+        let _ = tx.send(all);
+    });
+    let all = rx.recv_timeout(wait);
+    let _ = child.kill();
+    let _ = child.wait();
+    // it may greet before
+    String::from_utf8_lossy(&all.ok()?)
+        .lines()
+        .rev()
+        .find_map(|l| l.strip_prefix("PATH="))
+        .filter(|p| !p.is_empty())
+        .map(str::to_owned)
+}
 /// What to put before a command that needs root. The system asks for the password.
 pub fn root() -> Vec<&'static str> {
     if cfg!(target_os = "macos") {
@@ -66,5 +109,33 @@ pub fn root() -> Vec<&'static str> {
         ]
     } else {
         vec!["pkexec"]
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::{fs, os::unix::fs::PermissionsExt, time::Instant};
+
+    #[test]
+    fn a_shell_tells_its_path() {
+        let dir = tempfile::tempdir().unwrap();
+        let shell = |text: &str| {
+            let at = dir.path().join("shell");
+            fs::write(&at, format!("#!/bin/sh\n{text}\n")).unwrap();
+            fs::set_permissions(&at, fs::Permissions::from_mode(0o755)).unwrap();
+            at.to_str().unwrap().to_owned()
+        };
+        let long = Duration::from_secs(5);
+        let greets = shell("echo hello; echo PATH=/old; PATH=/opt/bin:/bin exec \"$2\"");
+        assert_eq!(path_of(&greets, long).as_deref(), Some("/opt/bin:/bin"));
+        assert_eq!(path_of(&shell("exit 1"), long), None);
+        assert_eq!(path_of("/nowhere/shell", long), None);
+        let at = Instant::now();
+        assert_eq!(
+            path_of(&shell("exec sleep 20"), Duration::from_millis(100)),
+            None
+        );
+        assert!(at.elapsed() < Duration::from_secs(3));
     }
 }

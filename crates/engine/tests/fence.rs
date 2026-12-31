@@ -182,6 +182,7 @@ fn a_terminal_behind_the_fence_keeps_its_keys() {
     );
 }
 /// The X server listens on such a socket, and no mount hides it.
+#[cfg(target_os = "linux")]
 #[test]
 fn sockets_without_a_file_are_shut() {
     use std::os::{linux::net::SocketAddrExt, unix::net};
