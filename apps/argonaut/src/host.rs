@@ -9,28 +9,60 @@ use argonaut_client::{
     Desk, News, Said, Shared, Talk, TalkId, Wire,
     protocol::{Line, Text},
 };
+use argonaut_platform::service;
 use gpui::{App, AppContext, Context, Entity, EventEmitter, Task};
 
-use crate::prefs::{Kept, Prefs};
+use crate::{
+    prefs::{Kept, Prefs},
+    renew::{self, Renew},
+};
 
+/// Whose the engine is that we talk to.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Home {
+    /// it ends with this program
+    Window,
+    /// our service
+    Service,
+    /// a service of a desktop shell that has the same chats
+    Others,
+    /// it goes from one to the other
+    Moves,
+}
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Move {
+    IntoService,
+    Back,
+    /// into a newer version of the service
+    Anew,
+}
 pub struct Host {
     pub desk: Desk,
+    engine: PathBuf,
     wire: Option<Wire>,
+    /// our service is set up
+    service: bool,
+    moves: bool,
+    /// a service that stays old after it was started anew is let be
+    renewed: bool,
+    /// why the engine is not where it should be
+    pub stuck: String,
+    pub renew: Entity<Renew>,
     kept: Kept,
     /// the engine has answered at least once
     pub met: bool,
     due: Option<(Instant, Task<()>)>,
     saves: Option<Task<()>>,
-    _hears: Option<Task<()>>,
+    hears: Option<Task<()>>,
 }
 impl EventEmitter<Said> for Host {}
 
 impl Host {
     /// Without an engine: lines are fed by hand.
     pub fn alone(cx: &mut App) -> Entity<Host> {
-        cx.new(|_| Host::with(Kept::default()))
+        cx.new(|cx| Host::with(Kept::default(), "".into(), cx))
     }
-    fn with(kept: Kept) -> Self {
+    fn with(kept: Kept, engine: PathBuf, cx: &mut Context<Self>) -> Self {
         // a command is never done twice under one name
         let client = format!(
             "window-{}-{}-",
@@ -43,34 +75,109 @@ impl Host {
         desk.quiet = kept.now.quiet;
         Host {
             desk,
+            engine,
             wire: None,
+            service: false,
+            moves: false,
+            renewed: false,
+            stuck: String::new(),
+            renew: cx.new(|_| Renew::default()),
             kept,
             met: false,
             due: None,
             saves: None,
-            _hears: None,
+            hears: None,
         }
     }
     pub fn start(kept: Kept, engine: PathBuf, cx: &mut App) -> Entity<Host> {
         cx.new(|cx| {
-            let mut host = Host::with(kept);
-            let (wire, news) = Wire::start(engine, argonaut_platform::user::path);
-            host.wire = Some(wire);
-            host._hears = Some(cx.spawn(async move |this, cx| {
-                while let Ok(first) = news.recv().await {
-                    let mut all = vec![first];
-                    // what has come meanwhile is drawn at once
-                    while let Ok(more) = news.try_recv() {
-                        all.push(more)
-                    }
-                    if this.update(cx, |h: &mut Host, cx| h.hear(all, cx)).is_err() {
-                        break;
-                    }
-                }
-            }));
+            let mut host = Host::with(kept, engine, cx);
+            host.service = service::here();
+            host.plug(cx);
+            let was = std::mem::replace(&mut host.kept.now.version, renew::VERSION.into());
+            let of = cx.weak_entity();
+            host.renew.update(cx, |r, cx| r.start(&was, of, cx));
             host
         })
     }
+    /// Talks to an engine from now on.
+    fn plug(&mut self, cx: &mut Context<Self>) {
+        let (wire, news) = Wire::start(self.engine.clone(), argonaut_platform::user::path);
+        self.wire = Some(wire);
+        self.hears = Some(cx.spawn(async move |this, cx| {
+            while let Ok(first) = news.recv().await {
+                let mut all = vec![first];
+                // what has come meanwhile is drawn at once
+                while let Ok(more) = news.try_recv() {
+                    all.push(more)
+                }
+                if this.update(cx, |h: &mut Host, cx| h.hear(all, cx)).is_err() {
+                    break;
+                }
+            }
+        }))
+    }
+
+    // ── where the engine runs ──
+    pub fn home(&self) -> Home {
+        match (self.moves, self.desk.detached, self.service) {
+            (true, ..) => Home::Moves,
+            (_, true, false) => Home::Others,
+            (_, _, true) => Home::Service,
+            _ => Home::Window,
+        }
+    }
+    pub fn move_engine(&mut self, to: Move, cx: &mut Context<Self>) {
+        if self.moves {
+            return;
+        }
+        if self.desk.chats.iter().any(|c| c.busy) {
+            self.stuck = "an answer is on its way, try it again after that".into();
+            return cx.notify();
+        }
+        self.stuck.clear();
+        self.moves = true;
+        // ours has the chats, and no other one gets them before it has ended
+        self.wire = None;
+        let hears = self.hears.take();
+        self.desk.down("the engine moves".into());
+        let engine = renew::engine(&self.engine);
+        cx.spawn(async move |this, cx| {
+            if let Some(end) = hears {
+                end.await
+            }
+            let work = cx.background_spawn(async move {
+                match to {
+                    Move::IntoService => {
+                        service::on(&engine, argonaut_platform::user::path().as_deref())
+                    }
+                    Move::Back => service::off(),
+                    Move::Anew => service::again(),
+                }
+            });
+            let done = work.await;
+            this.update(cx, |h, cx| {
+                h.moves = false;
+                h.service = service::here();
+                h.stuck = done.err().unwrap_or_default();
+                h.plug(cx);
+                cx.notify()
+            })
+            .ok();
+        })
+        .detach();
+        cx.notify()
+    }
+    /// The service is older than this window, because a new version has come. It is changed when nobody works there.
+    fn keep_up(&mut self, cx: &mut Context<Self>) {
+        let old = argonaut_update::newer(renew::VERSION, &self.desk.release);
+        let free = !self.desk.chats.iter().any(|c| c.busy);
+        if self.desk.detached && self.service && old && free && !self.renewed {
+            self.renewed = true;
+            self.move_engine(Move::Anew, cx)
+        }
+    }
+
     fn hear(&mut self, all: Vec<News>, cx: &mut Context<Self>) {
         for n in all {
             match n {
@@ -88,7 +195,8 @@ impl Host {
                 News::Down(why) => self.desk.down(why),
             }
         }
-        self.after(cx)
+        self.after(cx);
+        self.keep_up(cx)
     }
     /// One line of the engine, for pictures and tests.
     pub fn feed(&mut self, line: &str, cx: &mut Context<Self>) {

@@ -16,6 +16,7 @@ pub mod page;
 pub mod pane;
 mod parts;
 pub mod prefs;
+pub mod renew;
 pub mod run;
 pub mod settings;
 pub mod side;

@@ -58,7 +58,12 @@ pub fn run(words: String) -> Result<(), String> {
         cx.on_app_quit({
             let host = host.clone();
             move |cx| {
-                host.update(cx, |h, _| h.save());
+                host.update(cx, |h, cx| {
+                    h.save();
+                    if let Err(e) = h.renew.update(cx, |r, _| r.put()) {
+                        eprintln!("argonaut: the new version is not put in its place: {e}")
+                    }
+                });
                 async {}
             }
         })

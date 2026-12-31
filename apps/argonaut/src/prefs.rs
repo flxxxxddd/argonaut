@@ -15,8 +15,10 @@ pub struct Prefs {
     pub quiet: bool,
     /// the language that is spoken, empty to find out by itself
     pub speech: String,
-    /// new versions are looked for
+    /// new versions are looked for, and come by themselves
     pub updates: bool,
+    /// the version that was here the last time
+    pub version: String,
     /// the size of the window when it was closed
     pub size: Option<(f32, f32)>,
     /// the chats that were open
@@ -30,6 +32,7 @@ impl Default for Prefs {
             quiet: false,
             speech: String::new(),
             updates: true,
+            version: String::new(),
             size: None,
             opened: Value::Null,
         }

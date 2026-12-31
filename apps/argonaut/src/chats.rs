@@ -8,12 +8,18 @@ use argonaut_client::{
 use argonaut_ui::{
     area::{Area, AreaEvent, field},
     flow::{Flow, Line},
-    motion::key,
+    motion::{Ease, key},
     *,
 };
 use gpui::{prelude::*, *};
 
-use crate::{frame::LIGHTS, host::Host, page::Page, time};
+use crate::{
+    frame::LIGHTS,
+    host::Host,
+    page::Page,
+    renew::{News, VERSION, page},
+    time,
+};
 
 enum What {
     Head(String),
@@ -65,11 +71,13 @@ impl Chats {
         cx: &mut Context<Self>,
     ) -> Self {
         let find = cx.new(|cx| Area::new(window, cx).line().hinted("find in chats"));
+        let renew = host.read(cx).renew.clone();
         let subs = vec![
             cx.subscribe_in(&find, window, |c, _, e, window, cx| {
                 c.searches(e, window, cx)
             }),
             cx.observe(&host, |c, _, cx| c.follow(cx)),
+            cx.observe(&renew, |_, _, cx| cx.notify()),
         ];
         let mut c = Self {
             host,
@@ -440,6 +448,70 @@ impl Chats {
     }
 }
 
+impl Chats {
+    /// Under the chats: a new version has come.
+    fn news(&self, l: &Look, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let renew = self.host.read(cx).renew.clone();
+        let (news, hidden) = {
+            let r = renew.read(cx);
+            (r.news(), r.hidden)
+        };
+        let shown = news.is_some() && !hidden && !self.bare;
+        let part = motion::rise(key("news"), shown, (420., Ease::Quint), (220., Ease::InOut));
+        if part <= 0. {
+            return None;
+        }
+        let (title, text, act) = match news? {
+            News::Waits(v) => {
+                let act = btn("restart").on_click({
+                    let renew = renew.clone();
+                    move |_, _, cx| renew.update(cx, |r, cx| r.restart(cx))
+                });
+                let text = "it starts the next time";
+                (
+                    format!("{v} is here"),
+                    text,
+                    act.icon("rotate", 15.).text("restart"),
+                )
+            }
+            News::Here => {
+                let act = btn("new").on_click(|_, _, cx| cx.open_url(&page(VERSION)));
+                let act = act.icon("sparkles", 15.).text("what is new");
+                (format!("this is {VERSION} now"), "it came by itself", act)
+            }
+        };
+        let card = col()
+            .w_full()
+            .p(u(12.))
+            .gap(u(10.))
+            .rounded(u(l.round(16.)))
+            .bg(l.card)
+            .child(
+                row()
+                    .w_full()
+                    .gap(u(10.))
+                    .child(icon("rocket", 20., l.accent))
+                    .child(
+                        col()
+                            .flex_1()
+                            .min_w_0()
+                            .child(label(title))
+                            .child(quiet(text, l)),
+                    )
+                    .child(
+                        btn("later")
+                            .square(28.)
+                            .bare()
+                            .icon("x", 14.)
+                            .about("not now")
+                            .on_click(move |_, _, cx| renew.update(cx, |r, cx| r.hide(cx))),
+                    ),
+            )
+            .child(act.high(34.).wide(224.));
+        let card = div().w_full().pt(u(8.)).child(card);
+        Some(unfold("news", part, card).into_any_element())
+    }
+}
 impl Render for Chats {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let l = look(cx);
@@ -461,6 +533,7 @@ impl Render for Chats {
             What::Chat(c, bit) => me.chat(c, bit, beside, window, cx),
         });
         self.list = list;
+        let news = self.news(&l, cx);
         let head = (!self.bare).then(|| {
             row()
                 .w_full()
@@ -520,5 +593,6 @@ impl Render for Chats {
                         )
                     }),
             )
+            .children(news)
     }
 }

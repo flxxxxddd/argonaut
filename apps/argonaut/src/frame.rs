@@ -55,6 +55,10 @@ pub fn handle() -> impl IntoElement {
         .on_mouse_down(MouseButton::Left, pull)
 }
 fn pull(e: &MouseDownEvent, window: &mut Window, _: &mut App) {
+    // a button or a field that stands on it has taken this press
+    if window.default_prevented() {
+        return;
+    }
     if e.click_count == 2 {
         window.zoom_window()
     } else {

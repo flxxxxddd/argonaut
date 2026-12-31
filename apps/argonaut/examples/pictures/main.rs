@@ -9,7 +9,7 @@ fn main() {
 
 #[cfg(target_os = "linux")]
 mod linux {
-    use argonaut::{host::Host, page::Page, voice::Stage};
+    use argonaut::{host::Host, page::Page, renew, voice::Stage};
     use argonaut_ui::{look::Files, shots::Shots};
     use gpui::{Entity, prelude::*};
     use serde_json::Value;
@@ -94,6 +94,13 @@ mod linux {
             });
             self
         }
+        fn renews(&mut self, stage: renew::Stage, fresh: bool) -> &mut Self {
+            self.s.cx.update(|cx| {
+                let renew = self.host.read(cx).renew.clone();
+                renew.update(cx, |r, cx| r.pretend(stage, fresh, cx))
+            });
+            self
+        }
         fn save(&mut self, name: &str) -> &mut Self {
             self.s.save(format!("{}/{name}.png", self.dir));
             self
@@ -110,6 +117,18 @@ mod linux {
             s.feed(scenes::begin()).wait(1200).save("start");
             s.s.keys("h e l l o");
             s.wait(500).save("start-written");
+        }
+        if wants("renew") {
+            use renew::Stage::*;
+            let mut s = Set::new(&dir, 1280., 860.);
+            s.feed(scenes::begin()).feed([scenes::finished()]);
+            s.wait(900).renews(Ready("0.2.0".into()), false);
+            s.wait(140).save("renew-comes").wait(700).save("renew");
+            s.renews(Quiet, true).wait(500).save("renew-new");
+            s.renews(Comes("0.2.0".into(), 0.4), false);
+            s.wait(300).settings("window").wait(900).save("renew-set");
+            s.renews(Ready("0.2.0".into()), false).wait(300);
+            s.save("renew-set-ready");
         }
         if wants("talk") {
             let mut s = Set::new(&dir, 1280., 860.);

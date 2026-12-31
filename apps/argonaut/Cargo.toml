@@ -18,6 +18,7 @@ argonaut-client.workspace = true
 argonaut-platform.workspace = true
 argonaut-protocol.workspace = true
 argonaut-ui.workspace = true
+argonaut-update.workspace = true
 argonaut-voice.workspace = true
 async-channel.workspace = true
 futures-lite.workspace = true

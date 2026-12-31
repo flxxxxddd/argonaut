@@ -51,6 +51,8 @@ const ROWS: &[(&str, &str, &str)] = &[
     ("the list stands beside", "window", "sidebar chats список чатов"),
     ("no notices", "window", "quiet silent notifications тихо уведомления"),
     ("language you speak", "window", "dictation voice whisper диктовка голос язык"),
+    ("version", "window", "update new release обновление версия"),
+    ("goes on without the window", "window", "service daemon background systemd служба фон"),
     ("speech model", "window", "dictation voice whisper диктовка голос микрофон"),
 ];
 const MOST: usize = 11;
