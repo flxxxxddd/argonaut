@@ -43,7 +43,8 @@ and does a command only once, so it can be sent again after the line broke.
 News of the store go to every window: `chats`, `live`, `delta`, `message`, `config`, `trusted`, `terminal`, `link` and the
 like. An answer goes only to the window that has asked.
 
-`watch` says which chats somebody is looking at. For those there is no notice from the desktop.
+`watch` says which chats somebody is looking at. For those there is no notice from the desktop. When a notice is clicked,
+the window that was looked at last gets `show`, the others do not.
 
 ## A question and its answer
 

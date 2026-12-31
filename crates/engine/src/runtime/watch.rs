@@ -8,6 +8,8 @@ pub(super) struct Watch {
     seen: HashMap<u64, (Vec<String>, bool)>,
     said: HashMap<(String, &'static str), u64>,
     detached: bool,
+    /// The window that was looked at last. 0 is none of them.
+    last: u64,
     quiet: std::collections::HashSet<u64>,
 }
 impl Watch {
@@ -17,6 +19,9 @@ impl Watch {
     pub fn left(&mut self, window: u64) {
         self.seen.remove(&window);
         self.quiet.remove(&window);
+        if self.last == window {
+            self.last = self.seen.keys().max().copied().unwrap_or_default()
+        }
     }
 }
 impl Owner {
@@ -25,6 +30,9 @@ impl Owner {
             self.watch.quiet.insert(protocol::asker());
         } else {
             self.watch.quiet.remove(&protocol::asker());
+        }
+        if c["visible"] == true || self.watch.last == 0 {
+            self.watch.last = protocol::asker()
         }
         self.watch.seen.insert(
             protocol::asker(),
@@ -115,6 +123,8 @@ impl Owner {
         {
             return Ok(());
         }
+        // two windows with the same chats must not both jump forward
+        protocol::asked_by(self.watch.last);
         emit(json!({"show":t}))
     }
     /// After a run: the notice, and the result of a planned question.

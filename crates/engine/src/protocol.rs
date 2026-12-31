@@ -30,7 +30,7 @@ static ASKER: AtomicU64 = AtomicU64::new(0);
 const KEPT: usize = 2000;
 const KEPT_BYTES: usize = 4_000_000;
 /// News of the store go to everyone, an answer only to the one who asked.
-const NEWS: [&str; 17] = [
+const NEWS: [&str; 16] = [
     "mute",
     "workers",
     "config",
@@ -47,7 +47,6 @@ const NEWS: [&str; 17] = [
     "verify",
     "terminal",
     "shot",
-    "show",
 ];
 pub struct Hub {
     epoch: String,

@@ -341,6 +341,41 @@ fn notices_say_nothing_private_and_only_when_nobody_looks() {
     assert_eq!(notices().lines().count(), 1);
 }
 #[test]
+fn a_notice_opens_the_window_that_was_looked_at_last() {
+    let server = Server::new("anthropic");
+    script(&server, "notify-send", "echo open\n");
+    let _agent = Agent::start(server.root.path());
+    let (mut shell, mut own) = (window(&server), window(&server));
+    let look = |w: &mut Hub, visible: bool| {
+        w.send(json!({"do":"watch","chat":"","visible":visible}));
+        // a question of its own, so that it has been heard
+        w.send(json!({"do":"find","q":"nothing"}));
+        w.wait("found");
+    };
+    look(&mut shell, true);
+    look(&mut own, true);
+    look(&mut own, false);
+    look(&mut shell, false);
+    server.json(answer("done"));
+    shell.send(json!({"do":"send","chat":"aa","text":"question"}));
+    server.sent();
+    assert_eq!(own.wait("show")["chat"], "aa");
+    shell.send(json!({"do":"find","q":"nothing"}));
+    loop {
+        let event = shell.next();
+        assert!(event.get("show").is_none(), "{event}");
+        if event.get("found").is_some() {
+            break;
+        }
+    }
+    // when that one is closed, it is the other one's turn
+    drop(own);
+    server.json(answer("done"));
+    shell.send(json!({"do":"send","chat":"bb","text":"question"}));
+    server.sent();
+    assert_eq!(shell.wait("show")["chat"], "bb");
+}
+#[test]
 fn a_reconnected_client_cannot_replay_an_acknowledged_command() {
     let server = Server::new("anthropic");
     let _agent = Agent::start(server.root.path());
