@@ -1,0 +1,34 @@
+[package]
+name = "argonaut-ui"
+description = "What the window is drawn with: colours, movement, buttons, text, markdown"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[features]
+# pictures of a window without a screen
+shots = ["dep:anyhow", "dep:image", "dep:gpui_platform", "dep:gpui_renderer_wgpu", "gpui/test-support", "gpui_platform/test-support"]
+
+[dependencies]
+anyhow = { workspace = true, optional = true }
+gpui.workspace = true
+gpui_platform = { workspace = true, optional = true }
+image = { workspace = true, optional = true }
+include_dir.workspace = true
+pulldown-cmark.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+unicode-segmentation.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+gpui_renderer_wgpu = { version = "0.3.0", optional = true }
+
+[dev-dependencies]
+gpui = { workspace = true, features = ["test-support"] }
+
+[[example]]
+name = "gallery"
+required-features = ["shots"]
