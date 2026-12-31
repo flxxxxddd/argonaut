@@ -253,19 +253,19 @@ impl Look {
         let borders = shell["borders"].as_bool().unwrap_or(true);
         let opacity = shell["opacity"].as_f64().unwrap_or(1.) as f32;
         let (bg, bg_alt, fg) = (
-            c("bg", "#1b1115", "#fbf3ef"),
-            c("bgAlt", "#2d1b20", "#f1e1da"),
-            c("fg", "#f6dfd0", "#2b1a17"),
+            c("bg", "#131219", "#f8f7fd"),
+            c("bgAlt", "#211f2c", "#eae7f6"),
+            c("fg", "#e9e6f5", "#211e33"),
         );
         let own = choice.accent.as_deref().and_then(hex);
-        let accent = own.unwrap_or_else(|| c("accent", "#ef8f82", "#b4483a"));
+        let accent = own.unwrap_or_else(|| c("accent", "#b3aaf9", "#5a4bc2"));
         let accent_fg = match own {
             // readable on whatever was chosen
             Some(a) if a.l > 0.6 => hex("#201215").unwrap(),
             Some(_) => white(),
-            None => c("accentFg", "#241316", "#fff6f2"),
+            None => c("accentFg", "#1c1638", "#ffffff"),
         };
-        let muted = c("muted", "#c99b91", "#8a655c");
+        let muted = c("muted", "#a5a0bd", "#6b6684");
         Look {
             dark,
             glass,
@@ -281,9 +281,9 @@ impl Look {
             fg,
             accent,
             accent_fg,
-            outline: c("outline", "#9e625e", "#c9a59c"),
+            outline: c("outline", "#6d6791", "#b6b0d2"),
             muted: if glass { lighter(muted, 1.12) } else { muted },
-            danger: c("danger", "#ff534d", "#c4231d"),
+            danger: c("danger", "#ff6d66", "#c4231d"),
             amber: hex(if dark { "#ffb547" } else { "#a85600" }).unwrap(),
             amber_ink: hex(if dark { "#2a1b00" } else { "#ffffff" }).unwrap(),
             panel: bg.alpha(match (glass, dark) {
@@ -384,7 +384,7 @@ mod tests {
             ..none()
         };
         let t = Look::from(own, &look, &json!({ "glass": true }), false);
-        assert!(t.dark && !t.glass && t.speed == 0. && t.accent.h * 360. < 30.);
+        assert!(t.dark && !t.glass && t.speed == 0. && (t.accent.h * 360. - 247.).abs() < 5.);
     }
 
     #[test]
