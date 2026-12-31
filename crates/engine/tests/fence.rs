@@ -19,9 +19,8 @@ fn git(root: &std::path::Path, args: &[&str]) {
 fn place() -> (Server, Hub, PathBuf) {
     let server = Server::new("anthropic");
     let bin = server.root.path().join("bin");
-    let _ = fs::remove_file(bin.join("bash"));
     for tool in ["bash", "bwrap", "cat"] {
-        std::os::unix::fs::symlink(format!("/usr/bin/{tool}"), bin.join(tool)).unwrap()
+        common::link(&bin, tool)
     }
     let home = server.root.path();
     let project = home.join("project");
@@ -73,14 +72,28 @@ fn a_command_sees_its_project_and_nothing_else() {
     }
     let (server, mut h, project) = place();
     let home = server.root.path().display().to_string();
+    // One system hides what is around, the other one only refuses it.
+    let (word, more, rest) = if cfg!(target_os = "macos") {
+        (
+            "not permitted",
+            "for d in /Users /Volumes ~/..; do ls $d; done 2>/dev/null | wc -l | tr -d ' '; /usr/bin/pbpaste 2>/dev/null | wc -c | tr -d ' '",
+            "0\n0",
+        )
+    } else {
+        (
+            "No such file",
+            "ls /run /home 2>/dev/null | wc -l; unshare -U true 2>/dev/null || echo no second room",
+            "0\nno second room",
+        )
+    };
     let script = format!(
         r#"pwd; cat a.txt; echo new > b.txt; echo "home:$(ls -A ~ | tr '\n' ' ')"
-cat {home}/.ssh/id {home}/cfg/argonaut/config.json 2>&1 | grep -c 'No such file'
+cat {home}/.ssh/id {home}/cfg/argonaut/config.json 2>&1 | grep -c '{word}'
 (echo x > {home}/stray) 2>/dev/null; echo kept > ~/cache
 (echo evil > .git/hooks/pre-commit) 2>/dev/null || echo hooks closed
 mv .git old 2>/dev/null || echo git stays
-git log --format=%s; ls /run /home 2>/dev/null | wc -l; echo "bus:$DBUS_SESSION_BUS_ADDRESS$XDG_RUNTIME_DIR"
-unshare -U true 2>/dev/null || echo no second room; ls /proc | grep -c '^[0-9]'"#
+git log --format=%s; echo "bus:$DBUS_SESSION_BUS_ADDRESS$XDG_RUNTIME_DIR"
+{more}"#
     );
     let (part, out) = run(&server, &mut h, json!({"command":script,"why":"w"}), false);
     assert_eq!(part["place"], "inside");
@@ -88,12 +101,11 @@ unshare -U true 2>/dev/null || echo no second room; ls /proc | grep -c '^[0-9]'"
         out.starts_with(&format!("exit code 0\n{}\nmine\n", project.display())),
         "{out}"
     );
-    for line in [
-        "\n2\nhooks closed\ngit stays\nfirst\n0\nbus:\nno second room\n",
-        "home:",
-    ] {
-        assert!(out.contains(line), "{line:?} is not in\n{out}")
-    }
+    let line = format!("\n2\nhooks closed\ngit stays\nfirst\nbus:\n{rest}");
+    assert!(
+        out.contains(&line) && out.contains("home:"),
+        "{line:?} is not in\n{out}"
+    );
     assert!(!out.contains("private-key") && !out.contains("sk-fixture"));
     assert_eq!(fs::read_to_string(project.join("b.txt")).unwrap(), "new\n");
     assert!(
@@ -146,10 +158,16 @@ fn outside_is_asked_for_even_in_a_trusted_chat() {
     assert!(h.wait("fence")["error"].is_string());
     h.send(json!({"do":"fence","open":server.root.path().join("cfg/argonaut")}));
     assert!(h.wait("fence")["error"].is_string());
+    // Without a network there is only the way to itself, or not even that one.
+    let net = if cfg!(target_os = "macos") {
+        "(echo > /dev/tcp/127.0.0.1/9) 2>&1 | grep -q 'not permitted' && echo 1"
+    } else {
+        "ls /sys/class/net 2>/dev/null; cat /proc/net/dev | grep -c :"
+    };
     let (_, out) = run(
         &server,
         &mut h,
-        json!({"command":"cat ../other/x; touch ../other/y 2>/dev/null || echo to read; ls /sys/class/net 2>/dev/null; cat /proc/net/dev | grep -c :","why":"w"}),
+        json!({"command":format!("cat ../other/x; touch ../other/y 2>/dev/null || echo to read; {net}"),"why":"w"}),
         true,
     );
     assert_eq!(out, "exit code 0\nseen\nto read\n1");

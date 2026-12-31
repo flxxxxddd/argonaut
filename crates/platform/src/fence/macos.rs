@@ -2,7 +2,7 @@
 //! so the command gets a `HOME` of its own, and the tools are told where they really are.
 use super::{KITS, Walls};
 use std::{
-    ffi::OsString,
+    ffi::{OsStr, OsString},
     path::{Path, PathBuf},
     process::{Command, Stdio},
 };
@@ -49,6 +49,52 @@ const PLACES: [(&str, &str); 8] = [
     ("OPAMROOT", ".opam"),
 ];
 
+/// The tools behind `/usr/bin/git`, `make` and others. What lies there only looks for them, and that takes a second
+/// and leaves complaints when it can not write down what it has found.
+fn developer() -> Option<PathBuf> {
+    [
+        std::env::var_os("DEVELOPER_DIR").map(PathBuf::from),
+        std::fs::read_link("/var/db/xcode_select_link").ok(),
+        Some("/Applications/Xcode.app/Contents/Developer".into()),
+        Some("/Library/Developer/CommandLineTools".into()),
+    ]
+    .into_iter()
+    .flatten()
+    .filter_map(|at| at.canonicalize().ok())
+    .find(|at| at.join("usr/bin/git").is_file())
+}
+/// The real tools come just before the ones that look for them. What the user has put first stays first.
+fn with_tools(path: &OsStr, tools: &Path) -> OsString {
+    let mut all: Vec<_> = std::env::split_paths(path).collect();
+    let at = all.iter().position(|p| p == Path::new("/usr/bin"));
+    all.insert(at.unwrap_or(all.len()), tools.join("usr/bin"));
+    std::env::join_paths(all).unwrap_or(path.into())
+}
+/// Where those that look for a tool have written down what they have found before: `cc` and `clang` need it. It is
+/// only read. Whoever could write there would choose what `git` is outside of the walls.
+fn found() -> Option<PathBuf> {
+    #[cfg(target_os = "macos")]
+    {
+        use nix::libc;
+        use std::os::unix::ffi::OsStrExt;
+        let mut at = [0u8; 1024];
+        // SAFETY: the place is as large as its size says. The answer counts the zero at the end.
+        let long = unsafe {
+            libc::confstr(
+                libc::_CS_DARWIN_USER_TEMP_DIR,
+                at.as_mut_ptr().cast(),
+                at.len(),
+            )
+        };
+        let dir = at.get(..long.checked_sub(1)?)?;
+        Path::new(OsStr::from_bytes(dir))
+            .canonicalize()
+            .ok()
+            .map(|dir| dir.join("xcrun_db"))
+    }
+    #[cfg(not(target_os = "macos"))]
+    None
+}
 pub(super) fn missing() -> Option<&'static str> {
     if !Path::new(PROGRAM).exists() {
         return Some("this system has no sandbox-exec");
@@ -87,6 +133,13 @@ pub(super) fn argv(w: &Walls) -> Vec<OsString> {
     }
     for at in &w.notes {
         p.rule("allow file-read*", "literal", at)
+    }
+    if let Some(at) = found() {
+        p.rule("allow file-read*", "literal", &at)
+    }
+    let tools = developer();
+    if let Some(at) = &tools {
+        p.rule("allow file-read*", "subpath", at)
     }
     for (at, write) in &w.also {
         p.rule(
@@ -144,7 +197,10 @@ pub(super) fn argv(w: &Walls) -> Vec<OsString> {
     for (k, v) in w.env.iter().filter(|(k, _)| k != "HOME") {
         let mut word = k.clone();
         word.push("=");
-        word.push(v);
+        match &tools {
+            Some(at) if k == "PATH" => word.push(with_tools(v, at)),
+            _ => word.push(v),
+        }
         out.push(word)
     }
     out
@@ -153,6 +209,12 @@ pub(super) fn argv(w: &Walls) -> Vec<OsString> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn real_tools_come_before_those_that_look_for_them() {
+        let path = |from: &str| with_tools(OsStr::new(from), Path::new("/x"));
+        assert_eq!(path("/own:/usr/bin:/bin"), "/own:/x/usr/bin:/usr/bin:/bin");
+        assert_eq!(path("/own"), "/own:/x/usr/bin");
+    }
     #[test]
     fn paths_are_parameters_and_the_last_rules_shut() {
         let w = Walls {
