@@ -1,0 +1,1090 @@
+//! The whole window: up to three chats side by side in the middle, the list on their left, what belongs to the front
+//! one on the right. It only puts the parts together and knows what the commands do.
+use std::time::Duration;
+
+use argonaut_client::{
+    MOST, Said, Scope, TalkId,
+    protocol::{Command, MemoryAct, Mode, Text},
+};
+use argonaut_ui::{motion::Ease, motion::key, *};
+use gpui::{prelude::*, *};
+
+use crate::{
+    chats::Chats,
+    column::{Column, Stand},
+    host::Host,
+    pane::Pane,
+    settings::Settings,
+    side::Side,
+    spots::Spots,
+    talk::rows::RowKey,
+    voice::Ear,
+};
+
+// ── how the room is shared, in the lengths of `u` ──
+/// the panel and the gap before it
+const BESIDE: f32 = 392.;
+/// the list of chats and the gap after it
+const LISTING: f32 = 262.;
+/// round about everything
+pub const EDGE: f32 = 18.;
+
+pub struct Page {
+    pub host: Entity<Host>,
+    pub ear: Entity<Ear>,
+    pub spots: Spots,
+    focus: FocusHandle,
+    columns: Vec<Entity<Column>>,
+    chats: Entity<Chats>,
+    /// how far the list of chats is out, in this frame
+    pub slide: f32,
+    /// the chats over the talk, when there is no room beside it
+    pub drawer: bool,
+    /// the first of the columns that are seen, and how many there is room for
+    from: usize,
+    fits: usize,
+    roomy: bool,
+    pub pane: Option<Entity<Pane>>,
+    pub side: Option<&'static str>,
+    lately: &'static str,
+    beside: Entity<Side>,
+    pub settings: Option<Entity<Settings>>,
+    /// files hang over the window
+    drops: bool,
+    /// a column has come or gone: the others make room
+    moves: Option<std::time::Instant>,
+    awake: Option<Task<()>>,
+    scope: u64,
+    _subs: Vec<Subscription>,
+}
+
+impl Page {
+    pub fn new(host: Entity<Host>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let ear = cx.new(|_| Ear::default());
+        let me = cx.weak_entity();
+        let chats = cx.new(|cx| Chats::new(host.clone(), me.clone(), window, cx));
+        let beside = cx.new(|cx| Side::new(host.clone(), me, cx));
+        let subs = vec![
+            cx.observe_in(&host, window, |p, _, window, cx| {
+                p.follow(window, cx);
+                cx.notify()
+            }),
+            cx.subscribe_in(&host, window, |p, _, said, window, cx| {
+                p.said(said, window, cx)
+            }),
+            cx.observe_window_activation(window, |p, window, cx| {
+                p.watch(window, cx);
+                cx.notify()
+            }),
+            look::follow(window, cx),
+        ];
+        let mut p = Page {
+            host,
+            ear,
+            spots: Spots::default(),
+            focus: cx.focus_handle(),
+            columns: vec![],
+            chats,
+            slide: 0.,
+            drawer: false,
+            from: 0,
+            fits: 1,
+            roomy: false,
+            pane: None,
+            side: None,
+            lately: "chat",
+            beside,
+            settings: None,
+            drops: false,
+            moves: None,
+            awake: None,
+            scope: cx.entity_id().as_u64(),
+            _subs: subs,
+        };
+        p.follow(window, cx);
+        p.watch(window, cx);
+        p.home(window, cx);
+        p
+    }
+    /// A column for every chat that is open.
+    fn follow(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let ids: Vec<TalkId> = self.host.read(cx).desk.talks.iter().map(|t| t.id).collect();
+        let have: Vec<TalkId> = self.columns.iter().map(|c| c.read(cx).id).collect();
+        if ids == have {
+            return;
+        }
+        if !have.is_empty() {
+            self.moves = Some(motion::now())
+        }
+        let old = std::mem::take(&mut self.columns);
+        for id in ids {
+            let was = old.iter().find(|c| c.read(cx).id == id).cloned();
+            self.columns.push(was.unwrap_or_else(|| {
+                let (host, ear, spots) = (self.host.clone(), self.ear.clone(), self.spots.clone());
+                let me = cx.weak_entity();
+                let c = cx.new(|cx| Column::new(id, host, me, ear, spots, window, cx));
+                cx.observe(&c, |_, _, cx| cx.notify()).detach();
+                c
+            }))
+        }
+    }
+    /// The engine sends no notices about a chat that is looked at.
+    fn watch(&mut self, window: &Window, cx: &mut Context<Self>) {
+        let on = window.is_window_active();
+        self.host
+            .update(cx, |h, cx| h.with_desk(cx, |d| d.watch(on)))
+    }
+    fn said(&mut self, said: &Said, window: &mut Window, cx: &mut Context<Self>) {
+        match said {
+            Said::Summon => window.activate_window(),
+            Said::StepAside => window.minimize_window(),
+            Said::StepBack => window.activate_window(),
+            Said::PasteText(id) => {
+                if let Some(c) = self.column(*id, cx) {
+                    c.update(cx, |c, cx| c.foot.area.update(cx, |a, cx| a.paste(cx)))
+                }
+            }
+            Said::Answered(id, _) => {
+                if *id == self.host.read(cx).desk.front {
+                    self.home(window, cx)
+                }
+            }
+            Said::Saved(_) | Said::Quick(_) => {}
+        }
+    }
+
+    // ── which chats ──
+    pub fn front(&self, cx: &App) -> TalkId {
+        self.host.read(cx).desk.front
+    }
+    fn face_at(&self, cx: &App) -> usize {
+        let d = &self.host.read(cx).desk;
+        d.place(d.front).unwrap_or(0)
+    }
+    pub fn column(&self, id: TalkId, cx: &App) -> Option<Entity<Column>> {
+        self.columns.iter().find(|c| c.read(cx).id == id).cloned()
+    }
+    pub fn front_column(&self, cx: &App) -> Option<Entity<Column>> {
+        self.column(self.front(cx), cx)
+    }
+    pub fn face(&mut self, id: TalkId, cx: &mut Context<Self>) {
+        if self.front(cx) != id {
+            self.host
+                .update(cx, |h, cx| h.with_desk(cx, |d| d.face(id)));
+            // the panels go over to the chat that has come to the front
+            self.pane = None;
+        }
+    }
+    /// Someone writes there.
+    pub fn wrote_in(&mut self, id: TalkId, cx: &mut Context<Self>) {
+        self.face(id, cx);
+        self.close_pane(cx);
+        cx.notify()
+    }
+    pub fn open(&mut self, chat: &str, cx: &mut Context<Self>) {
+        self.drawer = false;
+        self.host
+            .update(cx, |h, cx| h.with_desk(cx, |d| d.open(chat)));
+        cx.notify()
+    }
+    pub fn another(&self, cx: &App) -> bool {
+        self.host.read(cx).desk.talks.len() < MOST
+    }
+    pub fn more(&mut self, chat: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.drawer = false;
+        self.host.update(cx, |h, cx| h.beside(chat, cx));
+        self.follow(window, cx);
+        self.home(window, cx)
+    }
+    pub fn shut(&mut self, id: TalkId, window: &mut Window, cx: &mut Context<Self>) {
+        self.host
+            .update(cx, |h, cx| h.with_desk(cx, |d| d.shut(id)));
+        self.follow(window, cx);
+        self.home(window, cx)
+    }
+    pub fn step(&mut self, by: isize, window: &mut Window, cx: &mut Context<Self>) {
+        let at = (self.face_at(cx) as isize + by).clamp(0, self.columns.len() as isize - 1);
+        let id = self.columns[at as usize].read(cx).id;
+        self.face(id, cx);
+        self.home(window, cx)
+    }
+    /// To the next one, and from the last to the first.
+    pub fn around(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let at = self.face_at(cx) as isize;
+        let last = at + 1 == self.columns.len() as isize;
+        self.step(if last { -at } else { 1 }, window, cx)
+    }
+    pub fn hidden(&self, cx: &App) -> usize {
+        self.host.read(cx).desk.talks.len() - self.fits.min(self.columns.len())
+    }
+    pub fn place(&self, cx: &App) -> String {
+        format!("{} / {}", self.face_at(cx) + 1, self.columns.len())
+    }
+
+    // ── where the keyboard is ──
+    pub fn home(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.drawer = false;
+        if let Some(c) = self.front_column(cx) {
+            c.update(cx, |c, cx| c.focus_in(window, cx))
+        }
+        cx.notify()
+    }
+    pub fn escape(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.ear.read(cx).on() {
+            self.ear.update(cx, |e, cx| e.cancel(cx))
+        } else if self.settings.is_some() {
+            self.settings = None
+        } else if self.pane.is_some() {
+            self.close_pane(cx)
+        } else if self.side.is_some() {
+            self.side = None
+        } else if self.drawer {
+            self.drawer = false
+        }
+        self.home(window, cx)
+    }
+    pub fn tab(&mut self, by: i32, window: &mut Window, cx: &mut Context<Self>) {
+        let host = self.host.read(cx);
+        if by > 0 && host.prefs().tab_plan && host.desk.typed {
+            let id = host.desk.front;
+            self.host.update(cx, |h, cx| {
+                h.with_talk(id, cx, |t, d, now| t.toggle_plan(d, now))
+            });
+        } else if by > 0 {
+            window.focus_next(cx)
+        } else {
+            window.focus_prev(cx)
+        }
+    }
+    fn key(&mut self, e: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        // a program that runs gets every key
+        if window
+            .context_stack()
+            .iter()
+            .any(|c| c.contains("Terminal"))
+        {
+            return;
+        }
+        let (k, m) = (&*e.keystroke.key, e.keystroke.modifiers);
+        let main = m.secondary(cx) && !m.alt;
+        let several = self.columns.len() > 1;
+        match k {
+            "n" if main && m.shift => self.more("", window, cx),
+            "n" if main => self.command("new", "", window, cx),
+            "w" if main && several => {
+                let id = self.front(cx);
+                self.shut(id, window, cx)
+            }
+            "b" if main => self.toggle_list(window, cx),
+            "f" | "k" if main => self.find(window, cx),
+            "," if main => self.settings("ai", window, cx),
+            "tab" if m.control => self.step(if m.shift { -1 } else { 1 }, window, cx),
+            "left" | "right"
+                if m.alt && !m.control && several && cfg!(not(target_os = "macos")) =>
+            {
+                self.step(if k == "left" { -1 } else { 1 }, window, cx)
+            }
+            "v" if m.alt && !m.control => {
+                if let Some(c) = self.front_column(cx) {
+                    c.update(cx, |c, cx| c.speak(window, cx))
+                }
+            }
+            "escape" if self.settings.is_some() || self.drawer => self.escape(window, cx),
+            _ => return,
+        }
+        cx.stop_propagation()
+    }
+    fn find(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.roomy {
+            self.host.update(cx, |h, cx| h.set(cx, |p| p.list = true))
+        } else {
+            self.drawer = true
+        }
+        self.chats.update(cx, |c, cx| c.focus_in(window, cx));
+        cx.notify()
+    }
+    pub fn toggle_list(&mut self, _: &mut Window, cx: &mut Context<Self>) {
+        if self.roomy {
+            self.host
+                .update(cx, |h, cx| h.set(cx, |p| p.list = !p.list))
+        } else {
+            self.drawer = !self.drawer
+        }
+        cx.notify()
+    }
+
+    // ── panels: what belongs to the next question grows out of its button, the rest opens on the side ──
+    pub fn show(&mut self, name: &str, window: &mut Window, cx: &mut Context<Self>) {
+        match name {
+            "mode" | "context" | "model" => self.open_pane(name, window, cx),
+            "effort" | "capabilities" => self.open_pane("effort", window, cx),
+            "hooks" | "schedule" | "servers" => self.settings("automation", window, cx),
+            _ => {
+                let kind = Side::kind(name);
+                self.close_pane(cx);
+                self.drawer = false;
+                self.side = Some(kind);
+                self.lately = kind;
+                self.beside.update(cx, |s, cx| s.show(kind, window, cx))
+            }
+        }
+        cx.notify()
+    }
+    fn open_pane(&mut self, name: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let kind = match name {
+            "mode" => "mode",
+            "effort" => "effort",
+            "context" => "context",
+            _ => "model",
+        };
+        let to = {
+            let Some(c) = self.front_column(cx) else {
+                return;
+            };
+            c.update(cx, |c, cx| c.hands(cx))
+        };
+        // one that is open only turns to something else
+        match &self.pane {
+            Some(p) if p.read(cx).open => p.update(cx, |p, cx| p.turn(kind, window, cx)),
+            _ => {
+                let p = cx.new(|cx| Pane::new(kind, to, window, cx));
+                self.pane = Some(p)
+            }
+        }
+    }
+    pub fn close_pane(&mut self, cx: &mut Context<Self>) {
+        if let Some(p) = &self.pane {
+            p.update(cx, |p, cx| {
+                p.open = false;
+                cx.notify()
+            })
+        }
+    }
+    fn pane_kind(&self, cx: &App) -> &'static str {
+        self.pane
+            .as_ref()
+            .map(|p| p.read(cx))
+            .filter(|p| p.open)
+            .map_or("", |p| p.kind)
+    }
+    /// A click on a button of the composer.
+    pub fn flip(
+        &mut self,
+        id: TalkId,
+        name: &'static str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.face(id, cx);
+        if self.pane_kind(cx) == name {
+            self.close_pane(cx);
+            self.home(window, cx)
+        } else {
+            self.show(name, window, cx)
+        }
+    }
+    pub fn aside(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.side.is_some() {
+            self.side = None;
+            self.home(window, cx)
+        } else {
+            let was = if ["handoff", "export"].contains(&self.lately) {
+                "chat"
+            } else {
+                self.lately
+            };
+            self.show(was, window, cx)
+        }
+    }
+    pub fn settings(&mut self, name: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.close_pane(cx);
+        let name = name.to_owned();
+        match &self.settings {
+            Some(s) => s.update(cx, |s, cx| s.go(&name, cx)),
+            None => {
+                let (host, me) = (self.host.clone(), cx.weak_entity());
+                self.settings = Some(cx.new(|cx| Settings::new(&name, host, me, window, cx)))
+            }
+        }
+        cx.notify()
+    }
+    pub fn jump(&mut self, k: &RowKey, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.docks(window) {
+            self.side = None
+        }
+        if let Some(c) = self.front_column(cx) {
+            c.update(cx, |c, cx| c.jump(k, window, cx))
+        }
+        cx.notify()
+    }
+    pub fn jump_step(&mut self, step: &str, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.docks(window) {
+            self.side = None
+        }
+        if let Some(c) = self.front_column(cx) {
+            c.update(cx, |c, cx| c.jump_step(step, window, cx))
+        }
+        cx.notify()
+    }
+
+    // ── the commands of the composer ──
+    /// Why one can not be used now, nothing when it can.
+    pub fn off(&self, name: &str, cx: &App) -> &'static str {
+        let d = &self.host.read(cx).desk;
+        let t = d.front();
+        let busy = t.busy(d);
+        let is = |names: &[&str]| names.contains(&name);
+        match () {
+            _ if is(&["effort", "capabilities", "context", "doctor", "compact"]) && !d.engine => {
+                "not in this version"
+            }
+            _ if is(&[
+                "compact", "retry", "resume", "pause", "stop", "diff", "fork", "handoff", "export",
+                "timeline", "verify",
+            ]) && t.messages.is_empty()
+                && t.current.is_empty() =>
+            {
+                "the chat is empty"
+            }
+            _ if is(&["compact", "retry", "resume", "fork"]) && busy => {
+                "wait for the current answer"
+            }
+            _ if is(&["pause", "stop"]) && !busy => "nothing runs",
+            _ if name == "beside" && d.talks.len() >= MOST => "there is no room for one more",
+            _ if name == "close" && d.talks.len() == 1 => "it is the only one",
+            _ if name == "resume" && !t.goes(d) => "nothing to go on with",
+            _ => "",
+        }
+    }
+    fn hint(&self, text: &str, cx: &mut Context<Self>) {
+        self.host.update(cx, |h, cx| h.hint(text, cx))
+    }
+    fn chat(
+        &self,
+        cx: &mut Context<Self>,
+        f: impl FnOnce(&mut argonaut_client::Talk, &mut argonaut_client::Shared, std::time::Instant),
+    ) {
+        let id = self.front(cx);
+        self.host.update(cx, |h, cx| h.with_talk(id, cx, f));
+    }
+    pub fn command(&mut self, name: &str, rest: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let off = self.off(name, cx);
+        if !off.is_empty() {
+            return self.hint(off, cx);
+        }
+        let front = self.front_column(cx);
+        // the line itself is no draft
+        let slash = self.host.read(cx).desk.front().draft.starts_with('/');
+        if slash {
+            self.chat(cx, |t, _, now| t.write("", now))
+        }
+        match name {
+            "new" => {
+                self.host.update(cx, |h, cx| h.with_desk(cx, |d| d.fresh()));
+                self.home(window, cx)
+            }
+            "beside" => self.more("", window, cx),
+            "close" => {
+                let id = self.front(cx);
+                self.shut(id, window, cx)
+            }
+            "effort" if !rest.is_empty() => {
+                let known = ["auto", "default"].contains(&rest)
+                    || self
+                        .host
+                        .read(cx)
+                        .desk
+                        .front()
+                        .effort
+                        .as_ref()
+                        .is_some_and(|e| e.record.values.iter().any(|v| &**v == rest));
+                if known {
+                    let rest = Text::from(rest);
+                    self.chat(cx, |t, d, now| t.set_effort(Scope::Message, rest, d, now))
+                } else {
+                    self.hint("the server does not offer this effort for this model", cx);
+                    self.show("effort", window, cx)
+                }
+            }
+            "plan" => {
+                let on = self.host.read(cx).desk.front().mode == Mode::Plan;
+                if rest != "exit" || on {
+                    self.chat(cx, |t, d, now| t.toggle_plan(d, now))
+                }
+            }
+            "mode" => match Mode::read(rest).filter(|m| *m != Mode::Autonomous) {
+                Some(m) => self.chat(cx, |t, d, now| t.set_mode(m, d, now)),
+                None => self.show("mode", window, cx),
+            },
+            "compact" => {
+                let keep = rest.to_owned();
+                self.chat(cx, |t, d, _| {
+                    t.inspect(d);
+                    t.compact(&keep, argonaut_client::Compacting::Local, d)
+                });
+                self.show("context", window, cx)
+            }
+            "retry" => {
+                let last = self
+                    .host
+                    .read(cx)
+                    .desk
+                    .front()
+                    .answered()
+                    .map(|m| m.id.clone());
+                if let (Some(c), Some(id)) = (front, last) {
+                    c.update(cx, |c, cx| c.retry(&id, cx))
+                }
+            }
+            "resume" => {
+                if let Some(c) = front {
+                    c.update(cx, |c, cx| c.go_on(cx))
+                }
+            }
+            "pause" => self.chat(cx, |t, d, _| t.pause(d)),
+            "stop" => self.chat(cx, |t, d, _| t.stop(d)),
+            "fork" => self.chat(cx, |t, d, _| {
+                if let Some(id) = t.answered().map(|m| m.id.clone()) {
+                    d.tell(Command::Fork {
+                        chat: t.current.clone(),
+                        id,
+                    })
+                }
+            }),
+            "remember" => {
+                let fact = rest.to_owned();
+                if !fact.is_empty() {
+                    self.chat(cx, |t, d, now| {
+                        let project = !t.project.is_empty();
+                        d.tell(Command::Memory {
+                            chat: t.current.clone(),
+                            act: MemoryAct::Save {
+                                scope: if project { "project" } else { "global" }.into(),
+                                text: fact,
+                                id: None,
+                            },
+                        });
+                        t.hint(
+                            if project {
+                                "saved for this project"
+                            } else {
+                                "saved for every chat"
+                            },
+                            now,
+                        )
+                    })
+                }
+                self.show("memory", window, cx)
+            }
+            "export" => {
+                let words: Vec<_> = rest.split_whitespace().collect();
+                let format = if words.contains(&"json") {
+                    "json"
+                } else {
+                    "md"
+                };
+                let output = words.contains(&"output");
+                self.chat(cx, |t, d, _| {
+                    t.export = None;
+                    d.tell(Command::Export {
+                        chat: t.current.clone(),
+                        format: format.into(),
+                        output,
+                        preview: true,
+                        seal: None,
+                        offset: None,
+                    })
+                });
+                self.show("export", window, cx)
+            }
+            name => self.show(name, window, cx),
+        }
+    }
+
+    // ── how it looks ──
+    fn wide(&self, window: &Window) -> f32 {
+        f32::from(window.viewport_size().width) / f32::from(at(1., window)) - 2. * EDGE
+    }
+    /// The least a talk needs.
+    fn narrow(&self) -> f32 {
+        if self.columns.len() > 1 { 430. } else { 560. }
+    }
+    /// There is room for the panel beside the talk.
+    fn docks(&self, window: &Window) -> bool {
+        self.wide(window) >= BESIDE + self.narrow() * self.columns.len() as f32
+    }
+    /// The next frame, when something moves.
+    fn go_on(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        match motion::next() {
+            None => self.awake = None,
+            Some(Duration::ZERO) => {
+                self.awake = None;
+                window.request_animation_frame()
+            }
+            Some(wait) => {
+                self.awake = Some(cx.spawn(async move |this, cx| {
+                    cx.background_executor().timer(wait).await;
+                    this.update(cx, |_, cx| cx.notify()).ok();
+                }))
+            }
+        }
+    }
+}
+
+impl Focusable for Page {
+    fn focus_handle(&self, _: &App) -> FocusHandle {
+        self.focus.clone()
+    }
+}
+impl Render for Page {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let l = look(cx);
+        window.set_rem_size(px(16. * l.zoom));
+        motion::begin(self.scope, l.speed);
+        let one = f32::from(at(1., window));
+        let wide = self.wide(window);
+        let high = f32::from(window.viewport_size().height) / one - 14. - EDGE;
+        let several = self.columns.len();
+        let narrow = self.narrow();
+        let docks = self.docks(window);
+        let sided = self.side.is_some();
+        let spare = wide - if sided && docks { BESIDE } else { 0. };
+        self.roomy = spare >= LISTING + narrow * several as f32;
+        let listed = self.roomy && self.host.read(cx).prefs().list;
+        if self.roomy {
+            self.drawer = false
+        }
+        let k = own(&"page".into(), window);
+        self.slide = motion::turn(key((k, "list")), listed, 300., Ease::Quint);
+        let inset = LISTING * self.slide;
+        let part = motion::go_from(
+            key((k, "side")),
+            0.,
+            sided as u8 as f32,
+            if sided { 380. } else { 220. },
+            if sided { Ease::Quint } else { Ease::In },
+        );
+        let floor = wide - inset - if docks { BESIDE * part } else { 0. };
+
+        // as many of the open chats as there is room for, and always the front one
+        let least = spare - if listed { LISTING } else { 0. };
+        self.fits = ((least / 400.) as usize).clamp(1, several);
+        let face = self.face_at(cx);
+        self.from = self.from.min(several - self.fits);
+        if face < self.from {
+            self.from = face
+        } else if face >= self.from + self.fits {
+            self.from = face + 1 - self.fits
+        }
+        let each = floor / self.fits as f32;
+        // only what changes later moves, not the first look and not the width of the window
+        let moving = self
+            .moves
+            .is_some_and(|t| motion::after(t, 0., 420., Ease::Linear) < 1.);
+        let ms = if moving { 380. } else { 0. };
+        let shown = self.pane_kind(cx);
+        let mut columns = vec![];
+        for (i, c) in self.columns.iter().enumerate() {
+            let id = c.entity_id();
+            let x = motion::go(
+                key((k, "x", id)),
+                (i as f32 - self.from as f32) * each,
+                ms,
+                Ease::Quint,
+            );
+            let w = motion::go(key((k, "w", id)), each, ms, Ease::Quint);
+            if x <= -w || x >= floor {
+                continue;
+            }
+            let front = i == face;
+            c.update(cx, |c, _| {
+                c.stand = Stand {
+                    wide: w,
+                    high,
+                    front,
+                    alone: several == 1,
+                    first: i == self.from,
+                    last: i + 1 == self.from + self.fits,
+                };
+                c.shown = if front { shown } else { "" }
+            });
+            let came = window.use_keyed_state(("came", id), cx, |_, _| motion::now());
+            let grown = if moving {
+                motion::after(*came.read(cx), 0., 420., Ease::Back(1.4))
+            } else {
+                1.
+            };
+            columns.push(
+                div()
+                    .absolute()
+                    .left(u(x))
+                    .top_0()
+                    .w(u(w))
+                    .h_full()
+                    .when(i != self.from, |d| {
+                        d.child(
+                            div()
+                                .absolute()
+                                .left_0()
+                                .top(u(6.))
+                                .bottom(u(6.))
+                                .w(px(1.))
+                                .bg(l.line),
+                        )
+                    })
+                    .child(scaled(
+                        0.97 + 0.03 * grown,
+                        div().size_full().child(c.clone()),
+                    )),
+            )
+        }
+
+        let list = (self.slide > 0.).then(|| {
+            div()
+                .absolute()
+                .left_0()
+                .top_0()
+                .h_full()
+                .w(u(inset))
+                .overflow_hidden()
+                .opacity(self.slide)
+                .child(
+                    div()
+                        .absolute()
+                        .left(u(inset - LISTING))
+                        .w(u(246.))
+                        .h_full()
+                        .child(self.chats.clone()),
+                )
+                .child(
+                    div()
+                        .absolute()
+                        .right(u(8.))
+                        .top_0()
+                        .h_full()
+                        .w(px(1.))
+                        .bg(l.line),
+                )
+        });
+        let main = div()
+            .absolute()
+            .left(u(inset))
+            .top_0()
+            .w(u(floor))
+            .h_full()
+            .when(several > 1, |d| d.overflow_hidden())
+            .children(columns);
+        let beside = (part > 0.).then(|| self.panel(part, docks, wide, &l, window, cx));
+        let pane = self.hanging(k, inset, wide, one, window, cx);
+        let shelf = self.shelf(k, wide, &l, cx);
+        let drop = self.hole(k, &l);
+        let settings = self.settings.clone();
+        let set = motion::go_from(
+            key((k, "settings")),
+            0.,
+            settings.is_some() as u8 as f32,
+            300.,
+            Ease::Out,
+        );
+        self.go_on(window, cx);
+        div()
+            .id("page")
+            .size_full()
+            .relative()
+            .track_focus(&self.focus)
+            .key_context("Page")
+            .capture_key_down(cx.listener(Self::key))
+            .on_key_down(cx.listener(|p, e: &KeyDownEvent, w, cx| {
+                if e.keystroke.key == "escape" {
+                    p.escape(w, cx)
+                }
+            }))
+            .on_drag_move(cx.listener(|p, _: &DragMoveEvent<ExternalPaths>, _, cx| {
+                if !p.drops {
+                    p.drops = true;
+                    cx.notify()
+                }
+            }))
+            .on_drop(cx.listener(|p, files: &ExternalPaths, w, cx| p.dropped(files, w, cx)))
+            .bg(l.panel)
+            .text_color(l.fg)
+            .font_family(l.ui.clone())
+            .text_size(u(14.))
+            .child(crate::frame::handle(window, cx))
+            .child(
+                div()
+                    .absolute()
+                    .left(u(EDGE))
+                    .right(u(EDGE))
+                    .top(u(14.))
+                    .bottom(u(EDGE))
+                    .children(list)
+                    .child(main)
+                    .children(pane)
+                    .children(beside)
+                    .children(shelf),
+            )
+            .children(settings.map(|s| {
+                div().absolute().inset_0().opacity(set).child(
+                    div()
+                        .size_full()
+                        .relative()
+                        .top(u(24. * (1. - set)))
+                        .child(s),
+                )
+            }))
+            .children(drop)
+            .children(crate::frame::buttons(window, cx))
+    }
+}
+
+impl Page {
+    /// What belongs to the chat in front, beside it or over it.
+    fn panel(
+        &mut self,
+        part: f32,
+        docks: bool,
+        wide: f32,
+        l: &Look,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let over = !docks;
+        let own = if over { 420. } else { BESIDE - 20. };
+        let w = own.min(wide - 24.);
+        let shift = (if over { w + 30. } else { 70. }) * (1. - part);
+        let room = f32::from(window.viewport_size().height) / f32::from(at(1., window))
+            - 14.
+            - EDGE
+            - if over { 24. } else { 0. };
+        self.beside.update(cx, |s, _| s.room = room - 48.);
+        let body = div()
+            .absolute()
+            .right(u(if over { 12. - shift } else { -shift }))
+            .top(u(if over { 12. } else { 0. }))
+            .bottom(u(if over { 12. } else { 0. }))
+            .w(u(w))
+            .opacity((part * 1.3).min(1.))
+            .when(over, |d| d.child(frost(l).absolute().inset(u(-12.))))
+            .child(div().size_full().relative().child(self.beside.clone()));
+        if !over {
+            return body.into_any_element();
+        }
+        div()
+            .absolute()
+            .inset_0()
+            .child(
+                div()
+                    .id("behind")
+                    .absolute()
+                    .inset_0()
+                    .left(u(-EDGE))
+                    .right(u(-EDGE))
+                    .bottom(u(-EDGE))
+                    .occlude()
+                    .child(veil(part, l))
+                    .on_click(cx.listener(|p, _, w, cx| {
+                        p.side = None;
+                        p.home(w, cx)
+                    })),
+            )
+            .child(body)
+            .into_any_element()
+    }
+    /// The panel that grows out of its button.
+    fn hanging(
+        &mut self,
+        k: u64,
+        inset: f32,
+        wide: f32,
+        one: f32,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        let pane = self.pane.clone()?;
+        let open = pane.read(cx).open;
+        let kind = pane.read(cx).kind;
+        let rise = motion::rise(
+            key((k, "pane", pane.entity_id())),
+            open,
+            (400., Ease::Back(1.25)),
+            (170., Ease::In),
+        );
+        if !open && rise <= 0. {
+            self.pane = None;
+            return None;
+        }
+        let front = self.front(cx);
+        let foot = self.spots.at(front, "foot")?;
+        let edge = px(EDGE * one);
+        let (low, high) = (
+            f32::from(foot.left() - edge) / one,
+            f32::from(foot.right() - edge) / one,
+        );
+        let top = f32::from(foot.top()) / one - 14.;
+        let from = self
+            .spots
+            .at(front, kind)
+            .or(self.spots.at(front, "model"))
+            .unwrap_or(foot);
+        let middle = f32::from(from.center().x - edge) / one;
+        let w = (if kind == "context" { 400f32 } else { 380. }).min(high - low);
+        let x = (middle - w * 0.6).max(low).min(high - w).round();
+        let x = motion::go(
+            key((k, "pane-x")),
+            x,
+            if rise > 0.9 { 300. } else { 0. },
+            Ease::Quint,
+        );
+        pane.update(cx, |p, _| (p.room, p.up) = (top - 24., rise));
+        let size = 0.8 + 0.2 * rise;
+        // it grows out of the button, so that is where it stays
+        let shift = (middle - x) * (1. - size);
+        let full = f32::from(window.viewport_size().height) / one - 14. - EDGE;
+        let _ = (inset, wide);
+        Some(
+            div()
+                .absolute()
+                .inset_0()
+                .child(
+                    div()
+                        .id("beside-pane")
+                        .absolute()
+                        .top(u(-14.))
+                        .left(u(-EDGE))
+                        .right(u(-EDGE))
+                        .h(u(top + 14.))
+                        .when(open, |d| {
+                            d.occlude().on_click(cx.listener(|p, _, w, cx| {
+                                p.close_pane(cx);
+                                p.home(w, cx)
+                            }))
+                        }),
+                )
+                .child(
+                    div()
+                        .absolute()
+                        .left(u(x + shift))
+                        .bottom(u(full - top + 10. - 10. * (1. - rise) - 20. * (1. - size)))
+                        .w(u(w * size))
+                        .opacity((rise * 1.8).clamp(0., 1.))
+                        .child(scaled(size, pane)),
+                )
+                .into_any_element(),
+        )
+    }
+    /// The chats over the talk in a narrow window.
+    fn shelf(&mut self, k: u64, wide: f32, l: &Look, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let on = self.drawer && !self.roomy;
+        let part = motion::rise(
+            key((k, "shelf")),
+            on,
+            (320., Ease::Quint),
+            (220., Ease::Quint),
+        );
+        if part <= 0. {
+            return None;
+        }
+        self.chats.update(cx, |c, _| c.bare = !self.roomy);
+        let w = (wide - 40.).min(300.);
+        Some(
+            div()
+                .absolute()
+                .left_0()
+                .right_0()
+                .top(u(50.))
+                .bottom_0()
+                .child(
+                    div()
+                        .id("beside-shelf")
+                        .absolute()
+                        .inset_0()
+                        .left(u(-EDGE))
+                        .right(u(-EDGE))
+                        .bottom(u(-EDGE))
+                        .occlude()
+                        .child(veil(part, l))
+                        .on_click(cx.listener(|p, _, w, cx| {
+                            p.drawer = false;
+                            p.home(w, cx)
+                        })),
+                )
+                .child(
+                    frost(l)
+                        .absolute()
+                        .left(u((w + 24.) * (part - 1.)))
+                        .top_0()
+                        .bottom_0()
+                        .w(u(w))
+                        .p(u(12.))
+                        .opacity((part * 1.4).min(1.))
+                        .child(self.chats.clone()),
+                )
+                .into_any_element(),
+        )
+    }
+    /// Files can be dropped anywhere.
+    fn hole(&self, k: u64, l: &Look) -> Option<AnyElement> {
+        let rise = motion::go_from(
+            key((k, "drop")),
+            0.,
+            self.drops as u8 as f32,
+            260.,
+            Ease::Out,
+        );
+        if rise <= 0. {
+            return None;
+        }
+        let hop = if self.drops && motion::moves() {
+            motion::alive();
+            8. * motion::breath(840.)
+        } else {
+            0.
+        };
+        Some(
+            div()
+                .absolute()
+                .inset(u(8. + 12. * (1. - rise)))
+                .rounded(u(l.round(24.)))
+                .bg(l.bg.alpha(0.78))
+                .border_2()
+                .border_color(l.accent)
+                .opacity(rise)
+                .flex()
+                .flex_col()
+                .items_center()
+                .justify_center()
+                .gap(u(18.))
+                .child(
+                    div()
+                        .relative()
+                        .top(u(hop))
+                        .child(icon("download", 40., l.accent)),
+                )
+                .child(
+                    label("drop it here")
+                        .text_size(u(20.))
+                        .font_weight(FontWeight::BOLD)
+                        .text_color(l.accent),
+                )
+                .into_any_element(),
+        )
+    }
+    /// They belong to the chat they were dropped on.
+    fn dropped(&mut self, files: &ExternalPaths, window: &mut Window, cx: &mut Context<Self>) {
+        self.drops = false;
+        let x = window.mouse_position().x;
+        let under = self.columns.iter().find(|c| {
+            let id = c.read(cx).id;
+            self.spots
+                .at(id, "foot")
+                .is_some_and(|b| x >= b.left() && x <= b.right())
+        });
+        if let Some(c) = under.cloned().or_else(|| self.front_column(cx)) {
+            let id = c.read(cx).id;
+            self.face(id, cx);
+            c.update(cx, |c, cx| c.add(files.paths(), cx))
+        }
+        self.home(window, cx)
+    }
+}

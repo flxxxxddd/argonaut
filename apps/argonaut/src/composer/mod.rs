@@ -1,0 +1,503 @@
+//! Where a question is written, with all that decides how it is answered.
+pub mod add;
+pub mod files;
+pub mod send;
+pub mod slash;
+
+use std::rc::Rc;
+
+use argonaut_client::{names, protocol::Mode, protocol::Text, words::one_line};
+use argonaut_ui::{
+    area::{Area, AreaEvent},
+    light::Edge,
+    look::{mix, tint},
+    motion::Ease,
+    motion::key,
+    *,
+};
+use gpui::{prelude::*, *};
+
+use crate::{column::Column, hands::Hands, spots::Spots};
+
+/// The state of the composer of one chat.
+pub struct Foot {
+    pub area: Entity<Area>,
+    /// how far back in what was asked before, 0 for what is written now
+    recalled: usize,
+    original: String,
+    /// the plus was clicked, it stays open
+    pub kept: bool,
+    pub says: SharedString,
+    /// the line of the menu of commands
+    pub at: usize,
+    pub dismissed: bool,
+    /// when something was sent, for the arrow that flies away
+    pub flown: Option<std::time::Instant>,
+    _hears: Subscription,
+}
+impl Foot {
+    pub fn new(window: &mut Window, cx: &mut Context<Column>) -> Self {
+        let area = cx.new(|cx| Area::new(window, cx).asks());
+        let hears = cx.subscribe_in(&area, window, |c, _, e, window, cx| {
+            c.typed(e, window, cx);
+        });
+        Self {
+            area,
+            recalled: 0,
+            original: String::new(),
+            kept: false,
+            says: "".into(),
+            at: 0,
+            dismissed: false,
+            flown: None,
+            _hears: hears,
+        }
+    }
+    pub fn forget_history(&mut self) {
+        self.recalled = 0
+    }
+}
+
+pub fn mode_icon(m: Mode) -> &'static str {
+    match m {
+        Mode::Chat => "message",
+        Mode::Ask => "eye",
+        Mode::Plan => "list-check",
+        Mode::Agent => "wand",
+        Mode::Autonomous => "rocket",
+    }
+}
+
+impl Column {
+    /// Something has happened in the text.
+    fn typed(&mut self, e: &AreaEvent, window: &mut Window, cx: &mut Context<Self>) {
+        match e {
+            AreaEvent::Changed => {
+                let text = self.foot.area.read(cx).text().to_owned();
+                self.foot.recalled = 0;
+                self.foot.at = 0;
+                if argonaut_client::slash::typing(&text).is_none() {
+                    self.foot.dismissed = false
+                }
+                self.act(cx, |t, _, now| t.write(text, now));
+            }
+            AreaEvent::Submit => self.send(window, cx),
+            AreaEvent::Escape => self.page(window, cx, |p, w, cx| p.escape(w, cx)),
+            AreaEvent::Turn(by) => {
+                let by = *by;
+                self.page(window, cx, move |p, w, cx| p.tab(by, w, cx))
+            }
+            AreaEvent::Paste => {
+                self.act(cx, |_, d, _| {
+                    d.tell(argonaut_client::protocol::Command::Paste)
+                });
+            }
+            AreaEvent::Focus => {
+                let id = self.id;
+                self.page(window, cx, move |p, _, cx| p.wrote_in(id, cx))
+            }
+            AreaEvent::Blur => cx.notify(),
+        }
+    }
+    /// The engine has other words for it: a draft, or a question that came back.
+    pub fn follow_draft(&mut self, cx: &mut Context<Self>) {
+        let Some(draft) = self.talk(cx).map(|t| t.draft.clone()) else {
+            return;
+        };
+        if self.foot.area.read(cx).text() != draft {
+            self.foot.area.update(cx, |a, cx| a.set(&draft, cx))
+        }
+    }
+    pub fn focus_in(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let focus = self.foot.area.focus_handle(cx);
+        window.focus(&focus, cx)
+    }
+    /// ↑ brings back what was asked before. False when the key means something else.
+    fn recall(&mut self, by: isize, cx: &mut Context<Self>) -> bool {
+        let first = self.foot.area.read(cx).on_first();
+        if self.foot.recalled == 0 && (by < 0 || !first) {
+            return false;
+        }
+        let history = self.history(cx);
+        if history.is_empty() {
+            return false;
+        }
+        if self.foot.recalled == 0 {
+            self.foot.original = self.foot.area.read(cx).text().into()
+        }
+        let at = (self.foot.recalled as isize + by).clamp(0, history.len() as isize) as usize;
+        let text = match at {
+            0 => std::mem::take(&mut self.foot.original),
+            n => history[n - 1].clone(),
+        };
+        self.foot.recalled = at;
+        self.foot.area.update(cx, |a, cx| a.set(&text, cx));
+        self.act(cx, |t, _, now| t.write(text, now));
+        true
+    }
+    /// The newest first.
+    fn history(&self, cx: &App) -> Vec<String> {
+        let Some(t) = self.talk(cx) else {
+            return vec![];
+        };
+        let mut out = vec![];
+        let queued = t.messages.last().map(|m| m.queued.clone());
+        for m in t.messages.iter().chain(queued.iter().flatten()) {
+            if m.role == argonaut_client::protocol::Role::User && !m.text.is_empty() {
+                out.push(m.text.to_string())
+            }
+            out.extend(
+                m.unsent
+                    .iter()
+                    .filter(|m| !m.text.is_empty())
+                    .map(|m| m.text.to_string()),
+            )
+        }
+        out.reverse();
+        out
+    }
+    /// Keys that mean something else than to write. They are looked at before the text gets them.
+    fn steer(&mut self, e: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        let k = &e.keystroke;
+        if !self.foot.area.read(cx).focused(window) || k.modifiers.modified() {
+            return;
+        }
+        let done = self.slash_key(&k.key, window, cx)
+            || match &*k.key {
+                "up" => self.recall(1, cx),
+                "down" => self.foot.recalled > 0 && self.recall(-1, cx),
+                _ => false,
+            };
+        if done {
+            cx.stop_propagation();
+            cx.notify()
+        }
+    }
+    /// `shown` is the panel that is open over it, its button is lit.
+    pub fn composer(
+        &mut self,
+        shown: &str,
+        to: &Hands,
+        spots: &Spots,
+        wide: f32,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let l = look(cx);
+        let host = to.host.clone();
+        let host = host.read(cx);
+        let desk = &host.desk;
+        let Some(t) = desk.talk(self.id) else {
+            return div().into_any_element();
+        };
+        let cfg = desk.config.clone();
+        let (typed, weighs) = (desk.typed, desk.engine);
+        let (busy, mode) = (t.busy(desk), t.mode);
+        let planning = typed && mode == Mode::Plan;
+        let text = self.foot.area.read(cx).text().to_owned();
+        let focused = self.foot.area.read(cx).focused(window);
+        let full = !text.trim().is_empty() || !t.extra.is_empty() || !t.files.is_empty();
+        let empty = t.messages.is_empty();
+        let queued: Vec<String> = t
+            .messages
+            .last()
+            .filter(|_| busy)
+            .map(|m| &m.queued)
+            .into_iter()
+            .flatten()
+            .map(|m| match one_line(&m.text) {
+                t if t.is_empty() => "attachment".into(),
+                t => t,
+            })
+            .collect();
+        let files: Vec<(Text, Option<Text>)> = t.files.iter().map(|f| (f.clone(), None)).collect();
+        let extra = t.extra.clone();
+        let effort = match (&*t.once, &t.effort) {
+            ("", Some(e)) => e.next.sent.to_string(),
+            (once, _) => once.into(),
+        };
+        let thinks = t
+            .effort
+            .as_ref()
+            .is_none_or(|e| &*e.record.status != "unsupported");
+        let model = t.model.clone();
+        let fraction = t
+            .counted
+            .as_ref()
+            .and_then(|i| i.context.as_ref())
+            .and_then(|c| {
+                let usable = c.usable.filter(|u| *u > 0)?;
+                Some(c.estimate? as f32 / usable as f32)
+            });
+        let (roomy, broad) = (wide > 470., wide > 620.);
+        let k = own(&"foot".into(), window);
+        let lit = Edge::lit(k, planning, focused);
+        let ear = self.voice_on(cx);
+        let voice = motion::turn(key((k, "voice")), ear.is_some(), 260., Ease::Out);
+
+        // ── the text ──
+        let open = add::is_open(self.foot.kept, roomy, k);
+        let hint: SharedString = match () {
+            _ if ear == Some(true) => "one moment".into(),
+            _ if ear.is_some() => "say it, then let go".into(),
+            _ if !self.foot.says.is_empty() => self.foot.says.clone(),
+            _ if planning => "what to look into or change, nothing is run yet".into(),
+            _ if busy => "write the next one, it waits for its turn".into(),
+            _ if empty => "ask anything".into(),
+            _ => "reply".into(),
+        };
+        let most = (f32::from(window.viewport_size().height) / f32::from(at(1., window)) * 0.32)
+            .clamp(60., 220.);
+        self.foot.area.update(cx, |a, _| {
+            a.hint(hint);
+            a.most(most)
+        });
+
+        // ── its buttons ──
+        let lights = |name: &str| {
+            if shown == name {
+                l.control
+            } else {
+                transparent_black()
+            }
+        };
+        let opens = |name: &'static str| {
+            let id = self.id;
+            to.page(move |p, w, cx| p.flip(id, name, w, cx))
+        };
+        let plain = mode == Mode::Agent;
+        let how = (typed && (roomy || !open)).then(|| {
+            spots.mark(
+                self.id,
+                "mode",
+                btn("mode")
+                    .high(38.)
+                    .least(38.)
+                    .pad(if broad || !plain { 22. } else { 20. })
+                    .icon(mode_icon(mode), 17.)
+                    .text(if broad { mode.word() } else { "" })
+                    .base(if shown == "mode" {
+                        l.control
+                    } else if planning {
+                        l.amber.alpha(0.16)
+                    } else {
+                        transparent_black()
+                    })
+                    .about(format!("how it works: {}", mode.word()))
+                    .on_click(opens("mode")),
+            )
+        });
+        let meter = (weighs && (roomy || !open) && (fraction.is_some() || broad)).then(|| {
+            let part = fraction.unwrap_or(0.);
+            let ink = if part > 0.8 { l.danger } else { l.accent };
+            spots.mark(
+                self.id,
+                "context",
+                tile(
+                    "context",
+                    Tile::new(lights("context"), 14.),
+                    window,
+                    cx,
+                    |d, _| {
+                        d.flex()
+                            .items_center()
+                            .justify_center()
+                            .child(ring("meter", part, 20.).thick(2.6).ink(ink))
+                    },
+                )
+                .aria_label(match fraction {
+                    Some(f) => format!("inspect context, estimated {}%", (100. * f).round()),
+                    None => "inspect context".into(),
+                })
+                .size(u(38.))
+                .on_click(opens("context")),
+            )
+        });
+        let think = (weighs && roomy && thinks).then(|| {
+            let word = if effort.is_empty() {
+                "server default"
+            } else {
+                &effort
+            };
+            spots.mark(
+                self.id,
+                "effort",
+                btn("effort")
+                    .high(38.)
+                    .least(38.)
+                    .pad(20.)
+                    .icon("bulb", 17.)
+                    .text(if broad { effort.clone() } else { String::new() })
+                    .base(lights("effort"))
+                    .about(format!("reasoning effort · {word}"))
+                    .on_click(opens("effort")),
+            )
+        });
+        let name = names::label(&cfg, &model);
+        let alias = model.starts_with("alias:");
+        let line = swap(
+            "model-name",
+            if alias {
+                name.to_lowercase()
+            } else {
+                name.clone()
+            },
+            l.fg,
+        );
+        let room =
+            wide - 22. - if roomy { 250. } else { 170. } - if busy && full { 42. } else { 0. };
+        let want = (line.width(window) + 68.).min(230.).min(room).max(40.);
+        let wide_name = motion::go(key((k, "name")), want, 260., Ease::Out);
+        let arrow = 180. * motion::turn(key((k, "arrow")), shown == "model", 280., Ease::Back(1.7));
+        let brand = names::brand(cfg.target(&model));
+        let which = spots.mark(
+            self.id,
+            "model",
+            tile(
+                "model",
+                Tile::new(lights("model"), 14.),
+                window,
+                cx,
+                |d, _| {
+                    d.flex()
+                        .items_center()
+                        .pl(u(11.))
+                        .pr(u(9.))
+                        .gap(u(8.))
+                        .child(icon(brand, 18., l.fg))
+                        .when(wide_name > 70., |d| {
+                            d.child(div().flex_1().min_w_0().child(line)).child(icon_as(
+                                "chevron-down",
+                                14.,
+                                l.muted,
+                                1.,
+                                arrow,
+                            ))
+                        })
+                },
+            )
+            .aria_label(format!("model: {name}"))
+            .h(u(38.))
+            .w(u(wide_name))
+            .on_click(opens("model")),
+        );
+        let dye = mix(l.accent, l.amber, lit.plan);
+        let face = if planning { l.amber_ink } else { l.accent_fg };
+        let go = send::send(full, busy, dye, face, self.foot.flown, to, window, cx);
+        let gap = 16. + measure("plan mode", 12., FontWeight::SEMIBOLD, window);
+        let round = l.round(24.);
+        let back = tint(
+            tint(l.card, l.accent.alpha(0.05 * lit.focus)),
+            l.amber.alpha(0.07 * lit.plan),
+        );
+        let remove: files::Remove = {
+            let to = to.clone();
+            Rc::new(move |p: &Text, _: &mut Window, cx: &mut App| {
+                let p = p.clone();
+                to.act(cx, |t, d, now| t.remove(&p, d, now));
+            })
+        };
+        let mic = self.mic(roomy || !full, to, &l, cx);
+        div()
+            .id("composer")
+            .w_full()
+            .relative()
+            .capture_key_down(cx.listener(Self::steer))
+            .child(div().absolute().inset_0().rounded(u(round)).bg(back))
+            .child(
+                edge("edge", round)
+                    .plan(planning, (round + 6., gap + 18.))
+                    .focused(focused)
+                    .busy(busy),
+            )
+            .when(lit.plan > 0., |d| {
+                d.child(
+                    row()
+                        .absolute()
+                        .left(u(round + 14.))
+                        .top(u(-8. + 6. * (1. - lit.plan)))
+                        .h(u(16.))
+                        .gap(u(5.))
+                        .opacity(lit.plan)
+                        .child(icon("list-check", 13., l.amber))
+                        .child(label("plan mode").text_size(u(12.)).text_color(l.amber)),
+                )
+            })
+            .child(
+                col()
+                    .w_full()
+                    .px(u(11.))
+                    .pt(u(12.))
+                    .pb(u(10.))
+                    .gap(u(8.))
+                    .when(!files.is_empty(), |d| {
+                        d.child(files::tray("files", &files, Some(remove), &l, window, cx))
+                    })
+                    .when(!queued.is_empty(), |d| {
+                        d.child(
+                            row()
+                                .pl(u(8.))
+                                .h(u(22.))
+                                .gap(u(8.))
+                                .child(icon("clock", 14., l.accent))
+                                .child(
+                                    said(format!("next · {}", queued.join(" · ")))
+                                        .text_size(u(12.))
+                                        .text_color(l.accent),
+                                ),
+                        )
+                    })
+                    .child(div().px(u(8.)).child(self.foot.area.clone()))
+                    .child(
+                        div()
+                            .relative()
+                            .w_full()
+                            .h(u(38.))
+                            .child(
+                                row()
+                                    .size_full()
+                                    .justify_between()
+                                    .when(voice > 0., |d| d.opacity(1. - voice))
+                                    .child(
+                                        row()
+                                            .gap(u(2.))
+                                            .child(add::add(
+                                                open,
+                                                self.foot.kept,
+                                                &extra,
+                                                to,
+                                                k,
+                                                window,
+                                                cx,
+                                            ))
+                                            .children(how),
+                                    )
+                                    .child(
+                                        row()
+                                            .gap(u(2.))
+                                            .children(meter)
+                                            .children(think)
+                                            .child(which)
+                                            .children(mic)
+                                            .child(div().w(u(4.)))
+                                            .when(busy && full, |d| {
+                                                d.child(
+                                                    btn("stop")
+                                                        .square(38.)
+                                                        .icon("player-stop", 16.)
+                                                        .about("stop")
+                                                        .on_click(to.does(|t, d, _| t.stop(d))),
+                                                )
+                                                .child(div().w(u(2.)))
+                                            })
+                                            .child(go),
+                                    ),
+                            )
+                            .when(voice > 0., |d| {
+                                d.children(self.voice(voice, to, &l, window, cx))
+                            }),
+                    ),
+            )
+            .into_any_element()
+    }
+}

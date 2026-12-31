@@ -1,0 +1,207 @@
+//! Lines as an engine would say them.
+use serde_json::{Value, json};
+
+const HOUR: u64 = 3_600_000;
+
+fn now() -> u64 {
+    argonaut::time::now()
+}
+pub fn begin() -> Vec<Value> {
+    let model = |id: &str| json!({"id": id});
+    vec![
+        json!({"engine": 1, "compact": "auto"}),
+        json!({"hello": {"deltas": true, "tools": true, "v": 1}}),
+        json!({"config": {
+            "model": "alias:smart",
+            "stars": ["xvii/claude-sonnet-5-6"],
+            "aliases": [
+                {"id": "smart", "name": "smart", "model": "xvii/claude-opus-5-6"},
+                {"id": "efficient", "name": "efficient", "model": "xvii/claude-sonnet-5-6"},
+                {"id": "fast", "name": "fast", "model": "xvii/claude-haiku-5-5"}],
+            "providers": [
+                {"id": "xvii", "name": "xvii ai", "type": "anthropic", "url": "https://ai.example/v1", "keyed": true,
+                    "models": [model("claude-opus-5-6"), model("claude-sonnet-5-6"), model("claude-haiku-5-5")]},
+                {"id": "home", "name": "at home", "type": "openai", "url": "http://127.0.0.1:8080/v1", "keyed": false,
+                    "models": [model("qwen3-32b"), model("gemma-3-27b"), {"id": "mine", "own": true}]}],
+            "agent": {"limits": {"steps": 200}, "web": {"on": true}, "workers": {"on": true, "mode": "auto", "parallel": 3}, "fence": {"on": true, "net": false}}
+        }}),
+        json!({"chats": chats()}),
+    ]
+}
+fn chats() -> Vec<Value> {
+    let at = |h: u64| now() - h * HOUR;
+    vec![
+        json!({"id": "a", "title": "почему не собирается движок", "updated": at(0), "count": 6, "busy": false}),
+        json!({"id": "b", "title": "A plan for the new parser", "updated": at(1), "count": 4, "pinned": true}),
+        json!({"id": "c", "title": "Release notes for 0.3", "updated": at(3), "count": 12, "asks": true}),
+        json!({"id": "d", "title": "Which index does this query use", "updated": at(26), "count": 2, "from": "macbook"}),
+        json!({"id": "e", "title": "Перевести письмо", "updated": at(80), "count": 2}),
+        json!({"id": "f", "title": "Rename the module without breaking the tests", "updated": at(900), "count": 22}),
+    ]
+}
+fn user(id: &str, text: &str) -> Value {
+    json!({"id": id, "role": "user", "at": now() - HOUR / 6, "text": text})
+}
+fn tool(id: &str, name: &str, args: Value, more: Value) -> Value {
+    let mut p = json!({"type": "tool", "id": id, "name": name, "args": args, "state": "done", "at": now(), "took": 0.4});
+    for (k, v) in more.as_object().unwrap() {
+        p[k] = v.clone()
+    }
+    p
+}
+
+/// Work with an end: thoughts, tools, a command, code and a table.
+pub fn finished() -> Value {
+    json!({"dialog": {"id": "a", "model": "alias:smart", "mode": "agent", "project": "/home/me/projects/engine", "messages": [
+        {"id": "m1", "role": "user", "at": now() - HOUR / 6, "text": "посмотри, почему не собирается движок, и почини",
+            "files": [{"path": "/tmp/build.log", "name": "build.log", "kind": "text", "size": 18211}],
+            "context": [{"name": "window", "text": "kitty, cargo build"}]},
+        {"id": "m2", "role": "assistant", "at": now() - HOUR / 7, "model": "xvii/claude-opus-5-6", "name": "Claude Opus 5.6", "took": 74.2,
+            "receipt": {"reported": {"input": 48210, "output": 2210, "cached": 40100}, "cost": {"currency": "USD", "amount": "0.0412"}},
+            "run": {"id": "r", "seq": 9, "steps": 5},
+            "parts": [
+                {"type": "thinking", "text": "The build stops in the linker, so the types are fine. The log speaks of a missing symbol.", "took": 6.0},
+                {"type": "text", "text": "Сначала посмотрю на лог и на то, что изменилось."},
+                tool("s1", "read_file", json!({"path": "Cargo.toml"}), json!({"why": "read a file", "command": "read_file Cargo.toml", "output": "[package]\nname = \"engine\"\n"})),
+                tool("s2", "grep", json!({"pattern": "zstd", "path": "src"}), json!({"why": "search in files", "command": "grep \"zstd\" src", "output": "src/pack.rs:4: use zstd::Encoder;\nsrc/pack.rs:19: zstd::encode_all"})),
+                tool("s3", "", json!({}), json!({"command": "cargo build -p engine", "output": "error: linking with `cc` failed\nundefined symbol: ZSTD_compress2", "code": 101, "took": 12.8})),
+                tool("s4", "edit_file", json!({"path": "Cargo.toml"}), json!({
+                    "change": {"path": "/home/me/projects/engine/Cargo.toml", "shown": "Cargo.toml", "added": 1, "removed": 1},
+                    "diff": "@@ -8,3 +8,3 @@\n [dependencies]\n-zstd = \"0.13\"\n+zstd = { version = \"0.13\", features = [\"bindgen\"] }\n serde = \"1\""})),
+                {"type": "text", "text": "Готово. Не хватало символа из **zstd**: крейт брал системную библиотеку, а она старше.\n\n```toml\nzstd = { version = \"0.13\", features = [\"bindgen\"] }\n```\n\n| что | было | стало |\n|:--|--:|--:|\n| сборка | ошибка | 12 s |\n| тесты | — | 41 из 41 |\n\nЕсли хочешь, закреплю версию в `Cargo.lock`."}
+            ]}
+    ]}})
+}
+/// It runs, and asks for one command.
+pub fn asks() -> Vec<Value> {
+    vec![
+        json!({"dialog": {"id": "c", "model": "alias:smart", "mode": "agent", "project": "/home/me/projects/engine", "messages": [
+            user("m1", "write the release notes and push the tag"),
+            {"id": "m2", "role": "assistant", "at": now(), "model": "xvii/claude-opus-5-6", "name": "Claude Opus 5.6", "busy": "asks",
+                "run": {"id": "r", "seq": 3, "steps": 2},
+                "parts": [
+                    {"type": "thinking", "text": "The changelog has the last tag, so the notes begin there.", "took": 3.0},
+                    tool("s1", "git_log", json!({"range": "v0.2.0..HEAD"}), json!({"why": "look at the history", "command": "git_log v0.2.0..HEAD", "output": "f8dc9ec feat: the engine\n42c89f4 feat: the protocol"})),
+                    {"type": "tool", "id": "s2", "name": "", "state": "ask", "at": now(), "command": "git tag -a v0.3.0 -F notes.md && git push origin v0.3.0", "why": "The notes are ready, the tag starts the release."}
+                ]}
+        ]}}),
+    ]
+}
+/// It writes.
+pub fn writes(text: &str) -> Vec<Value> {
+    let mut rows = chats();
+    rows[0]["busy"] = true.into();
+    vec![
+        json!({"chats": rows}),
+        json!({"dialog": {"id": "a", "model": "alias:smart", "mode": "agent", "project": "/home/me/projects/engine", "messages": [
+            user("m1", "объясни, как работает планировщик"),
+            {"id": "m2", "role": "assistant", "at": now(), "model": "xvii/claude-opus-5-6", "name": "Claude Opus 5.6", "busy": "writes",
+                "run": {"id": "r", "seq": 3, "steps": 2},
+                "parts": [
+                    tool("s1", "read_file", json!({"path": "src/schedule.rs"}), json!({"why": "read a file", "command": "read_file src/schedule.rs", "output": "…"})),
+                    {"type": "tool", "id": "s2", "name": "", "state": "running", "at": now(), "began": now() - 4000, "command": "cargo test schedule", "output": "running 14 tests\ntest once_is_once ... ok\n"},
+                    {"type": "text", "text": text}
+                ]}
+        ]}}),
+    ]
+}
+
+fn waits(id: &str, mode: &str, name: &str, args: Value, more: Value) -> Value {
+    let mut p = tool(
+        "q1",
+        name,
+        args,
+        json!({"state": "question", "command": name}),
+    );
+    for (k, v) in more.as_object().unwrap() {
+        p[k] = v.clone()
+    }
+    json!({"dialog": {"id": id, "model": "alias:smart", "mode": mode, "project": "/home/me/projects/engine", "messages": [
+        user("m1", "add a cache for the parsed files"),
+        {"id": "m2", "role": "assistant", "at": now(), "model": "xvii/claude-opus-5-6", "name": "Claude Opus 5.6", "busy": "asks",
+            "run": {"id": "r", "seq": 3, "steps": 2},
+            "parts": [{"type": "text", "text": "There are two places where it could live."}, p]}
+    ]}})
+}
+pub fn question() -> Value {
+    waits(
+        "b",
+        "agent",
+        "ask_user",
+        json!({"revision": 1, "why": "It decides which files change.", "questions": [
+            {"id": "where", "title": "Where should the cache be kept?", "type": "single", "required": true, "allow_other": true, "options": [
+                {"id": "mem", "label": "In memory", "description": "Gone with the process, nothing to clean up.", "recommended": true},
+                {"id": "disk", "label": "On disk", "description": "It stays, and has to be made invalid when the parser changes."},
+                {"id": "both", "label": "Both"}]},
+            {"id": "what", "title": "Which files are worth it?", "type": "multiple", "required": false, "min": 1, "max": 2, "options": [
+                {"id": "big", "label": "Larger than 1 MB"}, {"id": "gen", "label": "Generated ones"}, {"id": "all", "label": "Everything"}]},
+            {"id": "name", "title": "What should it be called?", "type": "text", "required": false}
+        ]}),
+        json!({}),
+    )
+}
+pub fn plan() -> Value {
+    let step =
+        |id: &str, text: &str, files: &[&str]| json!({"id": id, "text": text, "files": files});
+    waits(
+        "b",
+        "plan",
+        "propose_plan",
+        json!({
+            "revision": 2, "digest": "d", "goal": "Keep parsed files between runs", "scope": "crates/engine",
+            "rationale": "Parsing takes 70% of a start.",
+            "steps": [
+                step("a", "Give every parsed file a hash of its content", &["src/parse.rs"]),
+                step("b", "Keep the result next to the hash, with the version of the parser", &["src/cache.rs", "src/lib.rs"]),
+                step("c", "Throw out what was not used for a month", &["src/cache.rs"])],
+            "risks": ["An old cache after an update of the parser"], "verification": ["cargo test", "a start with and without the cache"], "rollback": "Delete the folder"
+        }),
+        json!({"revisions": [{"goal": "Keep parsed files", "revision": 1, "steps": [
+        step("a", "Give every parsed file a hash of its content", &[]), step("b", "Keep the result next to the hash", &[]), step("x", "Write a migration", &[])]}]}),
+    )
+}
+/// A long run with a list of steps.
+pub fn runs() -> Vec<Value> {
+    let mut rows = chats();
+    rows[1]["busy"] = true.into();
+    let item = |id: &str, text: &str, state: &str| json!({"id": id, "text": text, "state": state});
+    vec![
+        json!({"chats": rows}),
+        json!({"dialog": {"id": "b", "model": "alias:smart", "mode": "agent", "project": "/home/me/projects/engine", "messages": [
+            user("m1", "add a cache for the parsed files"),
+            {"id": "m2", "role": "assistant", "at": now(), "model": "xvii/claude-opus-5-6", "name": "Claude Opus 5.6", "busy": "runs a command",
+                "run": {"id": "r", "seq": 3, "steps": 2},
+                "parts": [
+                    {"type": "text", "text": "First the hash, then the place."},
+                    tool("t", "todo", json!({"items": [item("1", "Hash every parsed file", "done"), item("2", "Keep the result next to the hash", "active"), item("3", "Throw out what is old", "open"), item("4", "Run the tests", "open")]}), json!({"command": "todo"})),
+                    {"type": "tool", "id": "s2", "name": "", "why": "Build it", "state": "running", "at": now(), "began": now() - 9000, "command": "cargo build", "output": ""}
+                ]}
+        ]}}),
+    ]
+}
+/// What the panels over the composer ask for.
+/// An inspection answers the one question with its number, so `seq` has to be the last one.
+pub fn weighed(seq: u64) -> Vec<Value> {
+    let weight = json!({
+        "limitSource": "estimate", "provider": "xvii", "model": "claude-opus-5-6", "bytes": 210_000,
+        "breakdownBytes": {"history": 96_000, "results": 61_000, "attachments": 18_000, "prompt": 900, "instructions": 9000, "tools": 21_000, "protocol": 4100},
+        "estimate": 64_200, "method": "json-bytes/3", "usable": 200_000,
+        "pricing": {"currency": "EUR", "input": "2", "output": "5"}, "estimatedInputCost": "0.13"
+    });
+    let used = |input: u64, output: u64, amount: &str| json!({"reported": {"input": input, "output": output, "reasoning": 1200}, "cost": {"amount": amount, "currency": "EUR"}});
+    vec![
+        json!({"effort": {
+            "chat": "a", "route": "xvii/claude-opus-5-6",
+            "record": {"control": "enum", "status": "supported", "source": "server_catalog", "values": ["low", "medium", "high", "xhigh", "max"]},
+            "next": {"policy": "high", "from": "server", "sent": "high"}, "cache": {"possible": true, "on": true}
+        }}),
+        json!({"limits": {"chat": "a", "now": {"steps": 200}}}),
+        json!({"inspection": {
+            "seq": seq, "chat": "a", "route": "5c88707c4698", "destination": "https://ai.example", "mode": "agent",
+            "effort": {"policy": "high", "sent": "high"}, "context": weight,
+            "usage": {"chat": "a", "run": used(48_000, 2300, "0.11"), "conversation": used(210_000, 9100, "0.48")},
+            "tools": [{"name": "read_file"}, {"name": "grep"}, {"name": "run_command"}],
+            "sources": [{"name": "Cargo.toml", "kind": "result", "status": "included", "size": 2100}]
+        }}),
+    ]
+}

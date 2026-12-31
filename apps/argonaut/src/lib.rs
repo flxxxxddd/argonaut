@@ -1,0 +1,25 @@
+//! The window of Argonaut.
+//!
+//! [`host::Host`] has everything there is to know, [`page::Page`] puts the parts on the screen. A part reads from the
+//! host and changes things only through it; what it draws is made anew for every frame.
+pub mod chats;
+pub mod column;
+pub mod composer;
+pub mod dock;
+mod frame;
+pub mod hands;
+mod head;
+pub mod host;
+pub mod models;
+pub mod page;
+pub mod pane;
+mod parts;
+pub mod prefs;
+pub mod settings;
+pub mod side;
+pub mod spots;
+mod start;
+pub mod talk;
+pub mod terminal;
+pub mod time;
+pub mod voice;
