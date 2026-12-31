@@ -5,6 +5,7 @@ pub mod dirs;
 pub mod fence;
 pub mod limit;
 pub mod notice;
+pub mod service;
 pub mod tools;
 pub mod user;
 

@@ -94,7 +94,7 @@ struct Turn {
     crew: workers::Crew,
     servers: Vec<V>,
     pool: mcp::Pool,
-    /// Who retells the earlier part. None: the shell shortens it without a model.
+    /// Who retells the earlier part. None: the engine shortens it without a model.
     teller: Option<Request>,
     http: reqwest::Client,
     web: web::Web,
@@ -1306,7 +1306,7 @@ impl Turn {
                     (key, 1)
                 };
                 if self.same.1 >= run::REPEAT_WARN {
-                    text += "\n[from the shell: the same call gave the same result several times in a row. Do something else, or say what is missing.]"
+                    text += "\n[from argonaut: the same call gave the same result several times in a row. Do something else, or say what is missing.]"
                 }
                 done.push((call.id, text, bad));
                 if !self.message["plan_end"].is_null() {

@@ -96,6 +96,8 @@ pub struct Engine {
     pub detached: bool,
     /// how chats get shorter: `auto`, `local` or `manual`
     pub compact: Text,
+    /// of the program, like `0.1.0`. Old ones do not say it.
+    pub release: Text,
 }
 impl<'de> serde::Deserialize<'de> for Engine {
     fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
@@ -122,6 +124,7 @@ impl Line {
                 version: crate::read(version),
                 detached: crate::read(all.remove("detached").unwrap_or_default()),
                 compact: crate::read(all.remove("compact").unwrap_or_default()),
+                release: crate::read(all.remove("release").unwrap_or_default()),
             }))
         }
         for (key, v) in all {

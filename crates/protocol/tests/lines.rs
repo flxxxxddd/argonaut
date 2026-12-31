@@ -10,11 +10,11 @@ fn one(line: Value) -> Event {
 }
 #[test]
 fn the_first_word_has_its_company() {
-    let Event::Engine(e) = one(json!({"engine":1,"detached":true,"compact":"local","seq":4}))
-    else {
+    let line = json!({"engine":1,"detached":true,"compact":"local","release":"0.2.0","seq":4});
+    let Event::Engine(e) = one(line) else {
         panic!()
     };
-    assert!(e.version == 1 && e.detached && &*e.compact == "local");
+    assert!(e.version == 1 && e.detached && &*e.compact == "local" && &*e.release == "0.2.0");
 }
 #[test]
 fn a_line_with_two_events_gives_the_words_back_first() {

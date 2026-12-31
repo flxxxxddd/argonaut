@@ -68,7 +68,7 @@ pub struct Request {
     pub view: V,
     pub(crate) ratio: Option<f64>,
     pub(crate) counted: Option<Counted>,
-    /// A shorter answer than the model could give, for work of the shell itself.
+    /// A shorter answer than the model could give, for work of its own.
     pub brief: Option<u64>,
     /// Typed tools go only to a client that can show questions and diffs.
     pub typed: bool,

@@ -206,7 +206,7 @@ pub fn single(e: &Entry) -> V {
     record(&mut own, e.clone());
     summary(&own)
 }
-/// Work of the shell beside the answer. The size of the last request of the chat is not its own.
+/// Work of the engine beside the answer. The size of the last request of the chat is not its own.
 pub fn aside(ledger: &mut V, e: Entry) {
     let last = ledger["last"].take();
     record(ledger, e);

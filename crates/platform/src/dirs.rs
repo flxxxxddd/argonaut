@@ -61,6 +61,10 @@ impl Dirs {
             run: run.map(|r| r.join(name)),
         }
     }
+    /// Where an engine that runs on its own listens.
+    pub fn socket(&self) -> Option<PathBuf> {
+        Some(self.run.as_ref()?.join("agent.sock"))
+    }
 }
 
 #[cfg(test)]

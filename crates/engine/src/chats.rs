@@ -60,12 +60,12 @@ fn interrupted(m: &mut V, runs: &Path) {
     m["took"] = json!(0);
     m["cut"] = json!(true);
     m["usage"]["stopped"] = json!(true);
-    m["note"] = json!("interrupted: the shell has started anew");
+    m["note"] = json!("interrupted: argonaut has started anew");
     for p in m["parts"].as_array_mut().into_iter().flatten() {
         remove(p, "since");
         if p["state"] == "ask" {
             p["state"] = json!("stopped");
-            p["told"] = json!("This did not run: the shell started anew before the user answered.")
+            p["told"] = json!("This did not run: argonaut started anew before the user answered.")
         } else if p["state"] == "running" {
             let id = s(&p["id"]);
             let mut code = None;
@@ -93,7 +93,7 @@ fn interrupted(m: &mut V, runs: &Path) {
                 p["state"] = json!("done");
                 p["code"] = json!(code);
                 p["told"] = json!(format!(
-                    "The shell started anew while this ran, it ran to its end.\nexit code {code}\n{}",
+                    "Argonaut started anew while this ran, it ran to its end.\nexit code {code}\n{}",
                     if text.is_empty() {
                         "(no output)"
                     } else {
@@ -102,7 +102,7 @@ fn interrupted(m: &mut V, runs: &Path) {
                 ))
             } else {
                 p["state"] = json!("stopped");
-                let mut told="This command was started, then the shell started anew and the answer was cut off. It may have done all of its work, a part or nothing: look before you run it again.".to_owned();
+                let mut told="This command was started, then argonaut started anew and the answer was cut off. It may have done all of its work, a part or nothing: look before you run it again.".to_owned();
                 if !text.is_empty() {
                     told += &format!("\nWhat it had printed:\n{text}")
                 }

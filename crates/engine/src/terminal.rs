@@ -88,7 +88,7 @@ fn colour(c: vt100::Color) -> V {
     match c {
         vt100::Color::Default => V::Null,
         vt100::Color::Rgb(r, g, b) => hex(r, g, b),
-        // The first sixteen belong to the theme of the shell.
+        // The first sixteen belong to the theme of the window.
         vt100::Color::Idx(n @ 0..=15) => json!(n),
         vt100::Color::Idx(n @ 16..=231) => {
             let n = n - 16;

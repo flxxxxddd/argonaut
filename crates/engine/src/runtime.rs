@@ -263,13 +263,9 @@ impl Owner {
     /// Everything a new window needs before it asks for a chat.
     fn greet(&self) -> io::Result<()> {
         emit(json!({"config":config::shown(&self.cfg)}))?;
-        let detached = protocol::Hub::get().is_some();
-        if detached || std::env::var("ARGONAUT_CONTEXT").as_deref() == Ok("1") {
-            let mut v = json!({"engine":1,"compact":view::mode(&self.cfg)});
-            if detached {
-                v["detached"] = json!(true)
-            }
-            emit(v)?;
+        if protocol::Hub::get().is_some() || std::env::var("ARGONAUT_CONTEXT").as_deref() == Ok("1")
+        {
+            emit(view::engine(&self.cfg))?;
         }
         self.chats.rows()?;
         emit(

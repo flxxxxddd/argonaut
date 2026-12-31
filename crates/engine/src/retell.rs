@@ -1,5 +1,5 @@
 //! The earlier part of a long chat, retold by a quick model of the same server.
-//! What must not depend on a model - refusals, the words of the user - is added by the shell.
+//! What must not depend on a model - refusals, the words of the user - is added by the engine.
 use crate::{context::Api, generation::Request, *};
 
 /// How much of a message, an answer and a result the model gets to read.
@@ -125,7 +125,7 @@ impl Part<'_> {
         }
     }
 }
-/// The model followed the form and came to an end. Otherwise the shell does it without a model.
+/// The model followed the form and came to an end. Otherwise the engine does it without a model.
 fn sound(text: &str) -> bool {
     text.chars().count() >= 80
         && text.trim_start().starts_with(PARTS[0])

@@ -14,13 +14,21 @@ pub(super) struct Plan {
     offer: Option<(String, V)>,
     task: Option<tokio::task::JoinHandle<()>>,
 }
-/// `auto`: a quick model retells the earlier part, paid. `local`: the shell cuts it, free.
+/// `auto`: a quick model retells the earlier part, paid. `local`: the engine cuts it, free.
 pub(super) fn mode(cfg: &V) -> &str {
     match s(&cfg["agent"]["compact"]) {
         "manual" => "manual",
         "local" => "local",
         _ => "auto",
     }
+}
+/// What a window has to know about the engine it talks to.
+pub(super) fn engine(cfg: &V) -> V {
+    let mut v = json!({"engine":1,"compact":mode(cfg),"release":env!("CARGO_PKG_VERSION")});
+    if protocol::Hub::get().is_some() {
+        v["detached"] = json!(true)
+    }
+    v
 }
 pub(super) fn brief(view: &V) -> V {
     let mut out = pick(
@@ -70,7 +78,7 @@ impl Owner {
             let mut next = self.cfg.clone();
             next["agent"]["compact"] = json!(mode);
             if self.commit(next)? {
-                emit(json!({"engine":1,"compact":mode,"detached":protocol::Hub::get().is_some()}))?
+                emit(engine(&self.cfg))?
             }
             return Ok(());
         }

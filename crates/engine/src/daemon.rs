@@ -12,8 +12,7 @@ use std::{
 
 const WINDOWS: usize = 16;
 pub fn socket() -> Option<PathBuf> {
-    let dirs = argonaut_platform::dirs::Dirs::discover().ok()?;
-    Some(dirs.run?.join("agent.sock"))
+    argonaut_platform::dirs::Dirs::discover().ok()?.socket()
 }
 fn same_user(s: &UnixStream) -> bool {
     argonaut_platform::user::same(s)

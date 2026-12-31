@@ -143,7 +143,7 @@ async fn thresholds_choose_the_mildest_step() {
                 1 => {
                     assert!(list(&view["covered"]).is_empty());
                     assert!(view["results"].get("d0").is_some());
-                    assert!(text.contains("left out by the shell") || text.contains("same output"))
+                    assert!(text.contains("left out by argonaut") || text.contains("same output"))
                 }
                 _ => {
                     assert!(text.contains("without a model"));

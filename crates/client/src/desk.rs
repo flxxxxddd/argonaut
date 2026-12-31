@@ -47,6 +47,8 @@ pub struct Shared {
     pub engine: bool,
     /// it runs on its own and stays when the window goes
     pub detached: bool,
+    /// its version, empty when it does not say
+    pub release: Text,
     /// it knows tools, modes and plans
     pub typed: bool,
     /// `auto`, `local` or `manual`
@@ -125,6 +127,7 @@ impl Desk {
                 up: false,
                 engine: false,
                 detached: false,
+                release: Text::default(),
                 typed: false,
                 compact_mode: "auto".into(),
                 down: String::new(),
@@ -360,6 +363,7 @@ impl Desk {
             Event::Engine(e) => {
                 d.engine = e.version >= 1;
                 d.detached = e.detached;
+                d.release = e.release;
                 d.compact_mode = if e.compact.is_empty() {
                     "auto".into()
                 } else {

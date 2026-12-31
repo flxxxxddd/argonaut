@@ -1,5 +1,5 @@
-pub const CUT: &str = "[from the shell: your answer reached the limit of its length and was cut off. Go on exactly where it stopped, without repeating what is there.]";
-pub const CUT_COMMAND: &str = "[from the shell: your answer reached the limit of its length while you wrote a command. That command did not run, nothing of it. Do it in smaller steps: write a large file in parts, about 200 lines with each command, the first with > and the others with >>.]";
+pub const CUT: &str = "[from argonaut: your answer reached the limit of its length and was cut off. Go on exactly where it stopped, without repeating what is there.]";
+pub const CUT_COMMAND: &str = "[from argonaut: your answer reached the limit of its length while you wrote a command. That command did not run, nothing of it. Do it in smaller steps: write a large file in parts, about 200 lines with each command, the first with > and the others with >>.]";
 pub const TITLE: &str = "Write a title of 2 to 5 words for a chat that begins like this, in the language of the question. Reply with the title only, no quotes, no period.\n\n";
 use crate::*;
 use base64::{Engine, engine::general_purpose::STANDARD};
@@ -183,7 +183,7 @@ impl Api {
                     continue;
                 }
                 if m["cut"] == true && calls.is_empty() && last == Some(n) {
-                    text += "\n\n[this answer was cut off here: the shell started anew]"
+                    text += "\n\n[this answer was cut off here: argonaut started anew]"
                 }
                 let mut reply = json!({"role":"assistant"});
                 if self == Self::Anthropic {
