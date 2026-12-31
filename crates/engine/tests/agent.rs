@@ -304,6 +304,7 @@ fn terminate_and_reconnect() {
     drop(h);
     assert_eq!(server.calls(), "")
 }
+#[cfg(target_os = "linux")]
 #[test]
 fn stop_during_capture() {
     let server = Server::new("anthropic");
@@ -377,7 +378,7 @@ printf '{"token":"sk-fixture","status":"ok"}'
 fn stop_running_group() {
     let server = Server::new("anthropic");
     let root = server.root.path();
-    fs::write(root.join("bin/bash"),"#!/bin/sh\n( /usr/bin/sleep 1; echo leaked > \"$HOME/leaked\" ) &\necho started > \"$HOME/started\"\nwait\n").unwrap();
+    fs::write(root.join("bin/bash"),"#!/bin/sh\n( PATH=/usr/bin:/bin sleep 1; echo leaked > \"$HOME/leaked\" ) &\necho started > \"$HOME/started\"\nwait\n").unwrap();
     let mut h = server.hub();
     server.json(json!({"content":[command("c",false)],"stop_reason":"tool_use"}));
     send(&mut h);

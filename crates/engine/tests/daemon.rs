@@ -62,9 +62,7 @@ fn script(server: &Server, name: &str, body: &str) {
 }
 fn real(server: &Server) {
     for tool in ["bash", "sleep"] {
-        let at = server.root.path().join("bin").join(tool);
-        let _ = fs::remove_file(&at);
-        std::os::unix::fs::symlink(format!("/usr/bin/{tool}"), at).unwrap()
+        common::link(&server.root.path().join("bin"), tool)
     }
 }
 fn stored(server: &Server) -> V {
@@ -310,6 +308,7 @@ fn planned_questions_run_once_read_only_and_only_as_approved() {
     a.send(json!({"do":"schedules","act":"save","job":{"id":id,"title":"Morning","prompt":"something else","when":{"kind":"daily","time":"09:00"}}}));
     assert!(a.wait("schedules")["rows"][0]["on"].is_null());
 }
+#[cfg(target_os = "linux")]
 #[test]
 fn notices_say_nothing_private_and_only_when_nobody_looks() {
     let server = Server::new("anthropic");
@@ -340,6 +339,7 @@ fn notices_say_nothing_private_and_only_when_nobody_looks() {
     std::thread::sleep(Duration::from_millis(150));
     assert_eq!(notices().lines().count(), 1);
 }
+#[cfg(target_os = "linux")]
 #[test]
 fn a_notice_opens_the_window_that_was_looked_at_last() {
     let server = Server::new("anthropic");

@@ -1,12 +1,12 @@
 #![allow(dead_code)]
-use super::Hub;
+use super::{Hub, link};
 use argonaut_engine::{list, storage::*};
 use serde_json::{Value as V, json};
 use std::{
     fs,
     io::{BufRead, BufReader, Read, Write},
     net::TcpListener,
-    os::unix::fs::{PermissionsExt, symlink},
+    os::unix::fs::PermissionsExt,
     sync::{
         Arc,
         atomic::{AtomicU64, Ordering},
@@ -23,7 +23,9 @@ pub struct Server {
 }
 impl Server {
     pub fn new(api: &str) -> Self {
-        let root = tempfile::tempdir().unwrap();
+        // The engine names every folder without links in its path. The one of macOS has some.
+        let around = fs::canonicalize(std::env::temp_dir()).unwrap();
+        let root = tempfile::tempdir_in(around).unwrap();
         let server = TcpListener::bind("127.0.0.1:0").unwrap();
         let url = format!("http://{}", server.local_addr().unwrap());
         let provider = json!({"id":"a","type":api,"url":url,"key":"sk-fixture","models":[{"id":"claude-opus-5-6","name":"test"}]});
@@ -38,7 +40,7 @@ impl Server {
         let bin = root.path().join("bin");
         fs::create_dir(&bin).unwrap();
         for tool in ["sh", "timeout"] {
-            symlink(format!("/usr/bin/{tool}"), bin.join(tool)).unwrap()
+            link(&bin, tool)
         }
         fs::write(bin.join("bash"),"#!/bin/sh\n[ \"$1\" = -c ] || exit 5\nprintf '%s\\n' \"$2\" >> \"$HOME/calls\"\necho fixture\n").unwrap();
         fs::set_permissions(bin.join("bash"), fs::Permissions::from_mode(0o700)).unwrap();

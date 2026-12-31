@@ -13,7 +13,12 @@ fn doctor_reads_only_and_hides_what_a_server_says() {
         s(&list(&d["rows"]).iter().find(|r| r["name"] == name).unwrap()["state"]).to_owned()
     };
     assert_eq!(state("bash"), "ok");
-    assert_eq!(state("grim"), "missing");
+    let gone = if cfg!(target_os = "macos") {
+        "git"
+    } else {
+        "grim"
+    };
+    assert_eq!(state(gone), "missing");
     assert!(server.rx.try_recv().is_err());
     assert_eq!(d["done"], true);
     // A closed port next: the answer is a state, not the address or the key.

@@ -6,12 +6,8 @@ use std::time::Duration;
 
 fn real(server: &Server) {
     // The fake bash of other tests writes calls down; here the real one runs.
-    let bash = server.root.path().join("bin/bash");
-    let _ = std::fs::remove_file(&bash);
     for tool in ["bash", "sleep", "cat"] {
-        let at = server.root.path().join("bin").join(tool);
-        let _ = std::fs::remove_file(&at);
-        std::os::unix::fs::symlink(format!("/usr/bin/{tool}"), at).unwrap()
+        common::link(&server.root.path().join("bin"), tool)
     }
 }
 fn begin(command: &str) -> (Server, Hub, V) {

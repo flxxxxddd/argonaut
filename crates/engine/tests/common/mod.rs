@@ -7,6 +7,16 @@ use std::{
     sync::mpsc,
     time::Duration,
 };
+/// Put a program of the system into the folder of a test, in the place of what is there.
+/// Systems keep them in different folders, and not every system has each of them.
+pub fn link(bin: &Path, tool: &str) {
+    let at = bin.join(tool);
+    let _ = std::fs::remove_file(&at);
+    let from = ["/usr/bin", "/bin"].map(|dir| Path::new(dir).join(tool));
+    if let Some(from) = from.iter().find(|p| p.exists()) {
+        std::os::unix::fs::symlink(from, at).unwrap()
+    }
+}
 pub struct Hub {
     pub child: Child,
     rx: mpsc::Receiver<Value>,
