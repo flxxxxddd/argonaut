@@ -62,7 +62,7 @@ None of these has to be there. When one is missing, only what depends on it does
 | the fence around commands | `bubblewrap` | there |
 | projects, copies for helpers | `git` | `git` |
 | the clipboard, a picture of the screen | `wl-clipboard`, `grim` | there |
-| pictures and pdf files | `imagemagick`, `poppler` | there; `poppler` for pdf files |
+| pictures and pdf files | `imagemagick`, `poppler` | there |
 | notices | `libnotify` | there |
 | commands as root | `polkit` | there |
 | the engine as a service | `systemd` | there |

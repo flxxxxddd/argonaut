@@ -2,6 +2,28 @@
 use std::{path::Path, process::Command};
 
 const MAC: bool = cfg!(target_os = "macos");
+/// The Finder names a file by a number of its own, so each is asked for its path.
+const FILES: &str = r#"ObjC.import("AppKit");
+const all = ObjC.unwrap($.NSPasteboard.generalPasteboard.pasteboardItems) || [];
+all.map(one => one.stringForType("public.file-url")).filter(url => !url.isNil())
+    .map(url => $.NSURL.URLWithString(url).filePathURL).filter(url => !url.isNil())
+    .map(url => ObjC.unwrap(url.absoluteString)).join("\n")"#;
+const PDF: &str = r#"function run(argv) {
+    ObjC.import("Quartz");
+    const pdf = $.PDFDocument.alloc.initWithURL($.NSURL.fileURLWithPath(argv[0]));
+    return pdf.isNil() ? "" : ObjC.unwrap(pdf.string) || "";
+}"#;
+/// sips makes small pictures larger as well when it is only told the size.
+const JPEG: &str = r#"from=$1 to=$2; shift 2
+size=$(/usr/bin/sips -g pixelWidth -g pixelHeight "$from" | /usr/bin/awk '$1 ~ /^pixel/ && $2 > max { max = $2 } END { print max + 0 }')
+if [ "$size" -gt 2400 ]; then set -- -Z 2400; fi
+exec /usr/bin/sips -s format jpeg -s formatOptions 88 "$@" "$from" --out "$to""#;
+
+fn script(text: &str) -> Command {
+    let mut cmd = Command::new("/usr/bin/osascript");
+    cmd.args(["-l", "JavaScript", "-e", text]);
+    cmd
+}
 
 /// Prints what the clipboard holds: a line for each kind.
 pub fn clip_kinds() -> Command {
@@ -15,6 +37,8 @@ pub fn clip_kinds() -> Command {
             "repeat with one in (clipboard info)",
             "-e",
             "set kind to (item 1 of one) as string",
+            "-e",
+            "if kind contains \"furl\" then set all to all & \"text/uri-list\" & linefeed",
             "-e",
             "if kind contains \"PNGf\" or kind contains \"PNG\" then set all to all & \"image/png\" & linefeed",
             "-e",
@@ -33,12 +57,20 @@ pub fn clip_kinds() -> Command {
 }
 /// Prints the files of the clipboard as `file://` addresses, one in a line.
 pub fn clip_files() -> Command {
+    if MAC {
+        return script(FILES);
+    }
     let mut cmd = Command::new("wl-paste");
     cmd.args(["-n", "-t", "text/uri-list"]);
     cmd
 }
 /// Prints the text of a pdf.
 pub fn pdf_text(from: &Path) -> Command {
+    if MAC {
+        let mut cmd = script(PDF);
+        cmd.arg(from);
+        return cmd;
+    }
     let mut cmd = Command::new("pdftotext");
     cmd.arg("-layout").arg(from).arg("-");
     cmd
@@ -109,12 +141,8 @@ pub fn screenshot(to: &Path) -> Command {
 /// Any picture as a jpeg that is at most 2400 wide and high.
 pub fn jpeg(from: &Path, to: &Path) -> Command {
     if MAC {
-        let mut cmd = Command::new("/usr/bin/sips");
-        cmd.args(["-s", "format", "jpeg", "-s", "formatOptions", "88"])
-            .args(["-Z", "2400"])
-            .arg(from)
-            .arg("--out")
-            .arg(to);
+        let mut cmd = Command::new("/bin/sh");
+        cmd.args(["-c", JPEG, "sh"]).arg(from).arg(to);
         cmd
     } else {
         let mut cmd = Command::new("magick");
@@ -131,11 +159,6 @@ pub fn wanted() -> &'static [(&'static str, &'static str, bool)] {
         &[
             ("bash", "commands", true),
             ("git", "changes of a project and helpers", false),
-            (
-                "pdftotext",
-                "pdf files for servers without pdf support",
-                false,
-            ),
             ("xvii", "the xvii platform", false),
         ]
     } else {
@@ -153,5 +176,49 @@ pub fn wanted() -> &'static [(&'static str, &'static str, bool)] {
             ),
             ("xvii", "the xvii platform", false),
         ]
+    }
+}
+
+#[cfg(all(test, target_os = "macos"))]
+mod tests {
+    use super::*;
+    use std::fs;
+
+    #[test]
+    fn a_pdf_is_read_without_other_programs() {
+        let dir = tempfile::tempdir().unwrap();
+        let (words, pdf) = (dir.path().join("a.txt"), dir.path().join("a b.pdf"));
+        fs::write(&words, "Argonaut").unwrap();
+        // the printing system makes one
+        let made = Command::new("/usr/sbin/cupsfilter")
+            .arg(&words)
+            .output()
+            .unwrap();
+        fs::write(&pdf, made.stdout).unwrap();
+        let out = pdf_text(&pdf).output().unwrap();
+        assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), "Argonaut");
+        let none = pdf_text(&words).output().unwrap();
+        assert_eq!(String::from_utf8_lossy(&none.stdout).trim(), "");
+    }
+    /// It writes to the clipboard of whoever runs it, so only CI asks for it.
+    #[test]
+    #[ignore = "takes the place of what is in the clipboard"]
+    fn files_and_pictures_come_from_the_clipboard() {
+        let dir = tempfile::tempdir().unwrap();
+        let folder = dir.path().canonicalize().unwrap();
+        let (a, b) = (folder.join("a b.txt"), folder.join("c.txt"));
+        for at in [&a, &b] {
+            fs::write(at, "x").unwrap()
+        }
+        let copy = "function run(argv) { ObjC.import('AppKit'); const all = $.NSPasteboard.generalPasteboard; all.clearContents; all.writeObjects($(argv.map(a => $.NSURL.fileURLWithPath(a).fileReferenceURL))) }";
+        assert!(script(copy).args([&a, &b]).status().unwrap().success());
+        let say = |mut cmd: Command| {
+            String::from_utf8_lossy(&cmd.output().unwrap().stdout)
+                .trim()
+                .to_owned()
+        };
+        assert!(say(clip_kinds()).contains("text/uri-list"));
+        let urls = [&a, &b].map(|p| format!("file://{}", p.display()).replace(' ', "%20"));
+        assert_eq!(say(clip_files()), urls.join("\n"));
     }
 }

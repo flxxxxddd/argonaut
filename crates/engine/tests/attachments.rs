@@ -80,6 +80,7 @@ async fn files_and_history() {
     );
     assert!(txt.exists())
 }
+#[cfg(target_os = "linux")]
 #[test]
 fn clipboard() {
     let t = tempfile::tempdir().unwrap();
@@ -120,6 +121,41 @@ fn forget_only_temporary() {
     assert!(own.exists());
     assert!(!temp.exists())
 }
+/// A white picture, as plain as they come.
+fn bmp(wide: u32, high: u32) -> Vec<u8> {
+    let size = (wide * 3).next_multiple_of(4) * high;
+    let mut all = b"BM".to_vec();
+    for n in [
+        54 + size,
+        0,
+        54,
+        40,
+        wide,
+        high,
+        1 | 24 << 16,
+        0,
+        size,
+        0,
+        0,
+        0,
+        0,
+    ] {
+        all.extend(n.to_le_bytes())
+    }
+    all.resize(all.len() + size as usize, 255);
+    all
+}
+/// Width and height as the first frame of a jpeg has them.
+fn size(jpeg: &[u8]) -> (u16, u16) {
+    let mut at = 2;
+    loop {
+        let two = |n: usize| u16::from_be_bytes([jpeg[at + n], jpeg[at + n + 1]]);
+        if matches!(jpeg[at + 1], 0xc0..=0xc2) {
+            return (two(7), two(5));
+        }
+        at += 2 + two(2) as usize
+    }
+}
 #[tokio::test]
 async fn real_image_and_pdf_helpers() {
     let t = tempfile::tempdir().unwrap();
@@ -128,25 +164,17 @@ async fn real_image_and_pdf_helpers() {
         state: t.path().join("state"),
         config: t.path().join("config"),
     };
-    let bmp = t.path().join("fixture.bmp");
-    assert!(
-        std::process::Command::new("magick")
-            .args(["-size", "3000x300", "xc:white"])
-            .arg(&bmp)
-            .status()
-            .unwrap()
-            .success()
-    );
-    let img = attach(&paths, "ab", &bmp).await.unwrap();
-    assert_eq!(img["mime"], "image/jpeg");
-    let mut look = std::process::Command::new("magick");
-    look.args(["identify", "-format", "%wx%h", s(&img["path"])]);
-    let size = out(look, 10, 40).await;
-    assert_eq!(size, "2400x240");
-    assert_eq!(
-        fs::metadata(s(&img["path"])).unwrap().permissions().mode() & 0o777,
-        0o600
-    );
+    let file = t.path().join("fixture.bmp");
+    // A large one becomes smaller, and a small one stays as it is.
+    for (from, to) in [((3000, 300), (2400, 240)), ((300, 30), (300, 30))] {
+        fs::write(&file, bmp(from.0, from.1)).unwrap();
+        let img = attach(&paths, "ab", &file).await.unwrap();
+        assert_eq!(img["mime"], "image/jpeg");
+        let at = s(&img["path"]);
+        assert_eq!(size(&fs::read(at).unwrap()), to);
+        let mode = fs::metadata(at).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o600);
+    }
     let file = t.path().join("fixture.pdf");
     let mut pdf = String::from("%PDF-1.4\n");
     let mut offsets = String::from("0000000000 65535 f \n");

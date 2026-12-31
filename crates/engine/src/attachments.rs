@@ -1,6 +1,9 @@
 use crate::{storage::Paths, *};
 use argonaut_platform::tools;
-use std::{io::Read, path::Path, process::Stdio, time::Duration};
+use std::{
+    fs::Permissions, io::Read, os::unix::fs::PermissionsExt, path::Path, process::Stdio,
+    time::Duration,
+};
 use tokio::{fs, process::Command, time::timeout};
 pub async fn out(cmd: std::process::Command, secs: u64, limit: usize) -> String {
     let Ok(Ok(out)) = timeout(
@@ -246,6 +249,10 @@ pub async fn attach(paths: &Paths, id: &str, path: &Path) -> Result<V, String> {
         {
             return Err(format!("{name}: this picture could not be read"));
         }
+        // Some programs put a new file in the place of ours, open to everybody.
+        fs::set_permissions(file.path(), Permissions::from_mode(0o600))
+            .await
+            .map_err(|_| err.clone())?;
         info["kind"] = json!("image");
         info["mime"] = json!("image/jpeg")
     } else if let Some(text) = text {

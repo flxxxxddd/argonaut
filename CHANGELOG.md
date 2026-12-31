@@ -17,7 +17,7 @@ The engine was a part of the author's desktop shell before; here it is on its ow
 - The engine: chats with servers of the Anthropic and the OpenAI protocol, tools, plans, questions, helpers, skills,
   memory, MCP, schedules, a fence around commands, web search, and the same chats on several computers.
 - The sync server that keeps the sealed chats.
-- A layer for what differs between systems. The engine compiles for macOS.
+- A layer for what differs between systems, the same on Linux and macOS for all above it.
 
 ### Changed
 
