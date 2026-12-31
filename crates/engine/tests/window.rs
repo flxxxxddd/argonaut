@@ -27,7 +27,7 @@ impl Window {
         .unwrap();
         use std::os::unix::fs::PermissionsExt;
         std::fs::set_permissions(&start, std::fs::Permissions::from_mode(0o755)).unwrap();
-        let (wire, heard) = Wire::start(start, None);
+        let (wire, heard) = Wire::start(start, || None);
         Self {
             desk: Desk::new("w:"),
             wire,

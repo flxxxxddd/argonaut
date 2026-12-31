@@ -73,7 +73,7 @@ impl Render for Handoff {
             .map_or((String::new(), false), |h| (h.error.to_string(), h.active));
         let model = t.model.clone();
         let name = names::label(&self.to.host.read(cx).desk.config, &model);
-        let room = f32::from(window.viewport_size().height) / f32::from(at(1., window)) - 330.;
+        let room = crate::frame::room(window).1 - 330.;
         let high = room.max(220.);
         self.text.update(cx, |a, _| a.most(high));
         let (some, long, on) = {

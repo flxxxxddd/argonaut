@@ -50,6 +50,8 @@ const ROWS: &[(&str, &str, &str)] = &[
     ("speed", "appearance", "motion animations скорость анимаций"),
     ("the list stands beside", "window", "sidebar chats список чатов"),
     ("no notices", "window", "quiet silent notifications тихо уведомления"),
+    ("language you speak", "window", "dictation voice whisper диктовка голос язык"),
+    ("speech model", "window", "dictation voice whisper диктовка голос микрофон"),
 ];
 const MOST: usize = 11;
 

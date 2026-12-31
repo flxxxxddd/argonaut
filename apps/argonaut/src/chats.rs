@@ -13,7 +13,7 @@ use argonaut_ui::{
 };
 use gpui::{prelude::*, *};
 
-use crate::{host::Host, page::Page, time};
+use crate::{frame::LIGHTS, host::Host, page::Page, time};
 
 enum What {
     Head(String),
@@ -464,12 +464,13 @@ impl Render for Chats {
         let head = (!self.bare).then(|| {
             row()
                 .w_full()
+                .pl(u(LIGHTS))
                 .gap(u(8.))
                 .pb(u(10.))
                 .child(
                     btn("fresh")
                         .high(40.)
-                        .wide(198.)
+                        .wide(198. - LIGHTS)
                         .base(l.card)
                         .icon("plus", 18.)
                         .text("new chat")

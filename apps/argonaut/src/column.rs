@@ -98,6 +98,7 @@ impl Column {
                 cx.notify()
             }),
             cx.observe(&ear, |_, _, cx| cx.notify()),
+            cx.subscribe_in(&ear, window, |c, _, e, window, cx| c.heard(e, window, cx)),
         ];
         let list = ListState::new(0, ListAlignment::Bottom, px(400.));
         list.set_follow_mode(FollowMode::Tail);

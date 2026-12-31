@@ -246,8 +246,7 @@ impl Column {
             _ if empty => "ask anything".into(),
             _ => "reply".into(),
         };
-        let most = (f32::from(window.viewport_size().height) / f32::from(at(1., window)) * 0.32)
-            .clamp(60., 220.);
+        let most = (crate::frame::room(window).1 * 0.32).clamp(60., 220.);
         self.foot.area.update(cx, |a, _| {
             a.hint(hint);
             a.most(most)
@@ -397,7 +396,7 @@ impl Column {
                 to.act(cx, |t, d, now| t.remove(&p, d, now));
             })
         };
-        let mic = self.mic(roomy || !full, to, &l, cx);
+        let mic = self.mic(roomy || !full, to, window, cx);
         div()
             .id("composer")
             .w_full()
@@ -493,9 +492,7 @@ impl Column {
                                             .child(go),
                                     ),
                             )
-                            .when(voice > 0., |d| {
-                                d.children(self.voice(voice, to, &l, window, cx))
-                            }),
+                            .when(voice > 0., |d| d.child(self.voice(voice, &l, window, cx))),
                     ),
             )
             .into_any_element()

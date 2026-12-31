@@ -16,7 +16,7 @@ use crate::{
 
 /// How wide the window is, in the lengths of `u`.
 pub fn wide(window: &Window) -> f32 {
-    f32::from(window.viewport_size().width) / f32::from(at(1., window))
+    crate::frame::room(window).0
 }
 /// The cards of a page: two columns of them, one in a narrow window.
 pub fn two(window: &Window, left: impl IntoElement, right: impl IntoElement) -> Div {

@@ -45,8 +45,11 @@ pub fn engine() -> PathBuf {
 }
 
 impl Wire {
-    /// `path` is the `PATH` for the engine and all it starts, when it should not be ours.
-    pub fn start(engine: PathBuf, path: Option<String>) -> (Self, async_channel::Receiver<News>) {
+    /// `path` finds the `PATH` for the engine and all it starts, when it should not be ours. It may take its time.
+    pub fn start(
+        engine: PathBuf,
+        path: impl FnOnce() -> Option<String> + Send + 'static,
+    ) -> (Self, async_channel::Receiver<News>) {
         let (news, heard) = async_channel::unbounded();
         let (tx, rx) = mpsc::channel::<String>();
         let shut = Arc::new(AtomicBool::new(false));
@@ -72,6 +75,7 @@ impl Wire {
         thread::spawn({
             let (pipe, shut) = (pipe.clone(), shut.clone());
             move || {
+                let path = path();
                 while !shut.load(Ordering::Relaxed) {
                     let end = run(&engine, path.as_deref(), &pipe, &news);
                     if shut.load(Ordering::Relaxed) || news.send_blocking(News::Down(end)).is_err()
@@ -158,7 +162,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("argonaut-wire-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let echo = fake(&dir, r#"read -r x; echo "{\"note\":\"$PATH $x\"}""#);
-        let (wire, rx) = Wire::start(echo, Some("/bin".into()));
+        let (wire, rx) = Wire::start(echo, || Some("/bin".into()));
         for _ in 0..2 {
             assert!(matches!(next(&rx), News::Up));
             wire.say("hi\n".into());
@@ -171,7 +175,7 @@ mod tests {
     }
     #[test]
     fn it_says_why_it_does_not_start() {
-        let (_wire, rx) = Wire::start("/nowhere/engine".into(), None);
+        let (_wire, rx) = Wire::start("/nowhere/engine".into(), || None);
         let News::Down(why) = next(&rx) else { panic!() };
         assert!(why.starts_with("the engine does not start"));
     }

@@ -51,11 +51,10 @@ impl Host {
             _hears: None,
         }
     }
-    /// `path` is the `PATH` for all that the engine starts, when ours is not the one of a terminal.
-    pub fn start(kept: Kept, engine: PathBuf, path: Option<String>, cx: &mut App) -> Entity<Host> {
+    pub fn start(kept: Kept, engine: PathBuf, cx: &mut App) -> Entity<Host> {
         cx.new(|cx| {
             let mut host = Host::with(kept);
-            let (wire, news) = Wire::start(engine, path);
+            let (wire, news) = Wire::start(engine, argonaut_platform::user::path);
             host.wire = Some(wire);
             host._hears = Some(cx.spawn(async move |this, cx| {
                 while let Ok(first) = news.recv().await {

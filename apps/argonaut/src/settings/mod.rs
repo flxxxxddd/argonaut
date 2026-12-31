@@ -58,7 +58,7 @@ static PAGES: [Leaf; 7] = [
     leaf("ai", "memory", "database", "what goes along with every chat", "facts skills profiles память факты навыки профили"),
     leaf("ai", "automation", "clock", "questions by the clock, tool servers and own commands", "schedule cron mcp hooks расписание автоматизация хуки"),
     leaf("this window", "appearance", "palette", "glass or solid, colors and motion", "theme dark light accent zoom тема темная светлая цвет размер анимации"),
-    leaf("this window", "window", "layout-sidebar", "the list, notices and what version it is", "version about окно версия уведомления"),
+    leaf("this window", "window", "layout-sidebar", "the list, notices, speaking and what version it is", "version about окно версия уведомления"),
 ];
 
 /// How wide the list of pages is, with their names and without.
@@ -176,15 +176,19 @@ impl Settings {
     fn show(&mut self, h: &Hit, window: &mut Window, cx: &mut Context<Self>) {
         self.turn(h.page, window, cx);
         if !h.whole {
-            cx.set_global(Aim {
-                title: h.title.into(),
-                since: motion::now(),
-                roll: self.roll.clone(),
-            })
+            self.aim(h.title, cx)
         }
         self.forget(cx);
         window.focus(&self.focus, cx);
         cx.notify()
+    }
+    /// A row lights up, and comes into sight.
+    pub fn aim(&self, title: &'static str, cx: &mut Context<Self>) {
+        cx.set_global(Aim {
+            title: title.into(),
+            since: motion::now(),
+            roll: self.roll.clone(),
+        })
     }
     fn leave(&self, window: &mut Window, cx: &mut Context<Self>) {
         self.to.later(window, cx, |p, w, cx| p.shut_settings(w, cx))
@@ -369,6 +373,7 @@ impl Render for Settings {
             .bottom_0()
             .w(u(side))
             .overflow_hidden()
+            .rounded_bl(u(crate::frame::corner(window)))
             .bg(back)
             .px(u(13.))
             .pt(u(20. + top))
@@ -405,7 +410,7 @@ impl Render for Settings {
             .track_focus(&self.focus)
             .key_context("Settings")
             .on_key_down(cx.listener(Self::key))
-            .child(crate::frame::handle(window, cx))
+            .child(crate::frame::handle())
             .child(bar)
             .child(
                 col()

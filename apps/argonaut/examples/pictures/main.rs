@@ -9,7 +9,7 @@ fn main() {
 
 #[cfg(target_os = "linux")]
 mod linux {
-    use argonaut::{host::Host, page::Page};
+    use argonaut::{host::Host, page::Page, voice::Stage};
     use argonaut_ui::{look::Files, shots::Shots};
     use gpui::{Entity, prelude::*};
     use serde_json::Value;
@@ -83,6 +83,15 @@ mod linux {
                     page.update(cx, |p, cx| p.settings(name, w, cx))
                 })
                 .expect("no window");
+            self
+        }
+        fn speaks(&mut self, stage: Stage, wave: &[f32]) -> &mut Self {
+            let (page, wave) = (self.page.clone(), wave.to_vec());
+            self.s.cx.update(|cx| {
+                let who = self.host.read(cx).desk.front;
+                let ear = page.read(cx).ear.clone();
+                ear.update(cx, |e, cx| e.pretend(who, stage, wave, cx))
+            });
             self
         }
         fn save(&mut self, name: &str) -> &mut Self {
@@ -162,6 +171,23 @@ mod linux {
                 }
                 s.wait(1500).save(&format!("pane-{name}"));
             }
+        }
+        if wants("voice") {
+            let mut s = Set::new(&dir, 1000., 760.);
+            s.feed(scenes::begin()).feed([scenes::finished()]).wait(900);
+            let mut wave = vec![];
+            for i in 0..70 {
+                let n = i as f32;
+                wave.push(((n * 0.7).sin() * (n * 0.23).cos()).abs() * 0.9);
+                s.speaks(Stage::Listens, &wave).wait(60);
+                if i == 2 {
+                    s.save("voice-comes");
+                }
+            }
+            s.save("voice-listens");
+            s.speaks(Stage::Writes, &wave)
+                .wait(700)
+                .save("voice-writes");
         }
         if wants("settings") {
             let mut s = Set::new(&dir, 1280., 1100.);

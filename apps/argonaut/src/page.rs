@@ -57,6 +57,8 @@ pub struct Page {
     moves: Option<std::time::Instant>,
     awake: Option<Task<()>>,
     scope: u64,
+    /// what the window was told about what is behind it
+    glass: bool,
     _subs: Vec<Subscription>,
 }
 
@@ -79,6 +81,17 @@ impl Page {
                 cx.notify()
             }),
             look::follow(window, cx),
+            cx.observe_window_bounds(window, |p, window, cx| {
+                // the size to come back to, not the one of a screen that is filled
+                if let WindowBounds::Windowed(b) = window.window_bounds() {
+                    let size = (f32::from(b.size.width), f32::from(b.size.height));
+                    p.host.update(cx, |h, cx| {
+                        if h.prefs().size != Some(size) {
+                            h.set(cx, |p| p.size = Some(size))
+                        }
+                    })
+                }
+            }),
         ];
         let mut p = Page {
             host,
@@ -102,6 +115,7 @@ impl Page {
             moves: None,
             awake: None,
             scope: cx.entity_id().as_u64(),
+            glass: look(cx).glass,
             _subs: subs,
         };
         p.follow(window, cx);
@@ -288,6 +302,7 @@ impl Page {
                 let id = self.front(cx);
                 self.shut(id, window, cx)
             }
+            "w" if main && cfg!(target_os = "macos") => window.remove_window(),
             "b" if main => self.toggle_list(window, cx),
             "f" | "k" if main => self.find(window, cx),
             "," if main => self.settings("models", window, cx),
@@ -435,6 +450,19 @@ impl Page {
             }
         }
         cx.notify()
+    }
+    /// The same, and one row of the page lights up.
+    pub fn setting(
+        &mut self,
+        name: &str,
+        row: &'static str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.settings(name, window, cx);
+        if let Some(s) = &self.settings {
+            s.update(cx, |s, cx| s.aim(row, cx))
+        }
     }
     pub fn shut_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.settings = None;
@@ -640,7 +668,7 @@ impl Page {
 
     // ── how it looks ──
     fn wide(&self, window: &Window) -> f32 {
-        f32::from(window.viewport_size().width) / f32::from(at(1., window)) - 2. * EDGE
+        crate::frame::room(window).0 - 2. * EDGE
     }
     /// The least a talk needs.
     fn narrow(&self) -> f32 {
@@ -678,6 +706,10 @@ impl Render for Page {
         let l = look(cx);
         window.set_rem_size(px(16. * l.zoom));
         motion::begin(self.scope, l.speed);
+        if self.glass != l.glass {
+            self.glass = l.glass;
+            window.set_background_appearance(crate::run::behind(l.glass))
+        }
         // a field that was left gives the keyboard to nobody, and then no shortcut would work
         if window.focused(cx).is_none() {
             let to = match &self.settings {
@@ -688,7 +720,7 @@ impl Render for Page {
         }
         let one = f32::from(at(1., window));
         let wide = self.wide(window);
-        let high = f32::from(window.viewport_size().height) / one - 14. - EDGE;
+        let high = crate::frame::room(window).1 - 14. - EDGE;
         let several = self.columns.len();
         let narrow = self.narrow();
         let docks = self.docks(window);
@@ -838,7 +870,7 @@ impl Render for Page {
         }
         let settings = self.left.clone();
         self.go_on(window, cx);
-        div()
+        let all = div()
             .id("page")
             .size_full()
             .relative()
@@ -857,12 +889,13 @@ impl Render for Page {
                 }
             }))
             .on_drop(cx.listener(|p, files: &ExternalPaths, w, cx| p.dropped(files, w, cx)))
+            .rounded_b(u(crate::frame::corner(window)))
             .bg(l.panel)
             .text_color(l.fg)
             .font_family(l.ui.clone())
             .font_features(letters())
             .text_size(u(14.))
-            .child(crate::frame::handle(window, cx))
+            .child(crate::frame::handle())
             // the settings are seen through, so what is under them goes
             .when(set < 1., |d| {
                 d.child(
@@ -889,8 +922,8 @@ impl Render for Page {
                         .child(s),
                 )
             }))
-            .children(drop)
-            .children(crate::frame::buttons(window, cx))
+            .children(drop);
+        crate::frame::framed(all, &l, window, cx)
     }
 }
 
@@ -909,10 +942,7 @@ impl Page {
         let own = if over { 420. } else { BESIDE - 20. };
         let w = own.min(wide - 24.);
         let shift = (if over { w + 30. } else { 70. }) * (1. - part);
-        let room = f32::from(window.viewport_size().height) / f32::from(at(1., window))
-            - 14.
-            - EDGE
-            - if over { 24. } else { 0. };
+        let room = crate::frame::room(window).1 - 14. - EDGE - if over { 24. } else { 0. };
         self.beside.update(cx, |s, _| s.room = room - 48.);
         let body = div()
             .absolute()
@@ -996,7 +1026,7 @@ impl Page {
         let size = 0.8 + 0.2 * rise;
         // it grows out of the button, so that is where it stays
         let shift = (middle - x) * (1. - size);
-        let full = f32::from(window.viewport_size().height) / one - 14. - EDGE;
+        let full = crate::frame::room(window).1 - 14. - EDGE;
         let _ = (inset, wide);
         Some(
             div()
