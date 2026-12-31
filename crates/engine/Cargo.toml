@@ -31,5 +31,6 @@ url = "2"
 vt100 = "0.18.1"
 
 [dev-dependencies]
+argonaut-protocol.workspace = true
 argonaut-sync.workspace = true
 axum.workspace = true

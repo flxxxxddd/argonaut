@@ -1,0 +1,138 @@
+//! What the engine says.
+use serde_json::Value;
+
+use crate::*;
+
+/// Everything one line has said. Mostly one event, now and then two: a note and the words that come back.
+#[derive(Debug, Default)]
+pub struct Line {
+    pub events: Vec<Event>,
+    /// what was not as it should be; only for a log
+    pub faults: Vec<String>,
+}
+
+macro_rules! events {
+    ($($(#[$m:meta])* $name:ident($t:ty) = $key:literal),* $(,)?) => {
+        #[derive(Clone, Debug, PartialEq)]
+        pub enum Event {
+            $($(#[$m])* $name($t),)*
+        }
+        fn event(key: &str, v: Value) -> Option<Event> {
+            Some(match key {
+                $($key => Event::$name(crate::read(v)),)*
+                _ => return None,
+            })
+        }
+    };
+}
+events! {
+    /// the first word of an engine
+    Hello(Hello) = "hello",
+    Config(Box<Config>) = "config",
+    Chats(Vec<Row>) = "chats",
+    Dialog(Box<Dialog>) = "dialog",
+    Live(Box<Live>) = "live",
+    Delta(Box<Delta>) = "delta",
+    Message(Box<Live>) = "message",
+    Sync(Sync) = "sync",
+    Detail(Box<Detail>) = "detail",
+    Thinking(Box<Thinking>) = "effort",
+    Decided(Decided) = "decided",
+    Inspection(Box<Inspection>) = "inspection",
+    Compaction(Box<View>) = "compaction",
+    Compacted(Box<Compacted>) = "compacted",
+    Trusted(ChatSwitch) = "trusted",
+    Mute(ChatSwitch) = "mute",
+    Workers(ChatWord) = "workers",
+    Project(ChatWord) = "project",
+    Pausing(ChatWord) = "pausing",
+    Limits(LimitsNow) = "limits",
+    Changes(Changes) = "changes",
+    Handoff(Handoff) = "handoff",
+    ExportPreview(ExportPreview) = "exportPreview",
+    Exported(Exported) = "exported",
+    Learned(Learned) = "learned",
+    Screen(Box<Screen>) = "terminal",
+    Helped(Helped) = "helper",
+    Instructions(Instructions) = "instructions",
+    Skills(Skills) = "skills",
+    Memory(Memory) = "memory",
+    Profiles(Profiles) = "profiles",
+    Verify(Verify) = "verify",
+    Hooks(Hooks) = "hooks",
+    Hooked(Hooked) = "hooked",
+    Schedules(Schedules) = "schedules",
+    Servers(Servers) = "mcp",
+    ServerLook(ServerLook) = "mcp-look",
+    Copies(Copies) = "copies",
+    Doctor(Doctor) = "doctor",
+    Web(Told) = "web",
+    Fence(FenceNow) = "fence",
+    Link(Box<LinkNow>) = "link",
+    Linking(Linking) = "linking",
+    Show(Show) = "show",
+    Quick(Quick) = "quick",
+    Found(Found) = "found",
+    ServerCheck(ServerCheck) = "checked",
+    /// a server was saved, this is its id
+    Saved(Text) = "saved",
+    Draft(Draft) = "draft",
+    /// the screen may be seen again
+    Shot(bool) = "shot",
+    /// files from the clipboard; nothing when there are only words in it
+    Pasted(Option<Vec<Text>>) = "pasted",
+    Back(Back) = "back",
+    Note(Text) = "note",
+    Usage(Box<Used>) = "usage",
+    /// numbers or words, what was sent as `req`
+    Ack(Value) = "ack",
+    Engine(Engine) = "engine",
+}
+/// The first line of an engine.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Engine {
+    pub version: u64,
+    /// it runs on its own and other windows may be there
+    pub detached: bool,
+    /// how chats get shorter: `auto`, `local` or `manual`
+    pub compact: Text,
+}
+impl<'de> serde::Deserialize<'de> for Engine {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        Ok(Engine {
+            version: u64::deserialize(d)?,
+            ..Default::default()
+        })
+    }
+}
+
+impl Line {
+    pub fn read(line: &str) -> Self {
+        let mut out = Self::default();
+        let mut all = match serde_json::from_str(line) {
+            Ok(Value::Object(all)) => all,
+            Ok(_) => return out,
+            Err(e) => {
+                out.faults.push(e.to_string());
+                return out;
+            }
+        };
+        if let Some(version) = all.remove("engine") {
+            out.events.push(Event::Engine(Engine {
+                version: crate::read(version),
+                detached: crate::read(all.remove("detached").unwrap_or_default()),
+                compact: crate::read(all.remove("compact").unwrap_or_default()),
+            }))
+        }
+        for (key, v) in all {
+            if let Some(e) = event(&key, v) {
+                out.events.push(e)
+            }
+            out.faults
+                .extend(crate::faults().into_iter().map(|f| format!("{key}: {f}")));
+        }
+        // the words come back first, then it is said why
+        out.events.sort_by_key(|e| matches!(e, Event::Note(_)));
+        out
+    }
+}

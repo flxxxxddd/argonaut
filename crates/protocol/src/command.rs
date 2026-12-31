@@ -1,0 +1,398 @@
+//! What a window asks for.
+use serde::Serialize;
+use serde_json::Value;
+
+use crate::{Given, Mode, ReplyDraft, Text, When};
+
+/// The name of a chat. An empty one is a chat that does not exist yet.
+pub type Chat = Text;
+
+fn no(b: &bool) -> bool {
+    !b
+}
+fn none<T>(o: &Option<T>) -> bool {
+    o.is_none()
+}
+fn empty<T>(v: &[T]) -> bool {
+    v.is_empty()
+}
+
+/// A field that can be set to nothing: `Some(None)` takes a limit away, `None` leaves it as it is.
+pub type Maybe<T> = Option<Option<T>>;
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(tag = "do", rename_all = "kebab-case")]
+#[rustfmt::skip]
+pub enum Command {
+    Hello { deltas: bool, tools: bool, #[serde(skip_serializing_if = "none")] since: Option<u64>, #[serde(skip_serializing_if = "none")] epoch: Option<Text> },
+    /// which chats are being looked at: no notices about them
+    Watch { chat: Chat, chats: Vec<Chat>, visible: bool, quiet: bool },
+
+    // ── chats ──
+    Open { chat: Chat },
+    Rename { chat: Chat, title: String },
+    Pin { chat: Chat, on: bool },
+    Mute { chat: Chat, on: bool },
+    Delete { chat: Chat },
+    Wipe,
+    Find { q: String },
+    Fork { chat: Chat, id: Text },
+    Project { chat: Chat, path: String },
+    Trust { chat: Chat, on: bool },
+    Mode { chat: Chat, mode: Mode },
+    ToolDetail { chat: Chat, message: Text, step: Text },
+
+    // ── a question and its answer ──
+    Draft { text: String, files: Vec<Text> },
+    Forget { path: Text },
+    Paste,
+    Send(Box<Send>),
+    Edit { chat: Chat, id: Text, text: String },
+    Retry { chat: Chat, id: Text },
+    Stop { chat: Chat },
+    Pause { chat: Chat },
+    Resume { chat: Chat },
+    Allow { chat: Chat, step: Text, allow: bool, #[serde(skip_serializing_if = "no")] terminal: bool },
+    Answer { chat: Chat, step: Text, revision: u64, answers: Value, cancel: bool },
+    Plan { chat: Chat, step: Text, revision: u64, digest: Text, choice: Text, #[serde(flatten)] more: PlanMore },
+    ReplyDraft { chat: Chat, step: Text, revision: u64, draft: ReplyDraft },
+    Limits { #[serde(skip_serializing_if = "none")] chat: Option<Chat>, #[serde(skip_serializing_if = "none")] steps: Maybe<u64>, #[serde(skip_serializing_if = "none")] minutes: Maybe<u64>, #[serde(skip_serializing_if = "none")] tokens: Maybe<u64>, #[serde(skip_serializing_if = "no")] reset: bool },
+    Capabilities { chat: Chat, model: Text },
+    /// `scope` is `chat`, `model` or `global`
+    Effort { chat: Chat, model: Text, scope: Text, value: Option<Text> },
+    Cache { chat: Chat, model: Text, on: bool },
+
+    // ── how much fits ──
+    Inspect(Box<Inspect>),
+    ContextLimit { route: Text, input: Option<u64> },
+    Compact { chat: Chat, keep: String, by: Text },
+    CompactApply { chat: Chat, id: Text },
+    CompactUndo { chat: Chat },
+    CompactMode { mode: Text },
+
+    // ── files ──
+    Changes { chat: Chat, #[serde(skip_serializing_if = "none")] step: Option<Text> },
+    Undo { chat: Chat, #[serde(skip_serializing_if = "empty")] steps: Vec<Text>, #[serde(skip_serializing_if = "none")] step: Option<Text>, #[serde(skip_serializing_if = "empty")] places: Vec<u64>, #[serde(skip_serializing_if = "no")] preview: bool },
+    Copies { #[serde(skip_serializing_if = "none")] days: Option<u64>, #[serde(rename = "limitBytes", skip_serializing_if = "none")] limit_bytes: Maybe<u64> },
+    Export { chat: Chat, format: Text, output: bool, #[serde(skip_serializing_if = "no")] preview: bool, #[serde(skip_serializing_if = "none")] seal: Option<Text>, #[serde(skip_serializing_if = "none")] offset: Option<u64> },
+    Handoff { chat: Chat },
+    HandoffCreate { chat: Chat, text: String, model: Text },
+
+    // ── a command in a terminal ──
+    Terminal { chat: Chat, step: Text, #[serde(skip_serializing_if = "none")] top: Option<u64> },
+    TerminalInput { chat: Chat, step: Text, data: String },
+    TerminalSize { chat: Chat, step: Text, cols: u64, rows: u64 },
+
+    // ── what it knows ──
+    Instructions { chat: Chat, #[serde(skip_serializing_if = "none")] path: Option<Text>, #[serde(skip_serializing_if = "none")] hash: Option<Text>, #[serde(skip_serializing_if = "none")] choice: Option<Text> },
+    Skills { chat: Chat, #[serde(skip_serializing_if = "none")] id: Option<Text>, #[serde(skip_serializing_if = "none")] path: Option<Text>, #[serde(skip_serializing_if = "none")] hash: Option<Text>, #[serde(skip_serializing_if = "none")] choice: Option<Text> },
+    Memory { chat: Chat, #[serde(flatten)] act: MemoryAct },
+    Profiles { chat: Chat, model: Text, #[serde(skip_serializing_if = "none")] id: Option<Text>, #[serde(skip_serializing_if = "none")] seal: Option<Text>, #[serde(skip_serializing_if = "no")] preview: bool },
+    ProfileSave { chat: Chat, profile: Value },
+    ProfileDrop { chat: Chat, id: Text },
+
+    // ── what runs beside it ──
+    Verify { chat: Chat, #[serde(flatten)] act: CheckAct },
+    Hooks { chat: Chat, #[serde(flatten)] act: HookAct },
+    Schedules { chat: Chat, #[serde(flatten)] act: JobAct },
+    Mcp { chat: Chat, #[serde(flatten)] act: ServerAct },
+    Workers { #[serde(skip_serializing_if = "none")] chat: Option<Chat>, #[serde(flatten)] set: WorkersSet },
+    /// `act` is `take` or `drop`
+    Helper { chat: Chat, message: Text, step: Text, worker: usize, act: Text },
+
+    // ── settings ──
+    Model { #[serde(skip_serializing_if = "none")] chat: Option<Chat>, model: Text },
+    Image { model: Text },
+    Look { model: Text },
+    Star { model: Text, on: bool },
+    Provider(ProviderSet),
+    Check(ProviderSet),
+    ProviderDrop { id: Text },
+    Fetch { id: Text },
+    ModelAdd { id: Text, model: Text },
+    ModelDrop { id: Text, model: Text },
+    Alias { id: Option<Text>, #[serde(skip_serializing_if = "none")] name: Option<Text>, #[serde(skip_serializing_if = "none")] model: Option<Text> },
+    AliasDrop { id: Text },
+    Xvii { #[serde(skip_serializing_if = "no")] add: bool },
+    Doctor { network: bool },
+    Notify { on: bool },
+    Web(WebSet),
+    Fence(FenceSet),
+    Link(LinkAct),
+
+    // ── a few words, without a chat ──
+    Quick { id: Text, act: Text, text: String, #[serde(skip_serializing_if = "none")] own: Option<String> },
+    QuickStop,
+}
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+pub struct Send {
+    pub chat: Chat,
+    pub text: String,
+    pub files: Vec<Text>,
+    /// `window`, `screenshot`, `clipboard`, `selection`…
+    pub with: Vec<Text>,
+    pub model: Text,
+    /// it goes on after what runs now
+    pub followup: bool,
+    #[serde(skip_serializing_if = "none")]
+    pub mode: Option<Mode>,
+    #[serde(skip_serializing_if = "none")]
+    pub effort: Option<Text>,
+    #[serde(skip_serializing_if = "none")]
+    pub window: Option<Window>,
+}
+/// The window that was in front.
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+pub struct Window {
+    pub app: Text,
+    pub title: Text,
+}
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+pub struct Inspect {
+    pub seq: u64,
+    pub chat: Chat,
+    pub model: Text,
+    pub text: String,
+    pub files: Vec<Text>,
+    pub with: Vec<Text>,
+    pub effort: Text,
+    #[serde(skip_serializing_if = "none")]
+    pub mode: Option<Mode>,
+    /// the server counts, instead of this computer
+    pub exact: bool,
+}
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+pub struct PlanMore {
+    #[serde(skip_serializing_if = "none")]
+    pub text: Option<String>,
+    #[serde(skip_serializing_if = "none")]
+    pub plan: Option<Value>,
+    #[serde(skip_serializing_if = "none")]
+    pub mode: Option<Mode>,
+}
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+pub struct WorkersSet {
+    #[serde(skip_serializing_if = "none")]
+    pub on: Option<bool>,
+    #[serde(skip_serializing_if = "none")]
+    pub isolate: Option<bool>,
+    #[serde(skip_serializing_if = "none")]
+    pub mode: Option<Text>,
+    #[serde(skip_serializing_if = "none")]
+    pub model: Option<Text>,
+    #[serde(skip_serializing_if = "none")]
+    pub role: Option<Text>,
+    #[serde(skip_serializing_if = "none")]
+    pub parallel: Option<u64>,
+    #[serde(skip_serializing_if = "none")]
+    pub share: Option<u64>,
+}
+/// Without `key` the one that is there stays.
+#[derive(Clone, Default, PartialEq, Serialize)]
+pub struct ProviderSet {
+    pub id: Option<Text>,
+    pub name: String,
+    #[serde(rename = "type")]
+    pub kind: Text,
+    pub url: String,
+    #[serde(skip_serializing_if = "none")]
+    pub key: Option<String>,
+}
+impl std::fmt::Debug for ProviderSet {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ProviderSet")
+            .field("id", &self.id)
+            .field("url", &self.url)
+            .field("key", &self.key.as_ref().map(|_| "…"))
+            .finish_non_exhaustive()
+    }
+}
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+pub struct WebSet {
+    #[serde(skip_serializing_if = "none")]
+    pub on: Option<bool>,
+    #[serde(skip_serializing_if = "none")]
+    pub search: Option<Text>,
+    #[serde(skip_serializing_if = "none")]
+    pub searx: Option<String>,
+    #[serde(skip_serializing_if = "no")]
+    pub check: bool,
+}
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+pub struct FenceSet {
+    #[serde(skip_serializing_if = "none")]
+    pub on: Option<bool>,
+    #[serde(skip_serializing_if = "none")]
+    pub net: Option<bool>,
+    #[serde(skip_serializing_if = "none")]
+    pub open: Option<String>,
+    #[serde(skip_serializing_if = "none")]
+    pub write: Option<bool>,
+    #[serde(skip_serializing_if = "none")]
+    pub close: Option<Text>,
+}
+#[derive(Clone, PartialEq, Serialize)]
+#[serde(tag = "act", rename_all = "lowercase")]
+pub enum LinkAct {
+    Start {
+        server: String,
+        invite: String,
+    },
+    Join {
+        code: String,
+    },
+    Code,
+    Name {
+        name: String,
+    },
+    Now,
+    Stop,
+    Erase,
+    #[serde(untagged)]
+    Tell {},
+}
+impl std::fmt::Debug for LinkAct {
+    // an invite and a code open doors
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("LinkAct")
+    }
+}
+
+/// Acts of a panel. `Look` only asks how things are.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(tag = "act", rename_all = "lowercase")]
+#[rustfmt::skip]
+pub enum MemoryAct {
+    /// with `id` in the place of that fact
+    Save { scope: Text, text: String, #[serde(skip_serializing_if = "none")] id: Option<Text> },
+    Change { scope: Text, #[serde(skip_serializing_if = "none")] id: Option<Text>, #[serde(skip_serializing_if = "none")] pinned: Option<bool>, #[serde(skip_serializing_if = "none")] off: Option<bool>, #[serde(skip_serializing_if = "none")] drop: Option<bool>, #[serde(skip_serializing_if = "none")] mode: Option<Text> },
+    Private { on: bool },
+    #[serde(untagged)]
+    Look {},
+}
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(tag = "act", rename_all = "lowercase")]
+pub enum CheckAct {
+    Save {
+        check: Value,
+    },
+    Drop {
+        id: Text,
+    },
+    Run {
+        ids: Vec<Text>,
+    },
+    Stop,
+    #[serde(untagged)]
+    Look {},
+}
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(tag = "act", rename_all = "lowercase")]
+pub enum HookAct {
+    Save {
+        hook: Value,
+    },
+    Drop {
+        id: Text,
+        seal: Text,
+    },
+    On {
+        id: Text,
+        seal: Text,
+    },
+    Off {
+        id: Text,
+        seal: Text,
+    },
+    Test {
+        id: Text,
+        seal: Text,
+    },
+    #[serde(untagged)]
+    Look {},
+}
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(tag = "act", rename_all = "lowercase")]
+pub enum JobAct {
+    Save {
+        job: Value,
+    },
+    Drop {
+        id: Text,
+        seal: Text,
+    },
+    On {
+        id: Text,
+        seal: Text,
+    },
+    Off {
+        id: Text,
+        seal: Text,
+    },
+    Skip {
+        id: Text,
+        seal: Text,
+    },
+    Run {
+        id: Text,
+        seal: Text,
+    },
+    #[serde(untagged)]
+    Look {},
+}
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(tag = "act", rename_all = "lowercase")]
+#[rustfmt::skip]
+pub enum ServerAct {
+    Save { server: Value },
+    Look { id: Text },
+    /// `off` are the tools that are left out
+    On { id: Text, seal: Text, tools: Vec<Value>, off: Vec<Text> },
+    Off { id: Text },
+    Drop { id: Text },
+    #[serde(untagged)]
+    Tell {},
+}
+
+impl Command {
+    /// One line. `req` makes the engine say `ack`, and never do the same twice.
+    pub fn line(&self, req: Option<&str>) -> String {
+        let mut v = serde_json::to_value(self).expect("a command is plain data");
+        if let Some(req) = req {
+            v["req"] = req.into()
+        }
+        let mut line = v.to_string();
+        line.push('\n');
+        line
+    }
+}
+/// The rows of a half written answer as the engine takes them.
+pub fn answers(rows: impl IntoIterator<Item = (Text, Given, bool)>) -> Value {
+    rows.into_iter()
+        .map(|(id, given, skipped)| {
+            let mut v = serde_json::json!({"id": id, "selected": given.selected});
+            if !given.other.trim().is_empty() {
+                v["other"] = given.other.trim().into()
+            }
+            if skipped {
+                v["skipped"] = true.into()
+            }
+            v
+        })
+        .collect()
+}
+/// A plan in time as the engine takes it.
+pub fn job(title: &str, prompt: &str, when: &When, minutes: Option<u64>) -> Value {
+    serde_json::json!({"title": title, "prompt": prompt, "when": when, "limits": {"minutes": minutes}})
+}
+
+macro_rules! asks {
+    ($($t:ident $v:ident),*) => {$(
+        impl Default for $t {
+            fn default() -> Self {
+                $t::$v {}
+            }
+        }
+    )*};
+}
+asks!(LinkAct Tell, MemoryAct Look, CheckAct Look, HookAct Look, JobAct Look, ServerAct Tell);

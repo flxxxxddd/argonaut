@@ -12,7 +12,8 @@ fn legacy_events() {
     remove(&mut cfg, "extra");
     remove(&mut cfg, "xvii_made");
     remove(&mut cfg["providers"][0], "future");
-    cfg["xvii"] = json!({"off":"the xvii plugin is off"});
+    // what the look at the platform finds here too, so it changes nothing whenever it ends
+    cfg["xvii"] = json!({"off":"the xvii program is not installed"});
     store(&root.join("cfg/argonaut/config.json"), &cfg).unwrap();
     store(
         &root.join("state/argonaut/chats/aa.json"),

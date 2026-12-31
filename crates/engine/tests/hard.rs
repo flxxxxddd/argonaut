@@ -8,8 +8,22 @@ use std::{
     time::{Duration, Instant},
 };
 
+/// These two are about a small world made by bubblewrap. A container of a build server may not make one.
+fn no_small_world() -> bool {
+    let works = Command::new("/usr/bin/bwrap")
+        .args(["--dev-bind", "/", "/", "--unshare-net", "/usr/bin/true"])
+        .output()
+        .is_ok_and(|o| o.status.success());
+    if !works {
+        eprintln!("skipped: no user namespaces here")
+    }
+    !works
+}
 #[test]
 fn starts_with_nothing_at_all_and_no_network() {
+    if no_small_world() {
+        return;
+    }
     let root = tempfile::tempdir().unwrap();
     // A network of its own, with no way out of it.
     let mut cmd = Command::new("/usr/bin/bwrap");
@@ -79,6 +93,9 @@ fn broken_files_are_kept_and_block_nothing() {
 }
 #[test]
 fn a_full_disk_stops_before_anything_is_sent() {
+    if no_small_world() {
+        return;
+    }
     let server = Server::new("anthropic");
     let mut cmd = Command::new("/usr/bin/bwrap");
     cmd.args([

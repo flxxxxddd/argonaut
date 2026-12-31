@@ -37,6 +37,9 @@ impl Hub {
         std::thread::spawn(move || {
             for line in BufReader::new(out).lines().map_while(Result::ok) {
                 assert!(!line.contains("sk-fixture"));
+                // Every line of every test is one a window can read whole.
+                let faults = argonaut_protocol::Line::read(&line).faults;
+                assert!(faults.is_empty(), "{faults:?}: {line}");
                 if tx.send(serde_json::from_str(&line).unwrap()).is_err() {
                     break;
                 }

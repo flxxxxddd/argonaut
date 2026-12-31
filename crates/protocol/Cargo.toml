@@ -1,0 +1,13 @@
+[package]
+name = "argonaut-protocol"
+description = "What the engine and a window say to each other, one line of JSON at a time"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+serde = { workspace = true, features = ["rc"] }
+serde_json.workspace = true
