@@ -329,6 +329,10 @@ impl Btn {
     }
     /// how wide it will be
     pub fn width(&self, window: &Window) -> f32 {
+        self.needs(window).min(self.most)
+    }
+    /// how wide it would be with all of its text
+    pub fn needs(&self, window: &Window) -> f32 {
         self.wide.unwrap_or_else(|| {
             if self.text.is_empty() {
                 return self.high;
@@ -346,7 +350,6 @@ impl Btn {
             let after = self.after.as_ref().map_or(0., |a| a.1 + 7.);
             (measure(&text, self.font, FontWeight::SEMIBOLD, window) + 1. + icon + after + self.pad)
                 .max(self.least)
-                .min(self.most)
         })
     }
 }
@@ -369,7 +372,8 @@ impl RenderOnce for Btn {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let l = look(cx);
         let k = own(&self.id, window);
-        let wide = self.width(window);
+        let needs = self.needs(window);
+        let wide = needs.min(self.most);
         let bg = surface(
             k,
             self.base.unwrap_or(l.control),
@@ -392,6 +396,8 @@ impl RenderOnce for Btn {
             .w(u(wide))
             .justify_center()
             .gap(u(7.))
+            // what is left of a text that is cut does not touch the edges
+            .when(needs > wide, |d| d.px(u(self.pad / 2.)))
             .rounded(u(self.round.unwrap_or((self.high * 0.36).min(14.))))
             .bg(bg)
             .children(self.drawn)

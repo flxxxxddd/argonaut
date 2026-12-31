@@ -375,3 +375,30 @@ pub fn linked() -> Value {
             {"name": "macbook", "os": "macos", "at": now() - 2 * HOUR, "here": false}],
         "left": ["a chat of 41 MB is too long"]}})
 }
+/// Names as they come: long ones, short ones, and a branch beside its chat.
+pub fn named() -> Value {
+    let at = |h: u64| now() - h * HOUR;
+    json!({"chats": [
+        {"id": "a", "title": "Look at what loads this computer right now (cpu, memory…", "updated": at(0), "count": 1},
+        {"id": "b", "title": "Casual Greeting Exchange, branch", "updated": at(1), "count": 3},
+        {"id": "c", "title": "Casual Greeting Exchange", "updated": at(2), "count": 2},
+        {"id": "d", "title": "Почему не собирается движок", "updated": at(3), "count": 4},
+    ]})
+}
+/// A command of one line with a lot of output, below it one that is long and prints a line.
+pub fn printed() -> Value {
+    let page: String = (1..60)
+        .map(|n| format!("<link rel=\"stylesheet\" href=\"/assets/part-{n}.css\">\n"))
+        .collect();
+    let long: String = (1..30)
+        .map(|n| format!("echo \"line {n}\" >> /tmp/lines.txt\n"))
+        .collect();
+    json!({"dialog": {"id": "a", "model": "alias:smart", "mode": "agent", "messages": [
+        {"id": "m1", "role": "user", "at": now(), "text": "what is on the front page?"},
+        {"id": "m2", "role": "assistant", "at": now(), "model": "xvii/claude-opus-5-6", "name": "Claude Opus 5.6", "took": 9.0,
+            "parts": [
+                tool("s1", "", json!({}), json!({"why": "Load the front page", "command": "curl -sL https://example.org | head -60", "output": page, "code": 0})),
+                tool("s2", "", json!({}), json!({"why": "Write the lines", "command": long, "output": "30 lines", "code": 0})),
+            ]}
+    ]}})
+}

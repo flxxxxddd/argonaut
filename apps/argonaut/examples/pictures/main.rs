@@ -220,6 +220,19 @@ mod unix {
             s.feed(scenes::begin()).feed([scenes::finished()]);
             s.wait(1200).save("talk");
         }
+        if wants("names") {
+            for (name, wide) in [("names", 1280.), ("names-small", 720.)] {
+                let mut s = Set::new(&dir, wide, 800.);
+                s.feed(scenes::begin()).feed([scenes::named()]);
+                s.wait(1800).save(name);
+            }
+        }
+        if wants("printed") {
+            let mut s = Set::new(&dir, 1000., 900.);
+            s.feed(scenes::begin()).feed([scenes::printed()]).wait(1200);
+            s.s.click(640., 662.);
+            s.wait(900).save("printed");
+        }
         if wants("beside") {
             let mut s = Set::new(&dir, 1480., 860.);
             s.feed(scenes::begin()).feed([scenes::finished()]);

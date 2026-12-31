@@ -751,8 +751,10 @@ impl RenderOnce for Paper {
         let l = look(cx);
         let k = own(&self.id, window);
         let full = window.use_keyed_state(self.id.clone(), cx, |_, _| false);
+        // two of them stand below each other in a step, and each knows its own length
+        let own_scroll = SharedString::from(format!("{}-scroll", self.id));
         let scroll = window
-            .use_keyed_state("paper-scroll", cx, |_, _| ScrollHandle::new())
+            .use_keyed_state(own_scroll, cx, |_, _| ScrollHandle::new())
             .read(cx)
             .clone();
         let open = *full.read(cx);

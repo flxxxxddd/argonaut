@@ -66,6 +66,40 @@ fn hello(hour: i8) -> &'static str {
     }
 }
 
+const GO_ON: &str = "or go on with";
+
+/// The chats one may want to go on with. A branch begins as its chat does: the newest of them speaks for all.
+fn last_ones(chats: impl Iterator<Item = (Text, String)>) -> Vec<(Text, String)> {
+    let mut seen = vec![];
+    chats
+        .filter(|(_, title)| !title.is_empty())
+        .filter(|(_, title)| {
+            let of = title.trim_end_matches(", branch").to_lowercase();
+            let new = !seen.contains(&of);
+            seen.push(of);
+            new
+        })
+        .take(3)
+        .collect()
+}
+/// How wide each of them may be in a row of `room` with `gap` before each. Short ones are whole, the long ones share
+/// what is left. Two whole names say more than three that are cut, so the third is there when it fits.
+fn shares(needs: &[f32], room: f32, gap: f32) -> Vec<f32> {
+    let mut order: Vec<usize> = (0..needs.len()).collect();
+    order.sort_by(|a, b| needs[*a].total_cmp(&needs[*b]));
+    let mut left = room - gap * needs.len() as f32;
+    let mut out = vec![0.; needs.len()];
+    for (n, i) in order.into_iter().enumerate() {
+        out[i] = needs[i].min(left / (needs.len() - n) as f32);
+        left -= out[i];
+    }
+    let cut = |i: usize| out[i] < needs[i] && (needs.len() > 2 || out[i] < 150.);
+    if needs.len() > 1 && (0..needs.len()).any(cut) {
+        return shares(&needs[..needs.len() - 1], room, gap);
+    }
+    out
+}
+
 pub fn start(
     c: &Column,
     wide: f32,
@@ -80,22 +114,11 @@ pub fn start(
     let desk = &host.desk;
     let trouble = desk.talk(c.id).map_or(String::new(), |t| t.trouble(desk));
     let servers = !desk.config.providers.is_empty();
-    let recent: Vec<(Text, String)> = desk
-        .chats
-        .iter()
-        .take(3)
-        .map(|c| {
-            let title = one_line(&c.title);
-            (
-                c.id.clone(),
-                if title.is_empty() {
-                    "new chat".into()
-                } else {
-                    title
-                },
-            )
-        })
-        .collect();
+    let recent = last_ones(
+        desk.chats
+            .iter()
+            .map(|c| (c.id.clone(), one_line(&c.title))),
+    );
     let met = host.met;
     // the head and the composer take their part
     let room = high - 42. - 120.;
@@ -194,6 +217,29 @@ pub fn start(
                 .children(line.into_iter().map(|e| div().flex_1().min_w_0().child(e))),
         )
     }
+    let mut chips: Vec<Btn> = recent
+        .into_iter()
+        .enumerate()
+        .map(|(i, (id, title))| {
+            btn(("recent", i))
+                .high(34.)
+                .pad(28.)
+                .font(12.)
+                .text(title)
+                .verbatim()
+                .base(l.card)
+                .on_click(to.page(move |p, _, cx| p.open(&id, cx)))
+        })
+        .collect();
+    let needs: Vec<f32> = chips.iter().map(|c| c.needs(window)).collect();
+    let before = measure(GO_ON, 12., FontWeight::SEMIBOLD, window) + 4.;
+    let shares = shares(&needs, page - before, 6.);
+    chips.truncate(shares.len());
+    let chips: Vec<Btn> = chips
+        .into_iter()
+        .zip(shares)
+        .map(|(c, n)| c.most(n))
+        .collect();
     let small = 1. - 0.05 * begun;
     let hello = col()
         .w(u(page))
@@ -273,7 +319,7 @@ pub fn start(
         })
         .child(col().w_full().gap(u(8.)).children(rows))
         // back to what was talked about last
-        .when(!recent.is_empty() && room > 500., |d| {
+        .when(!chips.is_empty() && room > 500., |d| {
             d.child(
                 arrive(at).index(10).from(16.).wrap(
                     row()
@@ -282,23 +328,13 @@ pub fn start(
                         .pt(u(6.))
                         .gap(u(6.))
                         .child(
-                            label("or go on with")
+                            label(GO_ON)
                                 .flex_none()
                                 .pr(u(4.))
                                 .text_size(u(12.))
                                 .text_color(l.muted),
                         )
-                        .children(recent.into_iter().enumerate().map(|(i, (id, title))| {
-                            btn(("recent", i))
-                                .high(34.)
-                                .pad(28.)
-                                .font(12.)
-                                .most(190.)
-                                .text(title)
-                                .verbatim()
-                                .base(l.card)
-                                .on_click(to.page(move |p, _, cx| p.open(&id, cx)))
-                        })),
+                        .children(chips),
                 ),
             )
         })
@@ -354,5 +390,35 @@ mod tests {
         assert_eq!(hello(5), "good morning");
         assert_eq!(hello(12), "good afternoon");
         assert_eq!(hello(23), "good evening");
+    }
+    #[test]
+    fn short_names_are_whole_and_long_ones_share() {
+        assert_eq!(shares(&[100., 120., 90.], 600., 6.), [100., 120., 90.]);
+        assert_eq!(shares(&[400., 100., 300.], 612., 6.), [400., 100.]);
+        assert_eq!(shares(&[400., 380., 90.], 612., 6.), [300., 300.]);
+        assert_eq!(shares(&[190., 400.], 612., 6.), [190., 400.]);
+        // one is always there
+        assert_eq!(shares(&[300., 300., 300.], 400., 6.), [194., 194.]);
+        assert_eq!(shares(&[300., 300., 300.], 120., 6.), [114.]);
+        assert!(shares(&[], 100., 6.).is_empty());
+    }
+    #[test]
+    fn a_branch_and_its_chat_are_one() {
+        let of = |titles: &[&str]| {
+            let all = titles.iter().map(|t| (Text::from(*t), t.to_string()));
+            last_ones(all).into_iter().map(|x| x.1).collect::<Vec<_>>()
+        };
+        assert_eq!(
+            of(&[
+                "a plan, branch",
+                "A plan",
+                "",
+                "sound",
+                "Sound",
+                "disk",
+                "net"
+            ]),
+            ["a plan, branch", "sound", "disk"]
+        );
     }
 }
