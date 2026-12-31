@@ -10,7 +10,7 @@ use std::{
 use crate::dirs::Dirs;
 
 const UNIT: &str = "argonaut.service";
-const LABEL: &str = "io.github.flxxxxddd.argonaut.engine";
+const LABEL: &str = "cloud.cyka.argonaut.engine";
 /// One that holds the chats has to let go of them first, and then it is tried again.
 const COMES: Duration = Duration::from_secs(12);
 

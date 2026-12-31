@@ -31,7 +31,7 @@ pub fn begin() -> Vec<Value> {
 fn chats() -> Vec<Value> {
     let at = |h: u64| now() - h * HOUR;
     vec![
-        json!({"id": "a", "title": "почему не собирается движок", "updated": at(0), "count": 6, "busy": false}),
+        json!({"id": "a", "title": "Why the engine does not build", "updated": at(0), "count": 6, "busy": false}),
         json!({"id": "b", "title": "A plan for the new parser", "updated": at(1), "count": 4, "pinned": true}),
         json!({"id": "c", "title": "Release notes for 0.3", "updated": at(3), "count": 12, "asks": true}),
         json!({"id": "d", "title": "Which index does this query use", "updated": at(26), "count": 2, "from": "macbook"}),
@@ -53,7 +53,7 @@ fn tool(id: &str, name: &str, args: Value, more: Value) -> Value {
 /// Work with an end: thoughts, tools, a command, code and a table.
 pub fn finished() -> Value {
     json!({"dialog": {"id": "a", "model": "alias:smart", "mode": "agent", "project": "/home/me/projects/engine", "messages": [
-        {"id": "m1", "role": "user", "at": now() - HOUR / 6, "text": "посмотри, почему не собирается движок, и почини",
+        {"id": "m1", "role": "user", "at": now() - HOUR / 6, "text": "look why the engine does not build, and fix it",
             "files": [{"path": "/tmp/build.log", "name": "build.log", "kind": "text", "size": 18211}],
             "context": [{"name": "window", "text": "kitty, cargo build"}]},
         {"id": "m2", "role": "assistant", "at": now() - HOUR / 7, "model": "xvii/claude-opus-5-6", "name": "Claude Opus 5.6", "took": 74.2,
@@ -61,14 +61,14 @@ pub fn finished() -> Value {
             "run": {"id": "r", "seq": 9, "steps": 5},
             "parts": [
                 {"type": "thinking", "text": "The build stops in the linker, so the types are fine. The log speaks of a missing symbol.", "took": 6.0},
-                {"type": "text", "text": "Сначала посмотрю на лог и на то, что изменилось."},
+                {"type": "text", "text": "First the log, and what has changed since it worked."},
                 tool("s1", "read_file", json!({"path": "Cargo.toml"}), json!({"why": "read a file", "command": "read_file Cargo.toml", "output": "[package]\nname = \"engine\"\n"})),
                 tool("s2", "grep", json!({"pattern": "zstd", "path": "src"}), json!({"why": "search in files", "command": "grep \"zstd\" src", "output": "src/pack.rs:4: use zstd::Encoder;\nsrc/pack.rs:19: zstd::encode_all"})),
                 tool("s3", "", json!({}), json!({"command": "cargo build -p engine", "output": "error: linking with `cc` failed\nundefined symbol: ZSTD_compress2", "code": 101, "took": 12.8})),
                 tool("s4", "edit_file", json!({"path": "Cargo.toml"}), json!({
                     "change": {"path": "/home/me/projects/engine/Cargo.toml", "shown": "Cargo.toml", "added": 1, "removed": 1},
                     "diff": "@@ -8,3 +8,3 @@\n [dependencies]\n-zstd = \"0.13\"\n+zstd = { version = \"0.13\", features = [\"bindgen\"] }\n serde = \"1\""})),
-                {"type": "text", "text": "Готово. Не хватало символа из **zstd**: крейт брал системную библиотеку, а она старше.\n\n```toml\nzstd = { version = \"0.13\", features = [\"bindgen\"] }\n```\n\n| что | было | стало |\n|:--|--:|--:|\n| сборка | ошибка | 12 s |\n| тесты | — | 41 из 41 |\n\nЕсли хочешь, закреплю версию в `Cargo.lock`."}
+                {"type": "text", "text": "Done. A symbol of **zstd** was missing: the crate took the library of the system, and that one is older.\n\n```toml\nzstd = { version = \"0.13\", features = [\"bindgen\"] }\n```\n\n| what | before | now |\n|:--|--:|--:|\n| build | an error | 12 s |\n| tests | — | 41 of 41 |\n\nI can pin the version in `Cargo.lock`, if you like."}
             ]}
     ]}})
 }
@@ -259,7 +259,7 @@ pub fn known() -> Vec<Value> {
             {"name": "ripgrep", "state": "missing", "text": "searches use grep and are slower"},
             {"name": "Notices", "state": "not_tested", "text": ""}]}}),
         json!({"handoff": {"chat": "a", "tokens": 180, "text": "Goal\nMake the engine build again.\n\nDone\n- zstd is built from source now, see Cargo.toml\n- 41 of 41 tests pass\n\nOpen\n- pin the version in Cargo.lock"}}),
-        json!({"exportPreview": {"chat": "a", "format": "md", "seal": "x", "offset": 0, "end": 4000, "bytes": 18_300, "text": "# почему не собирается движок\n\n**you** · today\n\nпосмотри, почему не собирается движок, и почини\n\n**Claude Opus 5.6**\n\nСначала посмотрю на лог и на то, что изменилось.\n"}}),
+        json!({"exportPreview": {"chat": "a", "format": "md", "seal": "x", "offset": 0, "end": 4000, "bytes": 18_300, "text": "# Why the engine does not build\n\n**you** · today\n\nlook why the engine does not build, and fix it\n\n**Claude Opus 5.6**\n\nFirst the log, and what has changed since it worked.\n"}}),
     ]
 }
 /// All that the settings ask for.

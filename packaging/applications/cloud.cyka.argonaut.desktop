@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=Argonaut
+GenericName=AI agent
+GenericName[ru]=ИИ-агент
+Comment=An AI agent that asks before it acts
+Comment[ru]=ИИ-агент, который спрашивает, прежде чем делать
+Exec=argonaut
+Icon=cloud.cyka.argonaut
+Categories=Development;
+Keywords=ai;agent;chat;claude;code;нейросеть;чат;агент;
+StartupNotify=true
+StartupWMClass=cloud.cyka.argonaut

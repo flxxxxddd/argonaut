@@ -1,5 +1,5 @@
 # the same checks as .github/workflows/ci.yml, which also has a Mac
-stages: [check]
+stages: [check, release]
 
 default:
   image: archlinux:latest
@@ -25,11 +25,13 @@ format:
   stage: check
   cache: []
   before_script:
-    - pacman -Syu --noconfirm --needed git rust
+    - pacman -Syu --noconfirm --needed git rust desktop-file-utils
     - git config --global --add safe.directory "$CI_PROJECT_DIR"
   script:
     - cargo fmt --all --check
     - scripts/check-commits.sh
+    - desktop-file-validate packaging/applications/*.desktop
+    - scripts/version.sh ${CI_COMMIT_TAG:-}
 
 clippy:
   stage: check
@@ -47,3 +49,24 @@ test:
     - chown -R tester .
   script:
     - su tester -c "CARGO_HOME=$CARGO_HOME scripts/test.sh"
+
+# the archives are made and handed out by GitHub, which has a Mac
+release:
+  stage: release
+  image: registry.gitlab.com/gitlab-org/cli:latest
+  cache: []
+  before_script:
+    - command -v bash >/dev/null || apk add --no-cache bash
+  rules:
+    - if: $CI_COMMIT_TAG
+  script:
+    - scripts/version.sh "$CI_COMMIT_TAG"
+    - scripts/notes.sh >notes.md
+  release:
+    tag_name: $CI_COMMIT_TAG
+    name: Argonaut $CI_COMMIT_TAG
+    description: notes.md
+    assets:
+      links:
+        - name: Downloads
+          url: https://github.com/flxxxxddd/argonaut/releases/tag/$CI_COMMIT_TAG

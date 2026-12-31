@@ -135,7 +135,7 @@ fn open(host: Entity<Host>, cx: &mut App) -> Task<anyhow::Result<WindowHandle<Pa
         }),
         app_owns_titlebar_drag: true,
         window_background: behind(look(cx).glass),
-        app_id: Some("argonaut".into()),
+        app_id: Some("cloud.cyka.argonaut".into()),
         window_min_size: Some(gpui::size(px(LEAST.0), px(LEAST.1))),
         window_decorations: Some(edge()),
         ..Default::default()

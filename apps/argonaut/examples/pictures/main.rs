@@ -75,6 +75,14 @@ mod linux {
                 .expect("no window");
             self
         }
+        fn beside(&mut self, chat: &'static str) -> &mut Self {
+            let (page, w) = (self.page.clone(), self.s.window());
+            self.s
+                .cx
+                .update_window(w, |_, w, cx| page.update(cx, |p, cx| p.more(chat, w, cx)))
+                .expect("no window");
+            self
+        }
         fn settings(&mut self, name: &'static str) -> &mut Self {
             let (page, w) = (self.page.clone(), self.s.window());
             self.s
@@ -134,6 +142,12 @@ mod linux {
             let mut s = Set::new(&dir, 1280., 860.);
             s.feed(scenes::begin()).feed([scenes::finished()]);
             s.wait(1200).save("talk");
+        }
+        if wants("beside") {
+            let mut s = Set::new(&dir, 1480., 860.);
+            s.feed(scenes::begin()).feed([scenes::finished()]);
+            s.wait(900).beside("b").feed(scenes::runs());
+            s.wait(150).save("beside-comes").wait(1400).save("beside");
         }
         if wants("asks") {
             let mut s = Set::new(&dir, 1280., 860.);

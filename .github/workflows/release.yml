@@ -1,0 +1,60 @@
+# A tag like v0.2.0 makes a release: the archives of all systems, the installer, and the signed list of versions
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build:
+    strategy:
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm, macos-15, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: scripts/version.sh "$GITHUB_REF_NAME"
+      - run: scripts/notes.sh
+      - if: runner.os == 'Linux'
+        run: scripts/ci-ubuntu.sh release
+      - if: runner.os == 'macOS'
+        run: command -v cmake || brew install cmake
+      - run: rustup update stable && rustup default stable
+      - run: scripts/bundle.sh out
+        env:
+          MACOSX_DEPLOYMENT_TARGET: "12.0"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.os }}
+          path: out/argonaut-*
+          if-no-files-found: error
+
+  publish:
+    needs: build
+    runs-on: ubuntu-24.04
+    # the key that signs the list of versions is a secret of this environment
+    environment: release
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: out
+          merge-multiple: true
+      - run: scripts/feed.sh out
+        env:
+          ARGONAUT_KEY: ${{ secrets.ARGONAUT_KEY }}
+      - run: |
+          cp scripts/get.sh out/install.sh
+          scripts/notes.sh >notes.md
+          gh release create "$GITHUB_REF_NAME" --title "Argonaut ${GITHUB_REF_NAME#v}" --notes-file notes.md \
+            --verify-tag out/*
+        env:
+          GH_TOKEN: ${{ github.token }}

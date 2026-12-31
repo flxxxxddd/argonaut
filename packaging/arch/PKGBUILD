@@ -1,0 +1,45 @@
+# Maintainer: flxxxxddd
+pkgname=argonaut-git
+pkgver=0.1.0
+pkgrel=1
+pkgdesc='An AI agent for your computer that asks before it acts'
+arch=(x86_64 aarch64)
+url='https://github.com/flxxxxddd/argonaut'
+license=('MIT OR Apache-2.0')
+depends=(alsa-lib fontconfig gcc-libs glibc hicolor-icon-theme libxcb libxkbcommon libxkbcommon-x11 vulkan-icd-loader wayland)
+makedepends=(cmake git glslang pkgconf rust shaderc spirv-headers vulkan-headers)
+optdepends=(
+    'bubblewrap: the fence around commands'
+    'git: projects, copies for helpers'
+    'imagemagick: pictures in other formats'
+    'libnotify: notices'
+    'poppler: pdf files'
+    'polkit: commands as root'
+)
+provides=(argonaut)
+conflicts=(argonaut)
+# cargo strips the programs itself, and its own link-time optimisation does not go with that of makepkg
+options=(!lto !debug)
+source=("argonaut::git+$url.git")
+sha256sums=(SKIP)
+
+pkgver() {
+    cd argonaut
+    printf '%s.r%s.g%s' "$(scripts/version.sh)" "$(git rev-list --count HEAD)" "$(git rev-parse --short HEAD)"
+}
+
+prepare() {
+    cd argonaut
+    cargo fetch --locked --target "$(rustc --print host-tuple)"
+}
+
+build() {
+    cd argonaut
+    cargo build --release --frozen
+    scripts/build-whisper.sh "$srcdir/whisper"
+}
+
+package() {
+    cd argonaut
+    WHISPER="$srcdir/whisper/argonaut-whisper" scripts/install.sh install --prefix /usr --destdir "$pkgdir"
+}

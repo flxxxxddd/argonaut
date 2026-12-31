@@ -6,6 +6,18 @@ default:
 build:
     cargo build --release --locked
 
+# from the sources into ~/.local, on Linux
+install: build
+    scripts/install.sh install
+
+# and away again; chats and settings stay
+uninstall:
+    scripts/install.sh uninstall
+
+# the archive of a release for this system
+bundle folder="out":
+    scripts/bundle.sh {{ quote(folder) }}
+
 # what the CI looks at
 check: fmt lint test
 
@@ -28,3 +40,7 @@ test *names:
 # do the commit messages follow the rules
 commits range="HEAD":
     scripts/check-commits.sh {{ quote(range) }}
+
+# a new version: the number, the changelog, a commit and a tag. Nothing is pushed
+release version:
+    scripts/release.sh {{ quote(version) }}

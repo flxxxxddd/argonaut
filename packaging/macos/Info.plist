@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleName</key><string>Argonaut</string>
+    <key>CFBundleDisplayName</key><string>Argonaut</string>
+    <key>CFBundleIdentifier</key><string>cloud.cyka.argonaut</string>
+    <key>CFBundleExecutable</key><string>argonaut</string>
+    <key>CFBundleIconFile</key><string>argonaut</string>
+    <key>CFBundlePackageType</key><string>APPL</string>
+    <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
+    <key>CFBundleShortVersionString</key><string>@VERSION@</string>
+    <key>CFBundleVersion</key><string>@VERSION@</string>
+    <key>LSApplicationCategoryType</key><string>public.app-category.developer-tools</string>
+    <key>LSMinimumSystemVersion</key><string>12.0</string>
+    <key>NSHighResolutionCapable</key><true/>
+    <key>NSSupportsAutomaticGraphicsSwitching</key><true/>
+    <!-- what is asked in its name: it listens when you speak, all the rest are commands you have allowed -->
+    <key>NSMicrophoneUsageDescription</key><string>Argonaut writes down what you say. It is heard on this Mac and goes nowhere.</string>
+    <key>NSAppleEventsUsageDescription</key><string>A command that you have allowed wants to talk to another program.</string>
+    <key>NSDesktopFolderUsageDescription</key><string>The project or a command you have allowed is on your desktop.</string>
+    <key>NSDocumentsFolderUsageDescription</key><string>The project or a command you have allowed is in your documents.</string>
+    <key>NSDownloadsFolderUsageDescription</key><string>The project or a command you have allowed is in your downloads.</string>
+    <key>NSRemovableVolumesUsageDescription</key><string>The project or a command you have allowed is on this disk.</string>
+    <key>NSNetworkVolumesUsageDescription</key><string>The project or a command you have allowed is on this server.</string>
+</dict>
+</plist>
