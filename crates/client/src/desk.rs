@@ -1,0 +1,544 @@
+//! What all open chats share: the settings, the list, the line to the engine.
+use std::{
+    ops::{Deref, DerefMut},
+    sync::Arc,
+    time::Instant,
+};
+
+use argonaut_protocol::{
+    Command, Config, Event, FenceNow, Found, Health as Row_, Line, LinkNow, Linking, Quick, Row,
+    ServerCheck, Text, Told,
+};
+
+use crate::talk::{Talk, TalkId, Timer};
+
+/// So many chats stand side by side.
+pub const MOST: usize = 3;
+
+/// What only a window can do.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Said {
+    /// a notice was clicked
+    Summon,
+    /// a server got its id
+    Saved(Text),
+    Quick(Quick),
+    /// there are only words in the clipboard
+    PasteText(TalkId),
+    /// a picture of the screen is taken now
+    StepAside,
+    /// and it is over
+    StepBack,
+    /// the engine has taken an answer
+    Answered(TalkId, Text),
+}
+/// How servers and programs do.
+#[derive(Clone, Debug, Default)]
+pub struct Health {
+    pub rows: Vec<Row_>,
+    pub busy: bool,
+}
+pub struct Shared {
+    pub config: Arc<Config>,
+    pub chats: Vec<Row>,
+    /// the process is there
+    pub up: bool,
+    /// it is an engine that knows how to weigh a request
+    pub engine: bool,
+    /// it runs on its own and stays when the window goes
+    pub detached: bool,
+    /// it knows tools, modes and plans
+    pub typed: bool,
+    /// `auto`, `local` or `manual`
+    pub compact_mode: Text,
+    /// why there is no engine
+    pub down: String,
+    pub checked: Option<ServerCheck>,
+    pub found: Option<Arc<Found>>,
+    pub fence: FenceNow,
+    pub link: Option<Arc<LinkNow>>,
+    pub linking: Linking,
+    pub web: Option<Told>,
+    pub health: Option<Health>,
+    /// the page with the chats is in front of the eyes
+    pub watched: bool,
+    /// no notices at all
+    pub quiet: bool,
+    pub front: TalkId,
+    /// what the engine is to do, in order
+    pub out: Vec<Command>,
+    pub said: Vec<Said>,
+    pub(crate) asked: u64,
+    pub(crate) veil: Timer,
+}
+impl Shared {
+    pub fn tell(&mut self, c: Command) {
+        if self.up {
+            self.out.push(c)
+        }
+    }
+    /// Looks at the servers and programs; with `network` it goes there too.
+    pub fn diagnose(&mut self, network: bool) {
+        let rows = self
+            .health
+            .take()
+            .filter(|_| network)
+            .map(|h| h.rows)
+            .unwrap_or_default();
+        self.health = Some(Health { rows, busy: true });
+        self.tell(Command::Doctor { network })
+    }
+    pub fn star(&mut self, model: &str, on: bool) {
+        self.tell(Command::Star {
+            model: model.into(),
+            on,
+        })
+    }
+}
+/// The chats that are open, from the left. The one in front has the panels and the shortcuts.
+pub struct Desk {
+    shared: Shared,
+    pub talks: Vec<Talk>,
+    made: u32,
+    serial: u64,
+    client: String,
+    watch: Option<(Text, Vec<Text>, bool, bool)>,
+}
+impl Deref for Desk {
+    type Target = Shared;
+    fn deref(&self) -> &Shared {
+        &self.shared
+    }
+}
+impl DerefMut for Desk {
+    fn deref_mut(&mut self) -> &mut Shared {
+        &mut self.shared
+    }
+}
+impl Desk {
+    /// `client` is a name no other window has. A command is never done twice under one.
+    pub fn new(client: impl Into<String>) -> Self {
+        Self {
+            shared: Shared {
+                config: Default::default(),
+                chats: vec![],
+                up: false,
+                engine: false,
+                detached: false,
+                typed: false,
+                compact_mode: "auto".into(),
+                down: String::new(),
+                checked: None,
+                found: None,
+                fence: Default::default(),
+                link: None,
+                linking: Default::default(),
+                web: None,
+                health: None,
+                watched: false,
+                quiet: false,
+                front: TalkId(0),
+                out: vec![],
+                said: vec![],
+                asked: 0,
+                veil: Timer::default(),
+            },
+            talks: vec![Talk::new(0, "".into())],
+            made: 0,
+            serial: 0,
+            client: client.into(),
+            watch: None,
+        }
+    }
+
+    // ── which chats are open ──
+    pub fn front(&self) -> &Talk {
+        self.talk(self.shared.front)
+            .expect("one is always in front")
+    }
+    pub fn talk(&self, id: TalkId) -> Option<&Talk> {
+        self.talks.iter().find(|t| t.id == id)
+    }
+    /// A chat together with what it shares.
+    pub fn with<R>(
+        &mut self,
+        id: TalkId,
+        f: impl FnOnce(&mut Talk, &mut Shared, Instant) -> R,
+    ) -> Option<R> {
+        let now = Instant::now();
+        let t = self.talks.iter_mut().find(|t| t.id == id)?;
+        let out = f(t, &mut self.shared, now);
+        self.follow(now);
+        Some(out)
+    }
+    pub fn place(&self, id: TalkId) -> Option<usize> {
+        self.talks.iter().position(|t| t.id == id)
+    }
+    /// Where a chat is open, or is on its way.
+    pub fn at(&self, chat: &str) -> Option<TalkId> {
+        if chat.is_empty() {
+            return None;
+        }
+        self.talks
+            .iter()
+            .find(|t| &*t.current == chat || &*t.wants == chat)
+            .map(|t| t.id)
+    }
+    pub fn face(&mut self, id: TalkId) {
+        if self.talk(id).is_some() {
+            self.shared.front = id;
+            self.follow(Instant::now())
+        }
+    }
+    pub fn open(&mut self, chat: &str) {
+        match self.at(chat) {
+            Some(id) => self.face(id),
+            None => {
+                self.with(self.shared.front, |t, d, _| t.open(chat, d));
+            }
+        }
+    }
+    /// Next to the one in front. One that is open already is only shown; an empty name is a new chat.
+    pub fn beside(&mut self, chat: &str) -> TalkId {
+        if let Some(id) = self.at(chat) {
+            self.face(id);
+            return id;
+        }
+        let front = self.shared.front;
+        if self.talks.len() >= MOST {
+            self.with(front, |t, d, now| {
+                if chat.is_empty() {
+                    t.fresh(d, now)
+                } else {
+                    t.open(chat, d)
+                }
+            });
+            return front;
+        }
+        self.made += 1;
+        let mut t = Talk::new(self.made, self.shared.config.model.clone());
+        let id = t.id;
+        if !chat.is_empty() {
+            t.open(chat, &mut self.shared)
+        }
+        let at = self.place(front).map_or(self.talks.len(), |i| i + 1);
+        self.talks.insert(at, t);
+        self.face(id);
+        id
+    }
+    /// The chat stays saved. The last one can not be closed.
+    pub fn shut(&mut self, id: TalkId) {
+        let Some(i) = self.place(id).filter(|_| self.talks.len() > 1) else {
+            return;
+        };
+        self.talks.remove(i);
+        if self.shared.front == id {
+            self.shared.front = self.talks[i.min(self.talks.len() - 1)].id
+        }
+        self.follow(Instant::now())
+    }
+    pub fn fresh(&mut self) {
+        self.with(self.shared.front, |t, d, now| t.fresh(d, now));
+    }
+    /// A new chat with these words in it, from elsewhere.
+    pub fn ask(&mut self, text: &str) {
+        self.with(self.shared.front, |t, d, now| {
+            t.fresh(d, now);
+            t.write(text, now)
+        });
+    }
+    pub fn delete(&mut self, chat: &str) {
+        if let Some(id) = self.at(chat) {
+            if self.talks.len() > 1 {
+                self.shut(id)
+            } else {
+                self.with(id, |t, d, now| t.fresh(d, now));
+            }
+        }
+        self.tell(Command::Delete { chat: chat.into() })
+    }
+    /// What is open, to have it again after a restart. The words in the front one are kept by the engine.
+    pub fn opened(&self) -> serde_json::Value {
+        let front = self.shared.front;
+        serde_json::json!({
+            "at": self.place(front),
+            "open": self.talks.iter()
+                .map(|t| (&*t.current, if t.id == front { "" } else { &t.draft }))
+                .collect::<Vec<_>>()
+        })
+    }
+    pub fn reopen(&mut self, was: &serde_json::Value) {
+        let rows = was["open"].as_array().cloned().unwrap_or_default();
+        for (i, row) in rows.iter().take(MOST).enumerate() {
+            let (chat, words) = (
+                row[0].as_str().unwrap_or_default(),
+                row[1].as_str().unwrap_or_default(),
+            );
+            if i > 0 {
+                self.beside(chat);
+            } else if !chat.is_empty() {
+                self.with(self.shared.front, |t, d, _| t.open(chat, d));
+            }
+            if !words.is_empty() {
+                self.with(self.shared.front, |t, _, now| t.write(words, now));
+            }
+        }
+        if let Some(t) = was["at"].as_u64().and_then(|i| self.talks.get(i as usize)) {
+            self.face(t.id)
+        }
+    }
+    /// An answer is on its way in some chat.
+    pub fn working(&self) -> bool {
+        self.talks.iter().any(Talk::sent) || self.chats.iter().any(|c| c.busy)
+    }
+    pub fn watch(&mut self, watched: bool) {
+        self.shared.watched = watched;
+        self.follow(Instant::now())
+    }
+
+    // ── the engine ──
+    pub fn up(&mut self) {
+        self.shared.up = true;
+        self.shared.down.clear();
+        for t in &self.talks {
+            if !t.current.is_empty() {
+                self.shared.out.push(Command::Open {
+                    chat: t.current.clone(),
+                })
+            }
+        }
+    }
+    pub fn down(&mut self, why: String) {
+        let now = Instant::now();
+        let d = &mut self.shared;
+        d.out.clear();
+        d.up = false;
+        d.engine = false;
+        d.typed = false;
+        d.detached = false;
+        d.down = why;
+        for c in &mut d.chats {
+            c.busy = false;
+            c.asks = false
+        }
+        self.watch = None;
+        for t in &mut self.talks {
+            t.lost(now)
+        }
+        self.follow(now)
+    }
+    /// The commands that wait, as lines.
+    pub fn lines(&mut self) -> Vec<String> {
+        let detached = self.shared.detached;
+        let out = std::mem::take(&mut self.shared.out);
+        out.iter()
+            .map(|c| {
+                if !detached {
+                    return c.line(None);
+                }
+                self.serial += 1;
+                c.line(Some(&format!("{}{}", self.client, self.serial)))
+            })
+            .collect()
+    }
+    pub fn take(&mut self, line: Line) {
+        let now = Instant::now();
+        // who has asked, before an answer changes it
+        let asks = self
+            .talks
+            .iter()
+            .find(|t| t.sent())
+            .map_or(self.shared.front, |t| t.id);
+        for e in line.events {
+            self.event(e, asks, now)
+        }
+        self.follow(now)
+    }
+    fn event(&mut self, e: Event, asks: TalkId, now: Instant) {
+        let d = &mut self.shared;
+        match e {
+            Event::Engine(e) => {
+                d.engine = e.version >= 1;
+                d.detached = e.detached;
+                d.compact_mode = if e.compact.is_empty() {
+                    "auto".into()
+                } else {
+                    e.compact
+                };
+                d.tell(Command::Hello {
+                    deltas: true,
+                    tools: true,
+                    since: None,
+                    epoch: None,
+                });
+                for t in &mut self.talks {
+                    t.reconfigure(d, now)
+                }
+            }
+            Event::Hello(h) => d.typed = h.tools,
+            Event::Config(c) => {
+                d.config = Arc::new(*c);
+                if !d.config.agent.compact.is_empty() {
+                    d.compact_mode = d.config.agent.compact.clone()
+                }
+                for t in &mut self.talks {
+                    t.reconfigure(d, now)
+                }
+            }
+            Event::Chats(rows) => {
+                let was = std::mem::replace(&mut d.chats, rows);
+                for t in &mut self.talks {
+                    let there = |rows: &[Row]| rows.iter().any(|c| c.id == t.current);
+                    if !t.current.is_empty() && there(&was) && !there(&d.chats) {
+                        t.fresh(d, now);
+                        t.hint("this chat was deleted on another computer", now)
+                    }
+                }
+            }
+            Event::Dialog(dialog) => {
+                let to = self
+                    .at(&dialog.id)
+                    .or_else(|| {
+                        let new = |t: &&Talk| t.current.is_empty() && t.sent();
+                        self.talks.iter().find(new).map(|t| t.id)
+                    })
+                    .unwrap_or(self.shared.front);
+                let d = &self.shared;
+                if let Some(t) = self.talks.iter_mut().find(|t| t.id == to) {
+                    t.show(*dialog, d, now)
+                }
+            }
+            Event::Doctor(r) => {
+                let old = d.health.take().map(|h| h.rows).unwrap_or_default();
+                let mut rows: Vec<_> = old
+                    .into_iter()
+                    .filter(|a| r.network && !r.rows.iter().any(|b| b.name == a.name))
+                    .collect();
+                rows.extend(r.rows);
+                d.health = Some(Health {
+                    rows,
+                    busy: !r.done,
+                })
+            }
+            Event::Exported(e) => {
+                let front = d.front;
+                if let Some(t) = self.talks.iter_mut().find(|t| t.id == front) {
+                    t.export = None;
+                    t.hint(format!("saved: {}", e.path), now)
+                }
+            }
+            Event::Web(w) => d.web = Some(w),
+            Event::Fence(f) => d.fence = f,
+            Event::Link(l) => d.link = Some(Arc::new(*l)),
+            Event::Linking(l) => d.linking = l,
+            Event::Show(s) => {
+                if d.chats.iter().any(|c| c.id == s.chat) {
+                    self.open(&s.chat);
+                    self.shared.said.push(Said::Summon)
+                }
+            }
+            Event::Hooked(_) => {
+                let front = self.front();
+                if front.known.hooks.is_some() {
+                    let chat = front.current.clone();
+                    self.tell(Command::Hooks {
+                        chat,
+                        act: Default::default(),
+                    })
+                }
+            }
+            Event::Quick(q) => d.said.push(Said::Quick(q)),
+            Event::Found(f) => d.found = Some(Arc::new(f)),
+            Event::ServerCheck(c) => d.checked = Some(c),
+            Event::Saved(id) => d.said.push(Said::Saved(id)),
+            Event::Draft(draft) => {
+                let front = d.front;
+                if let Some(t) = self.talks.iter_mut().find(|t| t.id == front)
+                    && t.draft.is_empty()
+                    && t.files.is_empty()
+                {
+                    t.draft = draft.text.to_string();
+                    t.files = draft.files;
+                    t.weigh(now)
+                }
+            }
+            Event::Shot(_) => self.step_back(),
+            Event::Pasted(Some(files)) => {
+                self.with(self.shared.front, |t, _, now| t.add(files, now));
+            }
+            Event::Pasted(None) => {
+                let front = d.front;
+                d.said.push(Said::PasteText(front))
+            }
+            Event::Back(back) => {
+                self.step_back();
+                if let Some(t) = self.talks.iter_mut().find(|t| t.id == asks) {
+                    t.restore(back, now)
+                }
+            }
+            Event::Note(text) => {
+                if let Some(t) = self.talks.iter_mut().find(|t| t.id == asks) {
+                    t.hint(text, now)
+                }
+            }
+            e => {
+                for t in &mut self.talks {
+                    t.take(&e, &mut self.shared, now)
+                }
+            }
+        }
+    }
+    fn step_back(&mut self) {
+        if self.shared.veil.runs() {
+            self.shared.veil.stop();
+            self.shared.said.push(Said::StepBack)
+        }
+    }
+
+    // ── time ──
+    /// When [`Desk::tick`] has something to do.
+    pub fn due(&self) -> Option<Instant> {
+        self.talks
+            .iter()
+            .flat_map(|t| t.due())
+            .chain(self.shared.veil.at())
+            .min()
+    }
+    pub fn tick(&mut self, now: Instant) {
+        for t in &mut self.talks {
+            t.tick(&mut self.shared, now)
+        }
+        if self.shared.veil.rings(now) {
+            self.shared.said.push(Said::StepBack)
+        }
+        self.follow(now)
+    }
+    fn follow(&mut self, now: Instant) {
+        for t in &mut self.talks {
+            t.follow(&mut self.shared, now)
+        }
+        if !self.shared.typed {
+            return;
+        }
+        // the engine stays quiet about chats that are being looked at
+        let is = (
+            self.front().current.clone(),
+            self.talks
+                .iter()
+                .map(|t| t.current.clone())
+                .filter(|c| !c.is_empty())
+                .collect::<Vec<_>>(),
+            self.shared.watched,
+            self.shared.quiet,
+        );
+        if self.watch.as_ref() != Some(&is) {
+            self.tell(Command::Watch {
+                chat: is.0.clone(),
+                chats: is.1.clone(),
+                visible: is.2,
+                quiet: is.3,
+            });
+            self.watch = Some(is)
+        }
+    }
+}

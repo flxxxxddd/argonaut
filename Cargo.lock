@@ -241,7 +241,6 @@ dependencies = [
  "argonaut-platform",
  "argonaut-protocol",
  "async-channel",
- "serde",
  "serde_json",
 ]
 
@@ -249,9 +248,11 @@ dependencies = [
 name = "argonaut-engine"
 version = "0.1.0"
 dependencies = [
+ "argonaut-client",
  "argonaut-platform",
  "argonaut-protocol",
  "argonaut-sync",
+ "async-channel",
  "axum",
  "base64 0.22.1",
  "dom_smoothie",

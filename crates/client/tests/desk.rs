@@ -1,0 +1,292 @@
+//! Whole situations: lines come in, commands go out.
+use std::time::{Duration, Instant};
+
+use argonaut_client::{
+    Desk, MOST, Said, Scope,
+    protocol::{Line, Mode, ReplyDraft},
+};
+use serde_json::{Value, json};
+
+struct Room {
+    desk: Desk,
+    at: Instant,
+}
+impl Room {
+    fn new() -> Self {
+        let mut r = Self {
+            desk: Desk::new("w:"),
+            at: Instant::now(),
+        };
+        r.desk.up();
+        r.hear(json!({"config":{"model":"alias:fast","aliases":[{"id":"fast","name":"fast","model":"a/quick"}],
+            "providers":[{"id":"a","name":"Mine","models":[{"id":"quick"},{"id":"large"}]}]}}));
+        r.hear(json!({"engine":1}));
+        r.hear(json!({"hello":{"tools":true,"deltas":true}}));
+        r.hear(json!({"chats":[row("aa", false), row("bb", false)]}));
+        r.said();
+        r
+    }
+    fn hear(&mut self, v: Value) {
+        let line = Line::read(&v.to_string());
+        assert!(line.faults.is_empty(), "{:?}", line.faults);
+        self.desk.take(line)
+    }
+    /// What was asked for since the last time.
+    fn said(&mut self) -> Vec<Value> {
+        self.desk
+            .lines()
+            .iter()
+            .map(|l| serde_json::from_str(l).unwrap())
+            .collect()
+    }
+    fn names(&mut self) -> Vec<String> {
+        self.said()
+            .iter()
+            .map(|c| c["do"].as_str().unwrap().into())
+            .collect()
+    }
+    fn later(&mut self, ms: u64) {
+        self.at += Duration::from_millis(ms);
+        self.desk.tick(self.at)
+    }
+    fn send(&mut self, text: &str) -> bool {
+        let front = self.desk.front;
+        self.desk
+            .with(front, |t, d, now| t.send(text, None, d, now))
+            .unwrap()
+    }
+    fn open(&mut self, id: &str, messages: Value) {
+        self.desk.open(id);
+        self.hear(
+            json!({"dialog":{"id":id,"messages":messages,"model":"a/large","trusted":false}}),
+        );
+        self.said();
+    }
+}
+fn row(id: &str, busy: bool) -> Value {
+    json!({"id":id,"title":id,"updated":1,"model":"a/large","count":1,"busy":busy,"asks":false})
+}
+fn answer(seq: u64, parts: Value) -> Value {
+    json!({"id":"m","role":"assistant","run":{"id":"r","seq":seq},"parts":parts})
+}
+fn text(t: &str) -> Value {
+    json!({"type":"text","text":t})
+}
+
+#[test]
+fn it_says_hello_and_knows_what_it_can_do() {
+    let mut desk = Desk::new("w:");
+    desk.up();
+    desk.take(Line::read(r#"{"engine":1,"detached":true}"#));
+    let lines = desk.lines();
+    assert!(lines[0].contains(r#""do":"hello""#));
+    // an engine of its own may hear a line twice after a break
+    assert!(lines[0].contains(r#""req":"w:1""#) && lines[1].contains(r#""req":"w:2""#));
+}
+#[test]
+fn a_new_chat_gets_its_name_with_the_first_answer() {
+    let mut r = Room::new();
+    assert_eq!(&*r.desk.front().model, "alias:fast");
+    assert!(!r.send("  "));
+    assert!(r.send("hello"));
+    assert!(!r.send("too soon"), "one at a time until it was taken");
+    let said = r.said();
+    assert_eq!(said[0]["do"], "send");
+    assert_eq!(said[0]["mode"], "agent");
+    r.hear(json!({"dialog":{"id":"cc","messages":[{"id":"u","role":"user","text":"hello"},{"id":"m","role":"assistant","parts":[]}],"model":"alias:fast"}}));
+    assert_eq!(&*r.desk.front().current, "cc");
+    assert!(!r.desk.front().sent());
+    assert_eq!(r.desk.front().blocks().len(), 2);
+}
+#[test]
+fn a_question_that_was_not_taken_comes_back() {
+    let mut r = Room::new();
+    r.desk
+        .with(r.desk.front, |t, _, now| t.flip("clipboard", now));
+    r.send("hello");
+    assert!(r.desk.front().draft.is_empty() && r.desk.front().extra.is_empty());
+    r.hear(json!({"note":"no key","back":{"text":"hello","files":["/a"],"with":["clipboard"]}}));
+    let t = r.desk.front();
+    assert_eq!(
+        (&*t.draft, &*t.files[0], &*t.extra[0], &*t.note),
+        ("hello", "/a", "clipboard", "no key")
+    );
+    r.later(7100);
+    assert!(r.desk.front().note.is_empty());
+}
+#[test]
+fn an_answer_grows_by_its_end() {
+    let mut r = Room::new();
+    r.open("aa", json!([answer(1, json!([text("one"), text("tw")]))]));
+    let version = r.desk.front().version;
+    r.hear(json!({"delta":{"chat":"aa","from":1,"previous":1,"parts":[text("two")],"message":{"id":"m","role":"assistant","run":{"id":"r","seq":2}}}}));
+    let said = |r: &Room| r.desk.front().messages[0].said();
+    assert_eq!(said(&r), "one\n\ntwo");
+    assert!(r.desk.front().version > version);
+    // an older one changes nothing
+    r.hear(json!({"delta":{"chat":"aa","from":0,"previous":0,"parts":[],"message":{"id":"m","run":{"id":"r","seq":2}}}}));
+    assert_eq!(said(&r), "one\n\ntwo");
+    assert!(r.said().is_empty());
+    // something is missing before it: all of it, please
+    r.hear(json!({"delta":{"chat":"aa","from":2,"previous":7,"parts":[text("x")],"message":{"id":"m","run":{"id":"r","seq":8}}}}));
+    assert_eq!(r.names(), ["open"]);
+    // and what is said in other chats is not for this one
+    r.hear(json!({"live":{"chat":"bb","message":answer(99, json!([text("no")]))}}));
+    assert_eq!(said(&r), "one\n\ntwo");
+}
+#[test]
+fn a_draft_is_kept_and_weighed_after_a_moment() {
+    let mut r = Room::new();
+    r.desk.watch(true);
+    r.later(2000);
+    r.said();
+    r.desk.with(r.desk.front, |t, _, now| t.write("hello", now));
+    assert!(r.said().is_empty());
+    assert!(r.desk.due().is_some());
+    r.later(2000);
+    let said = r.said();
+    assert_eq!(said[0], json!({"do":"draft","text":"hello","files":[]}));
+    assert_eq!(said[1]["do"], "inspect");
+    let seq = said[1]["seq"].clone();
+    r.hear(json!({"inspection":{"seq":seq,"chat":"","context":{"estimate":10}}}));
+    assert!(r.desk.front().inspection.is_some());
+    // the next letter makes it old, but the ring has something to show
+    r.desk
+        .with(r.desk.front, |t, _, now| t.write("hello!", now));
+    assert!(r.desk.front().inspection.is_none() && r.desk.front().counted.is_some());
+    r.hear(json!({"inspection":{"seq":seq,"chat":"","context":{"estimate":11}}}));
+    assert!(r.desk.front().inspection.is_none(), "it came too late");
+}
+#[test]
+fn up_to_three_stand_side_by_side() {
+    let mut r = Room::new();
+    r.open("aa", json!([]));
+    let first = r.desk.front;
+    let second = r.desk.beside("bb");
+    assert_eq!(r.desk.front, second);
+    assert_eq!(r.desk.beside("aa"), first, "it is open already");
+    assert_eq!(r.desk.talks.len(), 2);
+    // next to the one in front, not at the end
+    let third = r.desk.beside("");
+    assert_eq!(r.desk.place(third), Some(1));
+    assert_eq!(r.desk.beside(""), third, "no room for more");
+    assert_eq!(r.desk.talks.len(), MOST);
+    r.desk.shut(third);
+    r.desk.shut(second);
+    r.desk.shut(first);
+    assert_eq!(r.desk.talks.len(), 1);
+    assert_eq!(r.desk.front, first);
+}
+#[test]
+fn the_engine_knows_what_is_looked_at() {
+    let mut r = Room::new();
+    r.open("aa", json!([]));
+    r.desk.beside("");
+    r.desk.watch(true);
+    let said = r.said();
+    let last = said.iter().rev().find(|c| c["do"] == "watch").unwrap();
+    assert_eq!(
+        *last,
+        json!({"do":"watch","chat":"","chats":["aa"],"visible":true,"quiet":false})
+    );
+    r.desk.watch(true);
+    assert!(r.said().is_empty(), "nothing has changed");
+}
+#[test]
+fn another_chat_brings_nothing_of_the_last_one() {
+    let mut r = Room::new();
+    r.open("aa", json!([]));
+    r.hear(json!({"changes":{"chat":"aa","rows":[{"step":"s"}]}}));
+    r.hear(json!({"skills":{"chat":"aa","rows":[]}}));
+    r.hear(json!({"verify":{"rows":[]}}));
+    r.desk.with(r.desk.front, |t, d, now| {
+        t.set_effort(Scope::Message, "high".into(), d, now)
+    });
+    assert!(r.desk.front().changes.is_some() && r.desk.front().known.verify.is_some());
+    r.open("bb", json!([]));
+    let t = r.desk.front();
+    assert!(t.changes.is_none() && t.known.skills.is_none() && t.once.is_empty());
+}
+#[test]
+fn a_chat_that_was_deleted_elsewhere_makes_room() {
+    let mut r = Room::new();
+    r.open("aa", json!([{"id":"u","role":"user","text":"hi"}]));
+    r.hear(json!({"chats":[row("bb", false)]}));
+    let t = r.desk.front();
+    assert!(t.current.is_empty() && t.messages.is_empty() && !t.note.is_empty());
+}
+#[test]
+fn half_an_answer_outlives_a_look_at_another_chat() {
+    let mut r = Room::new();
+    let asks = json!([{"id":"m","role":"assistant","parts":[
+        {"type":"tool","id":"s","name":"ask_user","state":"question","args":{"revision":3,"questions":[{"id":"q","title":"?","type":"text"}]}}
+    ]}]);
+    r.open("aa", asks);
+    let half: ReplyDraft =
+        serde_json::from_value(json!({"at":0,"rows":{"q":{"selected":[],"other":"ha"}}})).unwrap();
+    r.desk.with(r.desk.front, |t, d, now| {
+        t.reply(&"s".into(), half.clone(), d, now)
+    });
+    r.later(200);
+    let said = r.said();
+    assert_eq!(said[0]["do"], "reply-draft");
+    assert_eq!(said[0]["revision"], 3);
+    r.open("bb", json!([]));
+    assert_eq!(r.desk.front().replies["s"], half);
+    r.desk.open("aa");
+    r.hear(json!({"dialog":{"id":"aa","messages":[]}}));
+    r.hear(json!({"decided":{"chat":"aa","step":"s"}}));
+    assert!(r.desk.front().replies.is_empty());
+    assert!(matches!(&r.desk.said[..], [Said::Answered(_, s)] if &**s == "s"));
+}
+#[test]
+fn plan_mode_goes_back_to_where_it_was() {
+    let mut r = Room::new();
+    let front = r.desk.front;
+    r.desk
+        .with(front, |t, d, now| t.set_mode(Mode::Autonomous, d, now));
+    r.desk.with(front, |t, d, now| t.toggle_plan(d, now));
+    assert_eq!(r.desk.front().mode, Mode::Plan);
+    r.desk.with(front, |t, d, now| t.toggle_plan(d, now));
+    assert_eq!(r.desk.front().mode, Mode::Autonomous);
+}
+#[test]
+fn without_an_engine_nothing_is_asked_and_it_starts_over() {
+    let mut r = Room::new();
+    r.open("aa", json!([]));
+    r.hear(json!({"chats":[row("aa", true)]}));
+    assert!(r.desk.working());
+    r.desk.down("it has ended".into());
+    assert!(!r.desk.working() && !r.send("hello"));
+    assert!(r.said().is_empty());
+    r.desk.up();
+    assert_eq!(r.names(), ["open"]);
+}
+#[test]
+fn what_was_open_is_open_again() {
+    let mut r = Room::new();
+    r.open("aa", json!([]));
+    let second = r.desk.beside("bb");
+    r.hear(json!({"dialog":{"id":"bb","messages":[]}}));
+    r.desk.with(second, |t, _, now| t.write("unsent", now));
+    let first = r.desk.talks[0].id;
+    r.desk.face(first);
+    let was = r.desk.opened();
+    let mut n = Room::new();
+    n.desk.reopen(&was);
+    assert_eq!(n.names().iter().filter(|c| *c == "open").count(), 2);
+    assert_eq!(n.desk.talks[1].draft, "unsent");
+    assert_eq!(n.desk.place(n.desk.front), Some(0));
+}
+#[test]
+fn a_picture_of_the_screen_has_the_window_out_of_it() {
+    let mut r = Room::new();
+    r.desk.with(r.desk.front, |t, d, now| {
+        t.send("look", Some(vec!["screenshot".into()]), d, now)
+    });
+    assert_eq!(r.desk.said, [Said::StepAside]);
+    r.hear(json!({"shot":true}));
+    assert_eq!(r.desk.said, [Said::StepAside, Said::StepBack]);
+    r.later(9000);
+    assert_eq!(r.desk.said.len(), 2, "it comes back once");
+}

@@ -1,1 +1,16 @@
-//! soon
+//! A window without the window.
+//!
+//! [`Desk`] has everything the chats show and knows what to ask the engine for. It draws nothing, waits for nothing and
+//! starts nothing: events go in, commands come out of [`Desk::out`], and what only a window can do comes out of
+//! [`Desk::said`]. [`Wire`] is the process on the other side.
+mod desk;
+pub mod names;
+pub mod slash;
+mod talk;
+mod wire;
+pub mod words;
+
+pub use argonaut_protocol as protocol;
+pub use desk::{Desk, Health, MOST, Said, Shared};
+pub use talk::{Block, Compacting, Known, Scope, Talk, TalkId, plain, told};
+pub use wire::{News, Wire, engine};
