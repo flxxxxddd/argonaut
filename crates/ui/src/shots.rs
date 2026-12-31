@@ -72,10 +72,33 @@ impl Shots {
             .expect("not drawn");
     }
     pub fn save(&mut self, path: impl AsRef<Path>) {
+        self.picture().save(path).expect("not saved");
+    }
+    pub fn picture(&mut self) -> image::RgbaImage {
         self.draw();
         let w = self.window.expect("no window");
-        let img = self.cx.capture_screenshot(w).expect("no picture");
-        img.save(path).expect("not saved");
+        self.cx.capture_screenshot(w).expect("no picture")
+    }
+    /// types a letter, whatever key it is on
+    pub fn text(&mut self, c: char) {
+        let key = if c == ' ' {
+            "space".into()
+        } else {
+            c.to_string()
+        };
+        let k = Keystroke {
+            key,
+            key_char: Some(c.into()),
+            ..Default::default()
+        };
+        let w = self.window.expect("no window");
+        self.cx
+            .update_window(w, |_, w, cx| {
+                w.dispatch_keystroke(k, cx);
+            })
+            .expect("no window");
+        self.cx.run_until_parked();
+        self.draw()
     }
     pub fn event(&mut self, e: impl InputEvent) {
         let w = self.window.expect("no window");

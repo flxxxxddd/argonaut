@@ -106,6 +106,75 @@ pub fn writes(text: &str) -> Vec<Value> {
     ]
 }
 
+const ANSWER: &str = "Fixed. A symbol of **zstd** was missing: the crate took the library of the system, and that one is older.\n\n```toml\nzstd = { version = \"0.13\", features = [\"bindgen\"] }\n```\n\n| what | before | now |\n|:--|--:|--:|\n| build | an error | 12 s |\n| tests | — | 41 of 41 |\n\nI can pin the version in `Cargo.lock`, if you like.";
+pub const ASKED: &str = "why does the engine not build? fix it";
+pub fn answer_length() -> usize {
+    ANSWER.chars().count()
+}
+/// The same work as it goes on: `step` says how far it is, `said` how much of the answer is there.
+pub fn story(step: usize, said: usize) -> Value {
+    let at = now();
+    let cmd = |state: &str, more: Value| {
+        let mut p = tool("s3", "", json!({}), more);
+        p["state"] = state.into();
+        p["command"] = "cargo build -p engine && cargo test".into();
+        p["why"] = "See whether it builds now, and whether the tests agree.".into();
+        if state != "done" {
+            p.as_object_mut().unwrap().remove("took");
+        }
+        p
+    };
+    let mut parts = vec![];
+    let thought =
+        "The build stops in the linker, so the types are fine. The log speaks of a missing symbol.";
+    if step >= 1 {
+        let mut p = json!({"type": "thinking", "text": thought});
+        if step >= 2 {
+            p["took"] = 6.0.into()
+        }
+        parts.push(p)
+    }
+    if step >= 2 {
+        parts.push(
+            json!({"type": "text", "text": "First the log, and what has changed since it worked."}),
+        )
+    }
+    if step >= 3 {
+        parts.push(tool("s1", "read_file", json!({"path": "Cargo.toml"}), json!({"why": "read a file", "command": "read_file Cargo.toml", "output": "[package]\nname = \"engine\"\n"})))
+    }
+    if step >= 4 {
+        parts.push(tool("s2", "grep", json!({"pattern": "zstd", "path": "src"}), json!({"why": "search in files", "command": "grep \"zstd\" src", "output": "src/pack.rs:4: use zstd::Encoder;"})))
+    }
+    if step >= 5 {
+        parts.push(tool("s4", "edit_file", json!({"path": "Cargo.toml"}), json!({
+            "change": {"path": "/home/me/projects/engine/Cargo.toml", "shown": "Cargo.toml", "added": 1, "removed": 1},
+            "diff": "@@ -8,3 +8,3 @@\n [dependencies]\n-zstd = \"0.13\"\n+zstd = { version = \"0.13\", features = [\"bindgen\"] }\n serde = \"1\""})))
+    }
+    match step {
+        ..6 => {}
+        6 => parts.push(cmd("ask", json!({}))),
+        7 => parts.push(cmd("running", json!({"began": at - 1000, "output": "   Compiling engine v0.3.0\n    Finished in 12.1s\nrunning 41 tests\n"}))),
+        _ => parts.push(cmd("done", json!({"code": 0, "took": 14.2, "output": "test result: ok. 41 passed\n"}))),
+    }
+    if said > 0 {
+        let text: String = ANSWER.chars().take(said).collect();
+        parts.push(json!({"type": "text", "text": text}))
+    }
+    let mut m = json!({"id": "m2", "role": "assistant", "at": at, "model": "xvii/claude-opus-5-6", "name": "Claude Opus 5.6",
+        "run": {"id": "r", "seq": step, "steps": step}, "parts": parts});
+    match step {
+        9.. => {
+            m["took"] = 41.0.into();
+            m["receipt"] = json!({"reported": {"input": 48210, "output": 2210, "cached": 40100}, "cost": {"currency": "USD", "amount": "0.0412"}})
+        }
+        6 => m["busy"] = "asks".into(),
+        _ if said > 0 => m["busy"] = "writes".into(),
+        _ => m["busy"] = "works".into(),
+    }
+    json!({"dialog": {"id": "a", "model": "alias:smart", "mode": "agent", "project": "/home/me/projects/engine",
+        "messages": [{"id": "m1", "role": "user", "at": at, "text": ASKED}, m]}})
+}
+
 fn waits(id: &str, mode: &str, name: &str, args: Value, more: Value) -> Value {
     let mut p = tool(
         "q1",

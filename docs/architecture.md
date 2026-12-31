@@ -96,7 +96,7 @@ One setting makes it slower, faster or takes it away.
 of the author keeps `rice/look.json` and `quickshell-shell.json` beside the state of Argonaut, any other can do the same.
 
 `cargo run -p argonaut --features shots --example pictures DIR` draws the window with prepared chats into pictures. It
-needs no screen.
+needs no screen. `scripts/film.sh` makes the moving picture of the README in the same way.
 
 ## Where things are kept
 

@@ -12,7 +12,7 @@ An engine in Rust, a window in [GPUI](https://github.com/zed-industries/zed/tree
 You bring the model: a server that speaks the Anthropic or the OpenAI protocol, in the cloud or on your desk. Argonaut
 brings the hands, and keeps them on a leash you hold.
 
-![Two chats side by side](assets/screenshots/beside.webp)
+![A question is typed, the agent reads, edits and asks before it runs a command, the answer is written, and a second chat comes beside it](assets/screenshots/film.webp)
 
 ## What it does
 
@@ -64,9 +64,9 @@ just check          # formatting, clippy and tests
 
 ## Status
 
-Young. The engine is in daily use in the author's desktop shell on Linux, the window is new. On macOS all of it compiles
-and has not been tried yet. Settings and the protocol may still change, and the changelog will say so. The interface is in
-English.
+Young. The engine is in daily use in the author's desktop shell on Linux, the window is new. On macOS it runs on Apple
+silicon and all tests pass there, on Intel it is built and has not been tried yet. Settings and the protocol may still
+change, and the changelog will say so. The interface is in English.
 
 ## License
 

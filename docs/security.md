@@ -19,8 +19,8 @@ A command of a project can change the project and an empty home folder that is k
 your compilers. It cannot see the rest of your home, your logins, the clipboard, the desktop, docker or an ssh agent. The
 `.git` folder is read only, since Git runs what its settings and hooks name.
 
-On Linux this is bubblewrap with Landlock, on macOS Seatbelt. Where neither works, every
-command of a project is asked for and says so. The rules for macOS are written and not yet tried on a Mac.
+On Linux this is bubblewrap with Landlock, on macOS Seatbelt. Where neither works, every command of a project is asked for
+and says so.
 
 **What it does not hold.** The network is open unless you close it in the settings, so a command can send out what it can
 read: the project. On a Linux kernel before 6.12 sockets without a file, such as that of an X server, are not shut. The

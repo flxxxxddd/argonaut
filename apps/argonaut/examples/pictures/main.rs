@@ -115,6 +115,43 @@ mod unix {
         }
     }
 
+    /// Pictures one after the other, 25 a second, into a file that moves.
+    struct Film {
+        set: Set,
+        out: std::process::Child,
+    }
+    impl Film {
+        fn new(set: Set, name: &str) -> Self {
+            let out = std::process::Command::new("ffmpeg")
+                .args(["-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgba"])
+                .args(["-s", "2560x1600", "-r", "25", "-i", "-"])
+                .args(["-vf", "scale=1280:-1:flags=lanczos", "-c:v", "libx264rgb"])
+                .args(["-qp", "0", "-preset", "ultrafast"])
+                .arg(format!("{}/{name}.mkv", set.dir))
+                .stdin(std::process::Stdio::piped())
+                .spawn()
+                .expect("ffmpeg");
+            Film { set, out }
+        }
+        fn roll(&mut self, ms: u64) -> &mut Self {
+            for _ in 0..ms / 40 {
+                self.set.s.wait(40);
+                let img = self.set.s.picture();
+                let to = self.out.stdin.as_mut().expect("open");
+                std::io::Write::write_all(to, img.as_raw()).expect("ffmpeg has ended");
+            }
+            self
+        }
+        fn feed(&mut self, line: Value) -> &mut Self {
+            self.set.feed([line]);
+            self
+        }
+        fn end(mut self) {
+            drop(self.out.stdin.take());
+            assert!(self.out.wait().expect("ffmpeg").success());
+        }
+    }
+
     pub fn main() {
         let mut args = std::env::args().skip(1);
         let dir = args.next().unwrap_or("/tmp".into());
@@ -125,6 +162,46 @@ mod unix {
             s.feed(scenes::begin()).wait(1200).save("start");
             s.s.keys("h e l l o");
             s.wait(500).save("start-written");
+        }
+        if want.iter().any(|w| w == "film") {
+            let mut s = Set::new(&dir, 1280., 800.);
+            s.feed(scenes::begin()).wait(200);
+            let mut f = Film::new(s, "film");
+            f.roll(1400);
+            for c in scenes::ASKED.chars() {
+                f.set.s.text(c);
+                f.roll(40);
+            }
+            f.roll(440);
+            f.set.s.keys("enter");
+            f.roll(200);
+            for (step, ms) in [
+                (1, 1000),
+                (2, 640),
+                (3, 440),
+                (4, 440),
+                (5, 760),
+                (6, 1500),
+                (7, 1300),
+                (8, 360),
+            ] {
+                f.feed(scenes::story(step, 0)).roll(ms);
+                if step == 6 {
+                    // "run"
+                    f.set.s.point(462., 587.);
+                    f.roll(320).set.s.press(462., 587.);
+                    f.roll(160).set.s.release(462., 587.);
+                    f.roll(80);
+                }
+            }
+            let all = scenes::answer_length();
+            for said in (0..all).step_by(7).skip(1) {
+                f.feed(scenes::story(8, said)).roll(40);
+            }
+            f.feed(scenes::story(9, all)).roll(1800);
+            f.set.beside("b").feed(scenes::runs());
+            f.roll(3400);
+            f.end();
         }
         if wants("renew") {
             use renew::Stage::*;
