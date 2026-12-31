@@ -32,6 +32,15 @@ pub fn when(ms: u64) -> String {
     };
     format!("{day}, {}", clock(ms))
 }
+/// `just now`, `5 min ago`, `2 d ago`
+pub fn ago(ms: u64) -> String {
+    match now().saturating_sub(ms) / 60_000 {
+        ..2 => "just now".into(),
+        m @ ..60 => format!("{m} min ago"),
+        m @ ..1440 => format!("{} h ago", m / 60),
+        m => format!("{} d ago", m / 1440),
+    }
+}
 fn days(t: &jiff::ZonedDateTime, today: &jiff::ZonedDateTime) -> i32 {
     t.date()
         .until(today.date())
@@ -67,6 +76,8 @@ mod tests {
         assert_eq!(head(now - 5 * DAY), "previous 7 days");
         assert_eq!(head(now - 20 * DAY), "previous 30 days");
         assert!(when(now).starts_with("today, "));
+        assert_eq!(ago(now - 3 * DAY), "3 d ago");
+        assert_eq!(ago(now + DAY), "just now");
         assert!(head(1_000_000_000_000).ends_with("2001"));
     }
 }

@@ -262,3 +262,47 @@ pub fn known() -> Vec<Value> {
         json!({"exportPreview": {"chat": "a", "format": "md", "seal": "x", "offset": 0, "end": 4000, "bytes": 18_300, "text": "# почему не собирается движок\n\n**you** · today\n\nпосмотри, почему не собирается движок, и почини\n\n**Claude Opus 5.6**\n\nСначала посмотрю на лог и на то, что изменилось.\n"}}),
     ]
 }
+/// All that the settings ask for.
+pub fn set() -> Vec<Value> {
+    let at = |h: u64| now() + h * HOUR;
+    let job = |id: &str, title: &str, more: Value| {
+        let mut j = json!({"id": id, "title": title, "prompt": title, "seal": id, "model": "alias:smart", "resolved": "xvii ai, Claude Opus 5.6",
+            "tools": ["read_file", "grep"], "limits": {"minutes": 15}, "preview": at(9)});
+        for (k, v) in more.as_object().unwrap() {
+            j[k] = v.clone()
+        }
+        j
+    };
+    vec![
+        json!({"fence": {"missing": "", "error": ""}}),
+        json!({"web": {"ok": true, "text": "it answers, 24 results"}}),
+        json!({"copies": {"count": 41, "bytes": 18_300_000, "limitBytes": 268_435_456}}),
+        json!({"effort": {"chat": "a", "route": "xvii/claude-opus-5-6",
+            "record": {"control": "enum", "status": "supported", "source": "server", "values": ["low", "medium", "high", "xhigh", "max"], "default": "high"},
+            "next": {"policy": "high", "sent": "high"},
+            "saved": {"chat": "", "model": "high", "global": "medium", "roles": {"service": "low"}}}}),
+        json!({"schedules": {"chat": "a", "works": true, "rows": [
+            job("1", "Что нового в зависимостях?", json!({"when": {"kind": "daily", "time": "09:30", "days": [1, 3, 5]}, "on": true, "next": at(9), "last": {"state": "done", "chat": "b", "at": 1}})),
+            job("2", "Look for tests that fail now and then", json!({"when": {"kind": "every", "minutes": 120}}))],
+            "profiles": [{"id": "review", "name": "Review", "mode": "ask"}]}}),
+        json!({"mcp": {"chat": "a", "rows": [
+            {"id": "files", "argv": ["mcp-files", "--root", "/home/me/notes"], "env": ["HOME"], "on": true, "active": true,
+                "tools": [{"name": "read_note", "description": "Reads a note"}, {"name": "find_note", "description": "Finds notes by their words"}], "off": ["find_note"]},
+            {"id": "tracker", "argv": ["npx", "tracker-mcp"], "env": ["TRACKER_TOKEN"], "on": false, "active": false, "tools": []}]}}),
+        json!({"mcp-look": {"chat": "a", "id": "tracker", "seal": "q", "tools": [
+            {"name": "list_issues", "description": "Open issues of a project"}, {"name": "close_issue", "description": "Closes an issue"}]}}),
+        json!({"hooks": {"chat": "a", "events": [], "rows": [
+            {"id": "h1", "event": "after_tool", "argv": ["cargo", "fmt"], "timeout": 10, "blocking": false, "on": true, "state": "on", "seal": "1"},
+            {"id": "h2", "event": "before_tool", "argv": ["./scripts/may.sh"], "timeout": 5, "blocking": true, "on": false, "state": "review", "seal": "2"}],
+            "log": [{"hook": "h1", "id": "x", "event": "after_tool", "at": 1, "code": 0, "seconds": 0.2}]}}),
+        json!({"link": {"on": false}}),
+    ]
+}
+/// Chats that are on three computers.
+pub fn linked() -> Value {
+    json!({"link": {"on": true, "state": "ok", "server": "https://sync.example.org", "name": "desk", "chats": 128, "at": now() - 90_000, "bytes": 5_400_000,
+        "devices": [
+            {"name": "desk", "os": "linux", "at": now(), "here": true},
+            {"name": "macbook", "os": "macos", "at": now() - 2 * HOUR, "here": false}],
+        "left": ["a chat of 41 MB is too long"]}})
+}

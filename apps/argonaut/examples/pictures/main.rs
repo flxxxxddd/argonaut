@@ -16,6 +16,15 @@ mod linux {
 
     use crate::scenes;
 
+    const PAGES: [&str; 7] = [
+        "models",
+        "agent",
+        "chats",
+        "memory",
+        "automation",
+        "appearance",
+        "window",
+    ];
     struct Set {
         s: Shots,
         host: Entity<Host>,
@@ -62,6 +71,16 @@ mod linux {
                 .cx
                 .update_window(w, |_, w, cx| {
                     page.update(cx, |p, cx| p.command(name, "", w, cx))
+                })
+                .expect("no window");
+            self
+        }
+        fn settings(&mut self, name: &'static str) -> &mut Self {
+            let (page, w) = (self.page.clone(), self.s.window());
+            self.s
+                .cx
+                .update_window(w, |_, w, cx| {
+                    page.update(cx, |p, cx| p.settings(name, w, cx))
                 })
                 .expect("no window");
             self
@@ -143,6 +162,60 @@ mod linux {
                 }
                 s.wait(1500).save(&format!("pane-{name}"));
             }
+        }
+        if wants("settings") {
+            let mut s = Set::new(&dir, 1280., 1100.);
+            s.feed(scenes::begin()).feed([scenes::finished()]).wait(900);
+            for name in PAGES {
+                s.settings(name).wait(60).feed(scenes::set());
+                s.feed(scenes::known());
+                if name == "agent" {
+                    s.wait(110).save("set-turns");
+                }
+                s.wait(1500).save(&format!("set-{name}"));
+            }
+            s.settings("chats").feed([scenes::linked()]);
+            s.wait(1300).save("set-linked");
+            s.s.keys("escape");
+            s.wait(90).save("set-goes").wait(900).save("set-gone");
+        }
+        if wants("settings-open") {
+            let mut s = Set::new(&dir, 1280., 1100.);
+            s.feed(scenes::begin()).feed([scenes::finished()]).wait(900);
+            s.settings("models").wait(1300);
+            s.s.click(684., 152.);
+            s.wait(120)
+                .save("form-comes")
+                .wait(1300)
+                .save("form-server");
+            s.s.click(720., 259.);
+            s.wait(900);
+            s.settings("automation").feed(scenes::set()).wait(1300);
+            s.s.click(400., 152.);
+            s.s.click(1000., 207.);
+            s.wait(1300).save("form-look");
+            s.s.click(400., 152.);
+            s.wait(900).s.click(722., 262.);
+            s.wait(900).s.click(400., 507.);
+            s.wait(1300).save("form-job");
+            s.settings("agent").feed(scenes::set()).wait(1300);
+            s.s.click(1228., 829.);
+            s.wait(900).s.click(1217., 937.);
+            s.wait(1300).save("form-crew");
+            s.settings("chats").feed(scenes::set()).wait(1300);
+            s.s.click(1085., 152.);
+            s.feed([serde_json::json!({"linking": {"busy": true, "error": "the server says no: this invite was used"}})]);
+            s.wait(1300).save("form-link");
+        }
+        if wants("settings-small") {
+            let mut s = Set::new(&dir, 640., 760.);
+            s.feed(scenes::begin()).feed([scenes::finished()]).wait(900);
+            s.settings("agent").feed(scenes::set());
+            s.wait(1500).save("small-agent");
+            s.s.keys("s a n d b o x");
+            s.wait(900).save("small-found");
+            s.s.keys("enter");
+            s.wait(500).save("small-aimed");
         }
         if wants("open") {
             let mut s = Set::new(&dir, 1280., 1000.);

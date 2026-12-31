@@ -2,6 +2,9 @@
 use argonaut_ui::*;
 use gpui::{prelude::*, *};
 
+/// The buttons of a Mac stand in its corner, and so much room they take there.
+pub const LIGHTS: f32 = if cfg!(target_os = "macos") { 70. } else { 0. };
+
 /// The strip at the top that the window is moved by.
 pub fn handle(window: &Window, _: &App) -> impl IntoElement + use<> {
     let _ = window;

@@ -21,7 +21,11 @@ use argonaut_ui::{
 use gpui::{prelude::*, *};
 
 use crate::{hands::Hands, page::Page};
-pub use {lore::Lore, profiles::Profiles};
+pub use {
+    lore::Lore,
+    profiles::Profiles,
+    rules::{MINUTES, STEPS, TOKENS},
+};
 
 struct Tab {
     name: &'static str,

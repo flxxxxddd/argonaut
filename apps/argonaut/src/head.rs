@@ -5,14 +5,9 @@ use gpui::{prelude::*, *};
 
 use crate::{
     column::{Column, Stand},
+    frame::LIGHTS,
     hands::Hands,
 };
-
-/// The buttons of a Mac stand in its corner.
-#[cfg(target_os = "macos")]
-const LIGHTS: f32 = 70.;
-#[cfg(not(target_os = "macos"))]
-const LIGHTS: f32 = 0.;
 
 pub fn head(
     c: &Column,

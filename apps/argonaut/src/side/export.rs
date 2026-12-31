@@ -54,7 +54,8 @@ impl Export {
         cx.notify()
     }
     fn got(&self, cx: &App) -> Option<std::sync::Arc<ExportPreview>> {
-        self.to.talk(cx).and_then(|t| t.export.clone())
+        let got = self.to.talk(cx).and_then(|t| t.export.clone());
+        got.filter(|g| !g.seal.is_empty() || !g.error.is_empty())
     }
     /// Another page, or all of it into the file.
     fn send(&self, save: bool, offset: u64, cx: &mut Context<Self>) {

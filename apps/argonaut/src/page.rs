@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use argonaut_client::{
     MOST, Said, Scope, TalkId,
-    protocol::{Command, MemoryAct, Mode, Text},
+    protocol::{Command, ExportPreview, MemoryAct, Mode, Text},
 };
 use argonaut_ui::{motion::Ease, motion::key, *};
 use gpui::{prelude::*, *};
@@ -49,6 +49,8 @@ pub struct Page {
     lately: &'static str,
     beside: Entity<Side>,
     pub settings: Option<Entity<Settings>>,
+    /// the settings while they go
+    left: Option<Entity<Settings>>,
     /// files hang over the window
     drops: bool,
     /// a column has come or gone: the others make room
@@ -95,6 +97,7 @@ impl Page {
             lately: "chat",
             beside,
             settings: None,
+            left: None,
             drops: false,
             moves: None,
             awake: None,
@@ -299,7 +302,7 @@ impl Page {
                     c.update(cx, |c, cx| c.speak(window, cx))
                 }
             }
-            "escape" if self.settings.is_some() || self.drawer => self.escape(window, cx),
+            "escape" if self.drawer => self.escape(window, cx),
             _ => return,
         }
         cx.stop_propagation()
@@ -422,13 +425,20 @@ impl Page {
         self.close_pane(cx);
         let name = name.to_owned();
         match &self.settings {
-            Some(s) => s.update(cx, |s, cx| s.go(&name, cx)),
+            Some(s) => s.update(cx, |s, cx| s.go(&name, window, cx)),
             None => {
-                let (host, me) = (self.host.clone(), cx.weak_entity());
-                self.settings = Some(cx.new(|cx| Settings::new(&name, host, me, window, cx)))
+                let Some(c) = self.front_column(cx) else {
+                    return;
+                };
+                let to = c.update(cx, |c, cx| c.hands(cx));
+                self.settings = Some(cx.new(|cx| Settings::new(&name, to, window, cx)))
             }
         }
         cx.notify()
+    }
+    pub fn shut_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.settings = None;
+        self.home(window, cx)
     }
     pub fn jump(&mut self, k: &RowKey, window: &mut Window, cx: &mut Context<Self>) {
         if !self.docks(window) {
@@ -607,7 +617,12 @@ impl Page {
                 };
                 let output = words.contains(&"output");
                 self.chat(cx, |t, d, _| {
-                    t.export = None;
+                    // what was asked for, the text comes later
+                    t.export = Some(std::sync::Arc::new(ExportPreview {
+                        format: format.into(),
+                        output,
+                        ..Default::default()
+                    }));
                     d.tell(Command::Export {
                         chat: t.current.clone(),
                         format: format.into(),
@@ -665,7 +680,11 @@ impl Render for Page {
         motion::begin(self.scope, l.speed);
         // a field that was left gives the keyboard to nobody, and then no shortcut would work
         if window.focused(cx).is_none() {
-            window.focus(&self.focus, cx)
+            let to = match &self.settings {
+                Some(s) => s.focus_handle(cx),
+                None => self.focus.clone(),
+            };
+            window.focus(&to, cx)
         }
         let one = f32::from(at(1., window));
         let wide = self.wide(window);
@@ -804,14 +823,20 @@ impl Render for Page {
         let pane = self.hanging(k, inset, wide, one, window, cx);
         let shelf = self.shelf(k, wide, &l, cx);
         let drop = self.hole(k, &l);
-        let settings = self.settings.clone();
+        let open = self.settings.is_some();
         let set = motion::go_from(
             key((k, "settings")),
             0.,
-            settings.is_some() as u8 as f32,
-            300.,
+            open as u8 as f32,
+            if open { 300. } else { 200. },
             Ease::Out,
         );
+        if open {
+            self.left = self.settings.clone()
+        } else if set <= 0. {
+            self.left = None
+        }
+        let settings = self.left.clone();
         self.go_on(window, cx);
         div()
             .id("page")
@@ -838,19 +863,23 @@ impl Render for Page {
             .font_features(letters())
             .text_size(u(14.))
             .child(crate::frame::handle(window, cx))
-            .child(
-                div()
-                    .absolute()
-                    .left(u(EDGE))
-                    .right(u(EDGE))
-                    .top(u(14.))
-                    .bottom(u(EDGE))
-                    .children(list)
-                    .child(main)
-                    .children(pane)
-                    .children(beside)
-                    .children(shelf),
-            )
+            // the settings are seen through, so what is under them goes
+            .when(set < 1., |d| {
+                d.child(
+                    div()
+                        .absolute()
+                        .left(u(EDGE))
+                        .right(u(EDGE))
+                        .top(u(14.))
+                        .bottom(u(EDGE))
+                        .opacity(1. - set)
+                        .children(list)
+                        .child(main)
+                        .children(pane)
+                        .children(beside)
+                        .children(shelf),
+                )
+            })
             .children(settings.map(|s| {
                 div().absolute().inset_0().opacity(set).child(
                     div()
