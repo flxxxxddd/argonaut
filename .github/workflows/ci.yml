@@ -40,6 +40,8 @@ jobs:
         run: scripts/ci-ubuntu.sh
       - run: rustup update stable && rustup default stable
       - uses: Swatinem/rust-cache@v2
+        with:
+          cache-on-failure: true
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
 
   test:
@@ -58,8 +60,10 @@ jobs:
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - run: rustup update stable && rustup default stable
       - uses: Swatinem/rust-cache@v2
+        with:
+          cache-on-failure: true
       - run: scripts/test.sh
-      # nobody else uses the clipboard and the services here
+      # nobody else uses the services here
       - if: runner.os == 'macOS'
         run: |
           cargo build --locked -p argonaut-engine
