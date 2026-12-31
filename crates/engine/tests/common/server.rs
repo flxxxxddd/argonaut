@@ -65,6 +65,8 @@ impl Server {
                     }
                     std::thread::sleep(Duration::from_millis(5))
                 };
+                // On a Mac it takes this over from the listener, and half a request would be the end.
+                socket.set_nonblocking(false).unwrap();
                 socket
                     .set_read_timeout(Some(Duration::from_secs(3)))
                     .unwrap();
