@@ -86,8 +86,12 @@ struct State {
     hot: HashMap<(u64, u64), u64>,
     down: HashMap<(u64, u64), u64>,
     events: HashMap<(u64, u64), Event>,
-    /// something moves; something that nobody watches closely moves
+    /// something is on its way; something goes on for ever; something does that nobody watches closely
     live: bool,
+    even: bool,
+    was_even: bool,
+    /// something turns only because this frame is not the last one
+    counts: bool,
     slow: bool,
     speed: f32,
     now: Instant,
@@ -107,6 +111,9 @@ thread_local! {
         down: HashMap::new(),
         events: HashMap::new(),
         live: false,
+        even: false,
+        was_even: false,
+        counts: false,
         slow: false,
         speed: 1.,
         now: Instant::now(),
@@ -127,7 +134,9 @@ pub fn begin(scope: u64, speed: f32) {
         let f = s.frames.entry(scope).or_default();
         *f += 1;
         let f = *f;
-        (s.scope, s.frame, s.live, s.slow, s.speed) = (scope, f, false, false, speed);
+        (s.scope, s.frame, s.speed) = (scope, f, speed);
+        s.was_even = s.even || s.live;
+        (s.live, s.even, s.slow, s.counts) = (false, false, false, false);
         s.now = s.clock.map_or_else(Instant::now, |d| s.born + d);
         s.one.retain(|k, g| k.0 != scope || g.seen + 1 >= f);
         s.four.retain(|k, g| k.0 != scope || g.seen + 1 >= f);
@@ -137,20 +146,35 @@ pub fn begin(scope: u64, speed: f32) {
     });
 }
 
-/// how soon the next frame is needed, when it is
-pub fn next() -> Option<Duration> {
-    STATE.with_borrow(|s| {
-        if s.live {
-            Some(Duration::ZERO)
-        } else if s.slow {
-            Some(Duration::from_millis(33))
-        } else {
-            None
-        }
+/// when the next frame is needed
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Next {
+    /// not before something changes
+    Never,
+    /// as soon as the screen can show one
+    Soon,
+    /// the first that the screen can show after this moment
+    Even(Instant),
+    /// after so long, and it does not matter whether it is a little later
+    Slow(Duration),
+}
+pub fn next() -> Next {
+    STATE.with_borrow(|s| match () {
+        _ if s.live => Next::Soon,
+        // every second one of a screen that shows 120, and each one of 60
+        _ if s.even || s.counts => Next::Even(s.now + Duration::from_millis(12)),
+        _ if s.slow => Next::Slow(Duration::from_millis(30)),
+        _ => Next::Never,
     })
 }
+/// for what is on its way and arrives: it gets every frame that the screen can show
 pub fn alive() {
     STATE.with_borrow_mut(|s| s.live = true)
+}
+/// For what goes on for ever. The whole window is drawn for it, and there may be an hour of it, so it does not get
+/// more than 60 frames a second.
+pub fn steady() {
+    STATE.with_borrow_mut(|s| s.even = true)
 }
 /// for what goes on for ever and is not looked at closely
 pub fn dozes() {
@@ -162,6 +186,23 @@ pub fn moves() -> bool {
 /// the moment of the frame that is drawn; between frames, the real one
 pub fn now() -> Instant {
     STATE.with_borrow(|s| s.clock.map_or_else(Instant::now, |d| s.born + d))
+}
+/// Frames come one after another for something else: what turns is drawn in each of them and needs none of its own.
+/// Who hears that it is so gets at least one more, to turn by itself from there on.
+pub fn drawn_anew() -> bool {
+    STATE.with_borrow_mut(|s| {
+        s.counts |= s.was_even;
+        s.was_even
+    })
+}
+/// Time begins now. Sprites that gpui turns by itself go by its own clock, which begins with the program: called
+/// right after that, both say the same.
+pub fn start() {
+    STATE.with_borrow(|_| ())
+}
+/// time is moved by hand
+pub fn held() -> bool {
+    STATE.with_borrow(|s| s.clock.is_some())
 }
 /// time stands still and goes on only by hand: for pictures and tests
 pub fn hold(at: Duration) {
@@ -361,13 +402,13 @@ mod tests {
     fn it_goes_and_arrives() {
         begin(1, 1.);
         assert_eq!(go(7, 0., 40., Ease::Out), 0.);
-        assert!(next().is_none());
+        assert_eq!(next(), Next::Never);
         begin(1, 1.);
-        assert!(go(7, 1., 40., Ease::Out) < 0.5 && next() == Some(Duration::ZERO));
+        assert!(go(7, 1., 40., Ease::Out) < 0.5 && next() == Next::Soon);
         std::thread::sleep(Duration::from_millis(50));
         begin(1, 1.);
         assert_eq!(go(7, 1., 40., Ease::Out), 1.);
-        assert!(next().is_none());
+        assert_eq!(next(), Next::Never);
         // away for a while: it stands where it should at once
         begin(1, 1.);
         begin(1, 1.);
@@ -376,6 +417,21 @@ mod tests {
         begin(1, 0.);
         assert_eq!(go(7, 9., 40., Ease::Out), 9.);
         assert_eq!(rise(8, true, (40., Ease::Out), (40., Ease::In)), 1.);
+    }
+
+    #[test]
+    fn what_turns_gets_its_frames_from_others_while_there_are_some() {
+        begin(3, 1.);
+        assert!(!drawn_anew());
+        steady();
+        assert!(matches!(next(), Next::Even(_)));
+        begin(3, 1.);
+        assert!(drawn_anew());
+        // the other one has ended: one more, and then it is on its own
+        assert!(matches!(next(), Next::Even(_)));
+        begin(3, 1.);
+        assert!(!drawn_anew());
+        assert_eq!(next(), Next::Never);
     }
 
     #[test]

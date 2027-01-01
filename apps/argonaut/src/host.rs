@@ -36,6 +36,9 @@ pub enum Move {
     /// into a newer version of the service
     Anew,
 }
+/// The engine is heard this often, which nobody sees.
+const GATHER: Duration = Duration::from_millis(12);
+
 pub struct Host {
     pub desk: Desk,
     engine: PathBuf,
@@ -114,6 +117,8 @@ impl Host {
                 if this.update(cx, |h: &mut Host, cx| h.hear(all, cx)).is_err() {
                     break;
                 }
+                // several programs that print a lot would have the window drawn for every line
+                cx.background_executor().timer(GATHER).await
             }
         }))
     }

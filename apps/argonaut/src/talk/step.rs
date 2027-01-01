@@ -133,7 +133,7 @@ pub fn step<F: Fn(&ClickEvent, &mut Window, &mut App) + 'static>(
     // it asks: a light around it that breathes
     let ring = motion::turn(key((k, "glow")), asks, 200., Ease::Linear);
     let breath = if asks && motion::moves() {
-        motion::alive();
+        motion::dozes();
         1. - 0.75 * motion::breath(2200.)
     } else {
         1.

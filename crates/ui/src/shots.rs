@@ -62,6 +62,19 @@ impl Shots {
             self.draw();
         }
     }
+    /// The next frame, and how long it has taken. A clock that rings draws the window as well, so it goes on after
+    /// that and is not counted.
+    pub fn frame(&mut self) -> Duration {
+        let step = Duration::from_millis(16);
+        self.now += step;
+        motion::hold(self.now);
+        let at = std::time::Instant::now();
+        self.draw();
+        let took = at.elapsed();
+        self.cx.advance_clock(step);
+        self.cx.run_until_parked();
+        took
+    }
     pub fn draw(&mut self) {
         let w = self.window.expect("no window");
         self.cx

@@ -229,7 +229,7 @@ impl Element for Words {
             && let Some(p) = layout.position_for_index(text.len())
         {
             let size = if crate::motion::moves() {
-                crate::motion::alive();
+                crate::motion::steady();
                 1. - 0.45 * crate::motion::breath(920.)
             } else {
                 1.

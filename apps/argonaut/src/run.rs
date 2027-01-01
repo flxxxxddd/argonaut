@@ -2,7 +2,7 @@
 use std::path::PathBuf;
 
 use argonaut_platform::dirs::Dirs;
-use argonaut_ui::{assets::Assets, look, look::Files};
+use argonaut_ui::{assets::Assets, look, look::Files, motion};
 use gpui::{prelude::*, *};
 
 use crate::{
@@ -49,6 +49,7 @@ pub fn run(words: String) -> Result<(), String> {
         }
     };
     let app = gpui_platform::application().with_assets(Assets);
+    motion::start();
     // a click in the dock of a Mac, when the window was closed
     app.on_reopen(|cx| show(cx, ""));
     app.run(move |cx| {

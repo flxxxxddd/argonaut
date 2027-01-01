@@ -33,7 +33,7 @@ pub fn thought<F: Fn(&ClickEvent, &mut Window, &mut App) + 'static>(
         _ => "thought".into(),
     };
     let alpha = if now && motion::moves() {
-        motion::alive();
+        motion::steady();
         1. - 0.55 * motion::breath(1400.)
     } else {
         1.

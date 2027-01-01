@@ -10,6 +10,8 @@ repository.workspace = true
 publish.workspace = true
 
 [features]
+# a window says on stderr how evenly it moves
+pace = []
 # pictures of a window without a screen
 shots = ["dep:anyhow", "dep:gpui_platform", "dep:gpui_platform_apple", "dep:gpui_renderer_wgpu", "gpui/test-support", "gpui_platform/test-support"]
 

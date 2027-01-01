@@ -340,7 +340,7 @@ impl Servers {
             _ => "not read from the server yet".into(),
         };
         let turn = if asks.is_some() && motion::moves() {
-            motion::alive();
+            motion::steady();
             360. * motion::round(900.)
         } else {
             0.

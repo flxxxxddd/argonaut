@@ -10,6 +10,8 @@ repository.workspace = true
 publish.workspace = true
 
 [features]
+# says on stderr how evenly the window moves
+pace = ["argonaut-ui/pace"]
 # pictures of the window without a screen
 shots = ["argonaut-ui/shots"]
 

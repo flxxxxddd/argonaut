@@ -1,6 +1,6 @@
 //! Soft light. There are no shaders of our own here, so what a shader would do is counted for a small picture
 //! that is drawn large: light has no edges that could be seen in it
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 
 use gpui::prelude::*;
 use gpui::*;
@@ -53,6 +53,30 @@ struct Held {
     key: u64,
     image: Option<Arc<RenderImage>>,
 }
+impl Held {
+    fn show(
+        held: &Entity<Self>,
+        k: u64,
+        img: image::RgbaImage,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Option<Arc<RenderImage>> {
+        let new = Arc::new(RenderImage::new(vec![image::Frame::new(img)]));
+        let old = held.update(cx, |h, _| {
+            h.key = k;
+            h.image.replace(new.clone())
+        });
+        if let Some(old) = old {
+            window.drop_image(old).ok();
+        }
+        Some(new)
+    }
+}
+/// blue first: that is how pictures lie in there
+fn dot(c: Rgb, a: f32) -> [u8; 4] {
+    let byte = |v: f32| (v.clamp(0., 1.) * 255. + 0.5) as u8;
+    [byte(c[2]), byte(c[1]), byte(c[0]), byte(a)]
+}
 /// what is drawn for `k`, made anew only when that has changed
 fn picture(
     held: &Entity<Held>,
@@ -72,19 +96,9 @@ fn picture(
             (x as f32 + 0.5) / wide as f32,
             (y as f32 + 0.5) / high as f32,
         );
-        let byte = |v: f32| (v.clamp(0., 1.) * 255. + 0.5) as u8;
-        // blue first: that is how pictures lie in there
-        p.0 = [byte(c[2]), byte(c[1]), byte(c[0]), byte(a)]
+        p.0 = dot(c, a)
     }
-    let new = Arc::new(RenderImage::new(vec![image::Frame::new(img)]));
-    let old = held.update(cx, |h, _| {
-        h.key = k;
-        h.image.replace(new.clone())
-    });
-    if let Some(old) = old {
-        window.drop_image(old).ok();
-    }
-    Some(new)
+    Held::show(held, k, img, window, cx)
 }
 fn draw(b: Bounds<Pixels>, img: Option<Arc<RenderImage>>, window: &mut Window) {
     if let Some(img) = img {
@@ -189,8 +203,77 @@ fn comet(at: f32, head: f32) -> f32 {
     let d = (head - at).rem_euclid(1.);
     (-d * 9.).exp() + (-(1. - d) * 64.).exp()
 }
+/// Two of them, opposite each other. It is asked for thousands of times in a frame, so it is counted once: half a
+/// round, after that it is the same again.
 fn lights(at: f32, turn: f32) -> f32 {
-    (comet(at, turn) + comet(at, (turn + 0.5).fract())).min(1.)
+    const N: usize = 1024;
+    static HALF: LazyLock<Vec<f32>> = LazyLock::new(|| {
+        let of = |i| {
+            let turn = i as f32 / N as f32 / 2.;
+            (comet(0., turn) + comet(0., turn + 0.5)).min(1.)
+        };
+        (0..=N).map(of).collect()
+    });
+    let x = ((turn - at) * 2.).rem_euclid(1.) * N as f32;
+    let i = (x as usize).min(N - 1);
+    HALF[i] + (HALF[i + 1] - HALF[i]) * (x - i as f32)
+}
+
+/// The glow around a card of one size, without its lights: they run, and this stays.
+struct Rim {
+    of: [u32; 3],
+    size: (u32, u32),
+    /// a dot of the picture, how bright the glow is there, and the place on the outline that is nearest
+    dots: Vec<(u32, f32, f32)>,
+}
+impl Rim {
+    /// one dot of the picture is so many of the window
+    const DOT: f32 = 3.;
+
+    fn new((w, h): (f32, f32), r: f32, of: [u32; 3]) -> Self {
+        let (all_w, all_h) = (w + 2. * PAD, h + 2. * PAD);
+        let size = (
+            (all_w / Self::DOT).ceil() as u32,
+            (all_h / Self::DOT).ceil() as u32,
+        );
+        let half = (w / 2., h / 2.);
+        let mut dots = vec![];
+        for (y, x) in (0..size.1).flat_map(|y| (0..size.0).map(move |x| (y, x))) {
+            let p = (
+                ((x as f32 + 0.5) / size.0 as f32 - 0.5) * all_w,
+                ((y as f32 + 0.5) / size.1 as f32 - 0.5) * all_h,
+            );
+            let q = (p.0.abs() - half.0 + r, p.1.abs() - half.1 + r);
+            let d = q.0.max(0.).hypot(q.1.max(0.)) + q.0.max(q.1).min(0.) - r;
+            let out = (-d.max(0.) / 9.).exp() * 0.42 + (-d.max(0.) / 3.).exp() * 0.25;
+            let halo = (d / 14.).exp().min(1.) * 0.16;
+            // a dot of the picture is wider than the line that hides the step between them: in a corner it would show teeth
+            let halo = halo + (out - halo) * step(-Self::DOT, -0.5, d);
+            let halo = halo * (1. - step(PAD * 0.35, PAD, d.max(0.)));
+            // less than that is nothing in a byte
+            if halo > 0.002 {
+                dots.push((y * size.0 + x, halo, along(p, half)))
+            }
+        }
+        Self { of, size, dots }
+    }
+    fn lit(&self, turn: f32, flow: f32, focus: f32, cold: Rgb, warm: Rgb) -> image::RgbaImage {
+        let mut all = vec![0; (self.size.0 * self.size.1 * 4) as usize];
+        for &(i, halo, at) in &self.dots {
+            let run = if flow > 0. {
+                lights(at, turn) * flow
+            } else {
+                0.
+            };
+            let still = focus * 0.35;
+            let sum = run + still;
+            if halo * sum > 0.001 {
+                let i = i as usize * 4;
+                all[i..i + 4].copy_from_slice(&dot(blend(warm, cold, still / sum), halo * sum))
+            }
+        }
+        image::RgbaImage::from_raw(self.size.0, self.size.1, all).expect("four bytes a dot")
+    }
 }
 
 /// The outline of the composer. In plan mode it opens after the left corner, and the name of the mode stands in the
@@ -248,7 +331,7 @@ impl RenderOnce for Edge {
         let lit = Edge::lit(k, self.plan, self.focused);
         let flow = motion::turn(key((k, "flow")), self.busy, 500., Ease::InOut);
         if flow > 0. && motion::moves() {
-            motion::alive()
+            motion::steady()
         }
         let turn = motion::round(4200.);
         let still = if self.focused {
@@ -267,6 +350,7 @@ impl RenderOnce for Edge {
         let (id, radius) = (self.id, self.radius);
         canvas(
             move |b, window, cx| {
+                let rim = window.use_keyed_state((id.clone(), "rim"), cx, |_, _| None::<Rim>);
                 let held = window.use_keyed_state(id, cx, |_, _| Held::default());
                 let one = f32::from(at(1., window));
                 let (w, h) = (
@@ -287,38 +371,18 @@ impl RenderOnce for Edge {
                     rgb(ink).map(f32::to_bits),
                     rgb(hot).map(f32::to_bits),
                 ));
-                let (all_w, all_h) = (w + 2. * PAD, h + 2. * PAD);
-                let half = (w / 2., h / 2.);
-                let (cold, warm) = (rgb(ink), rgb(hot));
-                picture(
-                    &held,
-                    k,
-                    (all_w / 3.).ceil() as u32,
-                    (all_h / 3.).ceil() as u32,
-                    window,
-                    cx,
-                    |x, y| {
-                        let p = ((x - 0.5) * all_w, (y - 0.5) * all_h);
-                        let q = (p.0.abs() - half.0 + r, p.1.abs() - half.1 + r);
-                        let d = q.0.max(0.).hypot(q.1.max(0.)) + q.0.max(q.1).min(0.) - r;
-                        if d < -60. {
-                            return (warm, 0.);
-                        }
-                        let halo = if d > 0. {
-                            (-d / 9.).exp() * 0.42 + (-d / 3.).exp() * 0.25
-                        } else {
-                            (d / 14.).exp() * 0.16
-                        };
-                        let halo = halo * (1. - step(PAD * 0.35, PAD, d.max(0.)));
-                        let run = lights(along(p, half), turn) * flow;
-                        let (a, z) = (halo * run, halo * lit.focus * 0.35);
-                        let sum = a + z;
-                        if sum <= 0.001 {
-                            return (warm, 0.);
-                        }
-                        (blend(warm, cold, z / sum), sum)
-                    },
-                )
+                if held.read(cx).key == k {
+                    return held.read(cx).image.clone();
+                }
+                let of = [w, h, r].map(f32::to_bits);
+                if rim.read(cx).as_ref().is_none_or(|rim| rim.of != of) {
+                    rim.update(cx, |rim, _| *rim = Some(Rim::new((w, h), r, of)))
+                }
+                let img = rim
+                    .read(cx)
+                    .as_ref()?
+                    .lit(turn, flow, lit.focus, rgb(ink), rgb(hot));
+                Held::show(&held, k, img, window, cx)
             },
             move |b, img, window, _| {
                 let one = f32::from(at(1., window));
@@ -334,11 +398,9 @@ impl RenderOnce for Edge {
                 let line = |part: Bounds<Pixels>, wide: f32, ink: Hsla, window: &mut Window| {
                     let dots = wide * one * k;
                     let more = dots.fract();
+                    let over = (more > 0.01).then(|| (dots.floor() + 1., ink.alpha(ink.a * more)));
                     window.with_content_mask(Some(ContentMask { bounds: part }), |window| {
-                        for (n, ink) in [
-                            (dots.floor() + 1., ink.alpha(ink.a * more)),
-                            (dots.floor(), ink),
-                        ] {
+                        for (n, ink) in over.into_iter().chain([(dots.floor(), ink)]) {
                             window.paint_quad(PaintQuad {
                                 bounds: b,
                                 corner_radii: Corners::all(px(r * one)),
@@ -390,22 +452,38 @@ impl RenderOnce for Edge {
                     )
                 };
                 let (w, h) = (half.0 * 2., half.1 * 2.);
-                let n = (w / 5.).ceil() as usize;
-                for i in 0..n {
-                    let (x0, x1) = (w * i as f32 / n as f32, w * (i + 1) as f32 / n as f32);
-                    piece(x0, 0., x1, r);
-                    piece(x0, h - r, x1, h)
-                }
+                // Fine near the head of a light, where the colour changes fast. In its tail one long piece is enough.
+                let calm = |x: f32, y: f32| {
+                    lights(along((x - half.0, y - half.1), half), turn) * flow < 0.2
+                };
+                let side = |long: f32,
+                            fine: bool,
+                            ends: &dyn Fn(f32) -> (f32, f32),
+                            put: &mut dyn FnMut(f32, f32)| {
+                    let n = (long / 20.).ceil().max(1.) as usize;
+                    for i in 0..n {
+                        let (a, b) = (long * i as f32 / n as f32, long * (i + 1) as f32 / n as f32);
+                        let whole = !fine
+                            && [a, (a + b) / 2., b].iter().all(|x| {
+                                let (x, y) = ends(*x);
+                                calm(x, y)
+                            });
+                        let n = if whole { 1 } else { 4 };
+                        for i in 0..n {
+                            let part = |i: usize| a + (b - a) * i as f32 / n as f32;
+                            put(part(i), part(i + 1))
+                        }
+                    }
+                };
+                side(w, gap.1 > 0.5, &|x| (x, 0.), &mut |a, b| piece(a, 0., b, r));
+                side(w, false, &|x| (x, h), &mut |a, b| piece(a, h - r, b, h));
                 let deep = h - 2. * r;
-                let n = (deep / 5.).ceil() as usize;
-                for i in 0..n {
-                    let (y0, y1) = (
-                        r + deep * i as f32 / n as f32,
-                        r + deep * (i + 1) as f32 / n as f32,
-                    );
-                    piece(0., y0, r, y1);
-                    piece(w - r, y0, w, y1)
-                }
+                side(deep, false, &|y| (0., r + y), &mut |a, b| {
+                    piece(0., r + a, r, r + b)
+                });
+                side(deep, false, &|y| (w, r + y), &mut |a, b| {
+                    piece(w - r, r + a, w, r + b)
+                });
             },
         )
         .absolute()

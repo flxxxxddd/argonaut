@@ -183,15 +183,29 @@ impl RenderOnce for Mark {
             Some(t) if t < 500. => 0.72 + 0.28 * motion::part(t, 80., 420., Ease::Back(3.)),
             _ => 1.,
         };
-        let spin = if kind == Kind::Run && motion::moves() {
-            motion::alive();
-            360. * motion::round(950.)
+        // It stands, or does what it goes on doing: then it is one sprite, and gpui turns that in the drawing that is
+        // there already. Drawn by hand, all of the window would be drawn for it sixty times a second.
+        let on = |is: bool| is as u8 as f32;
+        let ends = [
+            (sweep, if kind == Kind::Run { 250. } else { 360. }),
+            (drawn, on(over)),
+            (full, on(matches!(kind, Kind::Done | Kind::Fail))),
+            (dot, on(kind == Kind::Wait)),
+            (size, 1.),
+        ];
+        let goes = matches!(kind, Kind::Run | Kind::Wait) && motion::moves();
+        if ends.iter().all(|(now, end)| now == end) && !(goes && motion::held()) {
+            return sprite(kind, u(self.size), ink, goes).into_any_element();
+        }
+        let spin = if kind == Kind::Run && goes {
+            motion::steady();
+            360. * motion::round(TURN)
         } else {
             0.
         };
-        let halo = (kind == Kind::Wait && motion::moves()).then(|| {
-            motion::alive();
-            Ease::Out.at(motion::round(1300.))
+        let halo = (kind == Kind::Wait && goes).then(|| {
+            motion::steady();
+            Ease::Quint.at(motion::round(WAVE))
         });
         canvas(
             |_, _, _| {},
@@ -201,10 +215,10 @@ impl RenderOnce for Mark {
                 let c = b.center();
                 let to = |x: f32, y: f32| o + point(s * x, s * y);
                 if let Some(h) = halo {
-                    let r = s / 2. * (1. + 0.75 * h);
+                    let more = 1. + 0.75 * h;
                     stroke(
-                        &arc(c, r, 0., 360.),
-                        at(1.5, window),
+                        &arc(c, s * 0.467 * more, 0., 360.),
+                        s * 0.067 * more,
                         ink.alpha(0.7 * (1. - h)),
                         window,
                     )
@@ -251,7 +265,62 @@ impl RenderOnce for Mark {
         )
         .size(u(self.size))
         .flex_none()
+        .into_any_element()
     }
+}
+/// how long a turn takes, and how long a wave that runs outwards
+const TURN: f32 = 950.;
+const WAVE: f32 = 1300.;
+
+/// The same mark as a picture, drawn from `icons/mark-*.svg`.
+fn sprite(kind: Kind, size: Rems, ink: Hsla, goes: bool) -> Div {
+    let of = |name: &'static str, ink: Hsla| {
+        svg()
+            .absolute()
+            .inset_0()
+            .size_full()
+            .path(name)
+            .text_color(ink)
+    };
+    let time = |ms: f32| {
+        // a screen that shows more would only cost more
+        TimedTransformation::new(Duration::from_millis(ms as u64)).with_max_fps(60.)
+    };
+    let mark = match kind {
+        Kind::Run => {
+            let still = Transformation::default();
+            let round = still.with_rotation(radians(std::f32::consts::TAU));
+            let mark = of("mark-run.svg", ink);
+            match goes {
+                true if motion::drawn_anew() => {
+                    let now = std::f32::consts::TAU * motion::round(TURN);
+                    mark.with_transformation(still.with_rotation(radians(now)))
+                }
+                true => mark.with_timed_transformation(time(TURN).from(still).to(round)),
+                false => mark,
+            }
+        }
+        Kind::Wait => of("mark-wait.svg", ink),
+        Kind::Open => of("mark-open.svg", ink),
+        Kind::Off => of("mark-off.svg", ink),
+        Kind::Done => of("mark-done.svg", ink),
+        Kind::Fail => of("mark-fail.svg", ink),
+    };
+    let wave = (kind == Kind::Wait && goes).then(|| {
+        let large = Transformation::scale(gpui::size(1.75, 1.75)).with_alpha(0.);
+        of("mark-halo.svg", ink).with_timed_transformation(
+            time(WAVE)
+                .from(Transformation::alpha(0.7))
+                .to(large)
+                .with_easing(Easing::EaseOutQuint),
+        )
+    });
+    div()
+        .relative()
+        .size(size)
+        .flex_none()
+        .children(wave)
+        .child(mark)
 }
 
 /// words with a light that passes over them while something is on its way
@@ -261,7 +330,7 @@ pub fn shine(text: impl Into<SharedString>, on: bool, color: Hsla, cx: &App) -> 
     if !on || !motion::moves() || text.is_empty() {
         return StyledText::new(text);
     }
-    motion::alive();
+    motion::steady();
     let hot = if l.dark { white() } else { l.accent };
     let at = -0.4 + 1.8 * motion::round(1700.);
     let n = text.chars().count() as f32;
