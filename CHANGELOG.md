@@ -30,6 +30,10 @@ The format is that of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), 
 ### Fixed
 
 - A retelling no longer calls something unread or unchecked because the quick model got a shortened copy of it.
+- After a click on an answer one just writes on: the letters go to the chat that was clicked and are not lost. All of the
+  composer is its field, also between the buttons.
+- The chat that was in front is in front again after a restart.
+- In a narrow chat the model is shown by its sign alone, not by three dots.
 
 ## [0.1.1] - 2027-01-01
 

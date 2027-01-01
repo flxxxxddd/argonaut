@@ -304,6 +304,10 @@ impl Page {
                     self.home(window, cx)
                 }
             }
+            Said::Reopened => {
+                self.follow(window, cx);
+                self.home(window, cx)
+            }
             Said::Saved(_) | Said::Quick(_) => {}
         }
     }
@@ -474,6 +478,20 @@ impl Page {
             "escape" if self.drawer => self.escape(window, cx),
             _ => return,
         }
+        cx.stop_propagation()
+    }
+    /// Nobody has the keyboard after a click on an answer. Who writes then means the chat in front.
+    fn write(&mut self, e: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.focus.is_focused(window) || self.settings.is_some() {
+            return;
+        }
+        let Some(c) = self.front_column(cx) else {
+            return;
+        };
+        let Some(letters) = written(&e.keystroke) else {
+            return;
+        };
+        c.update(cx, |c, cx| c.write(letters, window, cx));
         cx.stop_propagation()
     }
     fn find(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -970,6 +988,8 @@ impl Render for Page {
             .on_key_down(cx.listener(|p, e: &KeyDownEvent, w, cx| {
                 if e.keystroke.key == "escape" {
                     p.escape(w, cx)
+                } else {
+                    p.write(e, w, cx)
                 }
             }))
             .on_drag_move(cx.listener(|p, _: &DragMoveEvent<ExternalPaths>, _, cx| {
@@ -1296,6 +1316,16 @@ fn passes(k: &str, m: Modifiers, several: bool, cx: &App) -> bool {
         _ => false,
     }
 }
+/// The letters of a key that only writes.
+fn written(k: &Keystroke) -> Option<&str> {
+    let m = k.modifiers;
+    // on a Mac the option key writes too
+    if m.control || m.platform || m.function || m.alt && !cfg!(target_os = "macos") {
+        return None;
+    }
+    let letters = k.key_char.as_deref()?;
+    (!letters.chars().any(|c| c.is_whitespace() || c.is_control())).then_some(letters)
+}
 /// Keys that do something once, however long they are held: the plan would go on and off, chats would open and
 /// close. The others write, erase, scroll and walk.
 fn once(k: &str, m: Modifiers, main: bool) -> bool {
@@ -1313,6 +1343,32 @@ mod tests {
     use super::*;
     use core::prelude::v1::test;
 
+    #[test]
+    fn letters_after_a_click_are_written_and_shortcuts_are_not() {
+        let of = |keys: &'static str| {
+            let k = Keystroke::parse(keys).unwrap();
+            written(&k).map(str::to_owned)
+        };
+        for (keys, letters) in [
+            ("a->a", "a"),
+            ("shift-a->A", "A"),
+            ("f->ф", "ф"),
+            ("/->/", "/"),
+        ] {
+            assert_eq!(of(keys).as_deref(), Some(letters), "{keys}")
+        }
+        for k in [
+            "ctrl-a->a",
+            "cmd-a->a",
+            "up",
+            "f5",
+            "backspace",
+            "space-> ",
+            "enter->\n",
+        ] {
+            assert_eq!(of(k), None, "{k}")
+        }
+    }
     #[test]
     fn a_held_key_writes_and_walks_but_does_nothing_twice() {
         let is = |keys: &'static str| {

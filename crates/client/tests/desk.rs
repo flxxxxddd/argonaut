@@ -292,6 +292,7 @@ fn what_was_open_is_open_again() {
     assert_eq!(n.names().iter().filter(|c| *c == "open").count(), 2);
     assert_eq!(n.desk.talks[1].draft, "unsent");
     assert_eq!(n.desk.place(n.desk.front), Some(0));
+    assert_eq!(n.desk.said, [Said::Reopened], "the keyboard goes there too");
 }
 #[test]
 fn a_picture_of_the_screen_has_the_window_out_of_it() {

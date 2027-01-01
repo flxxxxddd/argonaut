@@ -152,6 +152,11 @@ impl Column {
         let focus = self.foot.area.focus_handle(cx);
         window.focus(&focus, cx)
     }
+    /// Letters that were meant for it while nobody had the keyboard.
+    pub fn write(&mut self, letters: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.focus_in(window, cx);
+        self.foot.area.update(cx, |a, cx| a.insert(letters, cx))
+    }
     /// ↑ brings back what was asked before. False when the key means something else.
     fn recall(&mut self, by: isize, cx: &mut Context<Self>) -> bool {
         let first = self.foot.area.read(cx).on_first();
@@ -404,7 +409,12 @@ impl Column {
         );
         let room =
             wide - 22. - if roomy { 250. } else { 170. } - if busy && full { 42. } else { 0. };
-        let want = (line.width(window) + 68.).min(230.).min(room).max(40.);
+        let whole = line.width(window) + 68.;
+        // a name of which only dots are left says less than its sign alone
+        let want = match whole.min(230.).min(room) {
+            w if w < whole.min(110.) => 40.,
+            w => w,
+        };
         let wide_name = motion::go(key((k, "name")), want, 260., Ease::Out);
         let arrow = 180. * motion::turn(key((k, "arrow")), shown == "model", 280., Ease::Back(1.7));
         let brand = names::brand(cfg.target(&model));
@@ -463,6 +473,16 @@ impl Column {
             .w_full()
             .relative()
             .capture_key_down(cx.listener(Self::steer))
+            // all of it is the field, but for its buttons
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|c, _, window, cx| {
+                    if !window.default_prevented() {
+                        window.prevent_default();
+                        c.focus_in(window, cx)
+                    }
+                }),
+            )
             .child(div().absolute().inset_0().rounded(u(round)).bg(back))
             .child(
                 edge("edge", round)

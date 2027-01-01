@@ -34,6 +34,8 @@ pub enum Said {
     StepBack,
     /// the engine has taken an answer
     Answered(TalkId, Text),
+    /// what was open before is there again
+    Reopened,
 }
 /// How servers and programs do.
 #[derive(Clone, Debug, Default)]
@@ -431,6 +433,8 @@ impl Desk {
         {
             self.face(id)
         }
+        // the keyboard is still in the first one, and would bring that to the front
+        self.shared.said.push(Said::Reopened)
     }
     /// An answer is on its way in some chat.
     pub fn working(&self) -> bool {
