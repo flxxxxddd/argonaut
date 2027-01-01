@@ -62,9 +62,17 @@ fn hears(s: &Shared) {
             Order::Say { id, text, rest } => lock(&s.deck).say(Text { id, text, rest }),
             Order::How { voice, speed, lang } => {
                 let mut how = lock(&s.how);
-                how.voice = voice.unwrap_or(std::mem::take(&mut how.voice));
-                how.speed = speed.unwrap_or(how.speed);
-                how.tongues.own = lang.unwrap_or(std::mem::take(&mut how.tongues.own))
+                let was = (how.voice.clone(), how.speed, how.tongues.own.clone());
+                let new = (
+                    voice.unwrap_or(was.0.clone()),
+                    speed.unwrap_or(was.1),
+                    lang.unwrap_or(was.2.clone()),
+                );
+                if new != was {
+                    (how.voice, how.speed, how.tongues.own) = new;
+                    drop(how);
+                    lock(&s.deck).anew()
+                }
             }
             Order::From(id) => lock(&s.deck).from(id),
             Order::Pause(on) => lock(&s.deck).pause(on),
@@ -102,15 +110,16 @@ fn makes(s: &Shared, dir: &Path) {
         };
         let text = lang.map_or(String::new(), |l| words::said(&text, l));
         let begun = Instant::now();
+        let waits = || lock(&s.deck).waits(turn);
         let sound = match lang {
-            _ if text.is_empty() => Ok(vec![]),
-            Some(lang) => voice
+            Some(lang) if !text.is_empty() => voice
                 .meet(dir, &who)
-                .and_then(|()| voice.say(&text, lang, &who, speed, steps)),
-            None => Ok(vec![]),
+                .and_then(|()| voice.say(&text, lang, &who, speed, steps, &waits)),
+            _ => Ok(Some(vec![])),
         };
         let sound = match sound {
-            Ok(s) => s,
+            Ok(Some(s)) => s,
+            Ok(None) => continue,
             Err(e) => return lock(&s.deck).failed(e),
         };
         let long = sound.len() as f32 / made::RATE as f32;

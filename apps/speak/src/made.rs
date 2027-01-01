@@ -123,12 +123,16 @@ impl Voice {
         who: &str,
         speed: f32,
         steps: usize,
-    ) -> Result<Vec<f32>, String> {
+        waits: &dyn Fn() -> bool,
+    ) -> Result<Option<Vec<f32>>, String> {
         let mut all = vec![];
         for part in parts(text, MOST) {
-            all.extend(self.part(&part, lang, who, speed, steps)?)
+            match self.part(&part, lang, who, speed, steps, waits)? {
+                Some(sound) => all.extend(sound),
+                None => return Ok(None),
+            }
         }
-        Ok(all)
+        Ok(Some(all))
     }
     fn part(
         &self,
@@ -137,7 +141,8 @@ impl Voice {
         who: &str,
         speed: f32,
         steps: usize,
-    ) -> Result<Vec<f32>, String> {
+        waits: &dyn Fn() -> bool,
+    ) -> Result<Option<Vec<f32>>, String> {
         let who = self.who.get(who).ok_or("nobody speaks")?;
         let spelled = self.spelled(text, lang);
         let n = spelled.len();
@@ -174,6 +179,9 @@ impl Voice {
         let mask = Tensor::from_data(&[1, 1, pieces], vec![1_f32; pieces]);
         let all = Tensor::from_data(&[1], vec![steps as f32]);
         for step in 0..steps {
+            if !waits() {
+                return Ok(None);
+            }
             let step = Tensor::from_data(&[1], vec![step as f32]);
             drawn = run(
                 &self.draws,
@@ -193,7 +201,7 @@ impl Voice {
         let mut sound: Vec<f32> = sound.iter().copied().take(many).collect();
         trim(&mut sound);
         soften(&mut sound);
-        Ok(sound)
+        Ok(Some(sound))
     }
 }
 fn run(model: &Model, with: Vec<(&str, ValueOrView)>, want: &str) -> Result<Tensor<f32>, String> {
@@ -219,7 +227,6 @@ fn soften(sound: &mut [f32]) {
         sound[len - 1 - i] *= k
     }
 }
-/// A long text in pieces, cut where one would take a breath.
 /// The model is quiet for a while before and after what it says. How long it rests is not its to decide.
 fn trim(sound: &mut Vec<f32>) {
     let (before, after) = (RATE as usize * 30 / 1000, RATE as usize * 90 / 1000);
@@ -232,6 +239,7 @@ fn trim(sound: &mut Vec<f32>) {
     let first = sound.iter().position(heard).unwrap_or_default();
     sound.drain(..first.saturating_sub(before));
 }
+/// A long text in pieces, cut where one would take a breath.
 fn parts(text: &str, most: usize) -> Vec<String> {
     let mut out = vec![];
     let mut now = String::new();
