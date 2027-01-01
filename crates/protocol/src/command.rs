@@ -120,6 +120,8 @@ pub enum Command {
     AliasDrop { id: Text },
     Xvii { #[serde(skip_serializing_if = "no")] add: bool },
     Doctor { network: bool },
+    /// What could be asked now. With `used` one of them was clicked, and nothing comes back.
+    Ideas { #[serde(skip_serializing_if = "none")] used: Option<Text> },
     Notify { on: bool },
     Web(WebSet),
     Fence(FenceSet),
@@ -137,6 +139,9 @@ pub struct Send {
     /// `window`, `screenshot`, `clipboard`, `selection`…
     pub with: Vec<Text>,
     pub model: Text,
+    /// the folder a new chat works in
+    #[serde(skip_serializing_if = "none")]
+    pub project: Option<Text>,
     /// it goes on after what runs now
     pub followup: bool,
     #[serde(skip_serializing_if = "none")]

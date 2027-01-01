@@ -66,6 +66,7 @@ events! {
     ServerLook(ServerLook) = "mcp-look",
     Copies(Copies) = "copies",
     Doctor(Doctor) = "doctor",
+    Ideas(Vec<Idea>) = "ideas",
     Web(Told) = "web",
     Fence(FenceNow) = "fence",
     Link(Box<LinkNow>) = "link",

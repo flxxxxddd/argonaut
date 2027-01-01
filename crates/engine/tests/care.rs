@@ -83,3 +83,30 @@ fn handoff_is_reviewed_text_and_nothing_else() {
     }
     assert_eq!(std::fs::read(&path).unwrap(), before);
 }
+#[test]
+fn suggestions_are_looked_up_here_and_a_new_chat_begins_in_its_project() {
+    let server = Server::new("anthropic");
+    let home = server.root.path().join("app");
+    std::fs::create_dir(&home).unwrap();
+    let mut h = server.hub();
+    h.send(json!({"do":"ideas"}));
+    let all = h.wait("ideas");
+    assert_eq!(list(&all).len(), 6, "{all}");
+    for i in list(&all) {
+        assert!(
+            !s(&i["title"]).is_empty() && !s(&i["text"]).is_empty(),
+            "{i}"
+        );
+        assert!(s(&i["title"]).chars().count() <= 34, "{i}");
+    }
+    // no model was asked
+    assert!(server.rx.try_recv().is_err());
+    h.send(json!({"do":"ideas","used":"slow"}));
+    server.json(answer("hello"));
+    h.send(json!({"do":"send","chat":"","text":"hi","project":home}));
+    assert_eq!(h.wait("dialog")["project"], json!(home));
+    h.send(json!({"do":"send","chat":"","text":"hi","project":"/no/such/place"}));
+    assert_eq!(h.wait("back")["text"], "hi");
+    let used = read(server.root.path().join("state/argonaut/ideas.json")).unwrap();
+    assert_eq!(used["slow"]["n"], 1);
+}

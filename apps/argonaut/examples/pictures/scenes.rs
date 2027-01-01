@@ -10,7 +10,7 @@ pub fn begin() -> Vec<Value> {
     let model = |id: &str| json!({"id": id});
     vec![
         json!({"engine": 1, "compact": "auto"}),
-        json!({"hello": {"deltas": true, "tools": true, "shells": true, "v": 1}}),
+        json!({"hello": {"deltas": true, "tools": true, "shells": true, "ideas": true, "v": 1}}),
         json!({"config": {
             "model": "alias:smart",
             "stars": ["xvii/claude-sonnet-5-6"],
@@ -26,7 +26,64 @@ pub fn begin() -> Vec<Value> {
             "agent": {"limits": {"steps": 200}, "web": {"on": true}, "workers": {"on": true, "mode": "auto", "parallel": 3}, "fence": {"on": true, "net": false}}
         }}),
         json!({"chats": chats()}),
+        ideas(false),
     ]
+}
+/// What is worth a question: at first, and some time later.
+pub fn ideas(later: bool) -> Value {
+    let one = |id: &str, icon: &str, title: &str, detail: &str| json!({"id": id, "icon": icon, "title": title, "detail": detail, "text": title, "with": []});
+    let review = one("review", "eye", "review my changes", "12 files in argonaut");
+    let error = one(
+        "clip-error",
+        "alert-triangle",
+        "explain this error",
+        "it is in the clipboard",
+    );
+    let asks = json!({"id": "chat-c", "icon": "bell", "title": "Release notes for 0.3", "detail": "it waits for your answer", "chat": "c"});
+    let rest = [
+        one(
+            "disk",
+            "database",
+            "make room on the disk",
+            "41 GB left, 91% full",
+        ),
+        one(
+            "yesterday",
+            "history",
+            "where was I?",
+            "the last days in argonaut",
+        ),
+        one(
+            "updates",
+            "package",
+            "review updates",
+            "37 packages, what can break",
+        ),
+    ];
+    let mut all = vec![
+        asks,
+        if later {
+            one(
+                "failed",
+                "heartbeat",
+                "find the problem",
+                "bluetooth has failed",
+            )
+        } else {
+            error
+        },
+        review,
+    ];
+    all.extend(rest);
+    if later {
+        all[4] = one(
+            "sum",
+            "writing",
+            "sum up the day",
+            "from the commits in argonaut",
+        )
+    }
+    json!({"ideas": all})
 }
 fn chats() -> Vec<Value> {
     let at = |h: u64| now() - h * HOUR;

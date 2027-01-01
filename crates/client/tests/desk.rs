@@ -384,3 +384,43 @@ fn a_terminal_beside_the_chats_is_kept_by_the_engine() {
     assert!(r.desk.shells.is_empty() && r.desk.front().extra.is_empty());
     assert_eq!(r.desk.grid.len(), MOST - 1);
 }
+
+fn idea(id: &str) -> Value {
+    json!({"id":id,"title":id,"text":format!("about {id}"),"with":[],"project":"/p"})
+}
+#[test]
+fn an_empty_chat_asks_for_suggestions_and_they_keep_their_places() {
+    let mut r = Room::new();
+    r.hear(json!({"hello":{"tools":true,"deltas":true,"ideas":true}}));
+    // nobody looks at it yet
+    assert!(!r.names().iter().any(|n| n == "ideas"));
+    r.desk.watch(true);
+    assert!(r.names().iter().any(|n| n == "ideas"));
+    r.hear(json!({"ideas":[idea("a"), idea("b"), idea("c")]}));
+    assert!(!r.names().iter().any(|n| n == "ideas"));
+    r.hear(json!({"ideas":[idea("x"), idea("c"), idea("a")]}));
+    let now = r.desk.ideas.clone().unwrap();
+    let ids: Vec<_> = now.iter().map(|i| &*i.id).collect();
+    assert_eq!(ids, ["a", "x", "c"]);
+    // they are old after a while, and looked up again
+    r.later(100_000);
+    assert!(r.names().iter().any(|n| n == "ideas"));
+    // one is asked in the project it is about, and that it was useful is told
+    let front = r.desk.front;
+    r.desk.with(front, |t, d, now_| t.take_up(&now[1], d, now_));
+    let said = r.said();
+    let sent = said.iter().find(|c| c["do"] == "send").unwrap();
+    assert_eq!(sent["text"], "about x");
+    assert_eq!(sent["project"], "/p");
+    assert!(said.iter().any(|c| c["do"] == "ideas" && c["used"] == "x"));
+}
+#[test]
+fn a_suggestion_can_be_a_chat() {
+    let mut r = Room::new();
+    let front = r.desk.front;
+    let to = serde_json::from_value(json!({"id":"chat-aa","chat":"aa"})).unwrap();
+    r.desk.with(front, |t, d, now| t.take_up(&to, d, now));
+    let said = r.said();
+    assert!(said.iter().any(|c| c["do"] == "open" && c["chat"] == "aa"));
+    assert!(!said.iter().any(|c| c["do"] == "send"));
+}

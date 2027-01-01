@@ -45,6 +45,14 @@ impl Owner {
         }
         Ok(())
     }
+    pub(super) fn put_project(&self, chat: &mut V, path: &str) -> Result<(), String> {
+        let path = std::path::Path::new(path);
+        let root = Scope::project(&self.paths.home, path)?;
+        // Where the work is: narrower instructions may lie on the way.
+        chat["folder"] = json!(path.canonicalize().unwrap_or(root.clone()));
+        chat["project"] = json!(root);
+        Ok(())
+    }
     pub(super) fn project(&mut self, c: &V) -> io::Result<()> {
         let id = s(&c["chat"]);
         let Some(mut chat) = self.chats.items.get(id).cloned() else {
@@ -57,19 +65,8 @@ impl Owner {
             if s(&c["path"]).is_empty() {
                 remove(&mut chat, "project");
                 remove(&mut chat, "folder");
-            } else {
-                match Scope::project(&self.paths.home, std::path::Path::new(s(&c["path"]))) {
-                    Ok(root) => {
-                        // Where the work is: narrower instructions may lie on the way.
-                        chat["folder"] = json!(
-                            std::path::Path::new(s(&c["path"]))
-                                .canonicalize()
-                                .unwrap_or(root.clone())
-                        );
-                        chat["project"] = json!(root)
-                    }
-                    Err(e) => return emit(json!({"note":e})),
-                }
+            } else if let Err(e) = self.put_project(&mut chat, s(&c["path"])) {
+                return emit(json!({"note":e}));
             }
             if chat["project"] != self.chats.items[id]["project"] {
                 remove(&mut chat, "once");

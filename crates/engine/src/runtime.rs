@@ -2,6 +2,7 @@ mod care;
 mod checks;
 mod decide;
 mod effort;
+mod ideas;
 mod inspect;
 mod know;
 mod link;
@@ -61,6 +62,7 @@ enum Event {
     End,
     Checked(Reply),
     Link(link::Joined),
+    Ideas(u64, Box<crate::ideas::Facts>),
 }
 struct Owner {
     /// The client can take the changed end of a message instead of all of it.
@@ -84,6 +86,7 @@ struct Owner {
     short: Option<tokio::task::JoinHandle<()>>,
     queue: queue::Queue,
     link: link::Link,
+    ideas: ideas::Ideas,
     chats: chats::Chats,
     refreshing: bool,
     add_pending: bool,
@@ -299,7 +302,8 @@ impl Owner {
         if c["do"] == "hello" {
             self.deltas = c["deltas"] == true;
             self.typed = c["tools"] == true;
-            let mut hello = json!({"deltas":self.deltas,"tools":self.typed,"shells":true});
+            let mut hello =
+                json!({"deltas":self.deltas,"tools":self.typed,"shells":true,"ideas":true});
             if let Some(hub) = protocol::Hub::get() {
                 // One old window decides for all: everyone understands whole messages.
                 self.deltas = hub.deltas(protocol::asker(), self.deltas);
@@ -327,6 +331,7 @@ impl Owner {
             "web" => return self.online(&c),
             "fence" => return self.fence(&c),
             "link" => return self.linked(&c),
+            "ideas" => return self.ideas(&c),
             "schedules" => return self.schedules(&c),
             "mute" => {
                 if let Some(mut chat) = self.chats.items.get(s(&c["chat"])).cloned() {
@@ -520,6 +525,7 @@ pub fn serve(paths: Paths, detached: bool) -> io::Result<()> {
         short: None,
         queue: queue::Queue::default(),
         link: link::Link::default(),
+        ideas: ideas::Ideas::default(),
         chats: chats::Chats::load(&paths.state)?,
         refreshing: false,
         add_pending: false,
@@ -572,7 +578,7 @@ pub fn serve(paths: Paths, detached: bool) -> io::Result<()> {
             Event::Command(c) | Event::Prepared(c, ..) | Event::Planned(_, c, ..) => {
                 c["_window"].as_u64().unwrap_or(0)
             }
-            Event::Joined(id) => *id,
+            Event::Joined(id) | Event::Ideas(id, _) => *id,
             Event::Inspected(..) => owner.asked[0],
             Event::Found(..) => owner.asked[1],
             Event::Quick(..) => owner.asked[2],
@@ -647,6 +653,7 @@ pub fn serve(paths: Paths, detached: bool) -> io::Result<()> {
             }
             Event::Checked(r) => owner.checked(r)?,
             Event::Link(j) => owner.link_news(j)?,
+            Event::Ideas(_, facts) => owner.thought(*facts)?,
         }
         owner.link_step();
     }

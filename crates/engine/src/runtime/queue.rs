@@ -140,7 +140,15 @@ impl Owner {
             } else {
                 &c["model"]
             };
-            json!({"id":id,"created":millis(),"updated":millis(),"title":title,"pinned":false,"model":model,"messages":[]})
+            let mut chat = json!({"id":id,"created":millis(),"updated":millis(),"title":title,"pinned":false,"model":model,"messages":[]});
+            // one that begins in a project works there from the first question on
+            if !s(&c["project"]).is_empty()
+                && let Err(e) = self.put_project(&mut chat, s(&c["project"]))
+            {
+                discard();
+                return restore(&c, &e);
+            }
+            chat
         } else if let Some(chat) = self.chats.items.get(&id) {
             chat.clone()
         } else {

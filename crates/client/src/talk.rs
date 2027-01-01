@@ -7,8 +7,8 @@ use std::{
 
 use argonaut_protocol::{
     Answered, Changes, Command, Copies, Delta, Dialog, Event, ExportPreview, Given, Handoff,
-    Helped, Hooks, Inspect, Inspection, Instructions, Learned, LimitsNow, Memory, Message, Mode,
-    Parent, Part, PlanMore, Profiles, ReplyDraft, Role, Schedules, Screen, Send, ServerLook,
+    Helped, Hooks, Idea, Inspect, Inspection, Instructions, Learned, LimitsNow, Memory, Message,
+    Mode, Parent, Part, PlanMore, Profiles, ReplyDraft, Role, Schedules, Screen, Send, ServerLook,
     Servers, Skills, State, Text, Thinking, Todo, TodoList, Verify, View,
 };
 use serde_json::Value;
@@ -459,6 +459,8 @@ impl Talk {
             files: std::mem::take(&mut self.files),
             with,
             model: self.model.clone(),
+            project: (self.current.is_empty() && !self.project.is_empty())
+                .then(|| self.project.clone()),
             followup,
             mode: desk.typed.then_some(self.mode),
             effort: (!self.once.is_empty()).then(|| self.once.clone()),
@@ -470,6 +472,20 @@ impl Talk {
         self.save.start(now, 400);
         self.weigh(now);
         true
+    }
+    /// What an empty chat suggests: it is asked, or the chat it is about is opened.
+    pub fn take_up(&mut self, idea: &Idea, desk: &mut Shared, now: Instant) {
+        if !idea.chat.is_empty() {
+            return self.open(&idea.chat, desk);
+        }
+        let was = std::mem::replace(&mut self.project, idea.project.clone());
+        if self.send(&idea.text, Some(idea.with.clone()), desk, now) {
+            desk.tell(Command::Ideas {
+                used: Some(idea.id.clone()),
+            })
+        } else {
+            self.project = was
+        }
     }
     /// A command of the user, run at once and without the model. It hears of it with the next question.
     pub fn by_hand(&mut self, command: &str, desk: &mut Shared, now: Instant) -> bool {

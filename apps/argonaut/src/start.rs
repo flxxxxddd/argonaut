@@ -1,61 +1,88 @@
 //! A new chat: light, a greeting, and what one would ask most often.
-use argonaut_client::{protocol::Text, words::one_line};
+use argonaut_client::{
+    protocol::{Idea, Text},
+    words::one_line,
+};
 use argonaut_ui::{motion::Ease, motion::key, *};
 use gpui::{prelude::*, *};
 
 use crate::{column::Column, hands::Hands};
 
-struct Quick {
-    title: &'static str,
-    detail: &'static str,
-    icon: &'static str,
-    with: &'static [&'static str],
-    text: &'static str,
+/// For an engine that does not look around: always the same.
+fn always() -> Vec<Idea> {
+    [
+        (
+            "what slows it down",
+            "processes, memory, heat",
+            "cpu",
+            "",
+            "Look at what loads this computer right now (cpu, memory, temperature) and say briefly what stands out.",
+        ),
+        (
+            "find problems",
+            "failed services and errors",
+            "heartbeat",
+            "",
+            "Check failed services and recent errors in the system log. Say briefly what matters and what can be ignored. Do not change anything.",
+        ),
+        (
+            "review updates",
+            "what can break",
+            "package",
+            "updates",
+            "Which of these pending updates could break something or need a reboot? Short list.",
+        ),
+        (
+            "translate clipboard",
+            "russian or english",
+            "language",
+            "clipboard",
+            "Translate the clipboard text: into Russian if it is not Russian, otherwise into English. Reply with the translation only.",
+        ),
+        (
+            "explain clipboard",
+            "text, code or an error",
+            "clipboard",
+            "clipboard",
+            "Explain briefly what the clipboard text is or means.",
+        ),
+        (
+            "read screenshot",
+            "text from the image",
+            "text-recognition",
+            "screenshot",
+            "Write out all the text visible in this screenshot.",
+        ),
+    ]
+    .map(|(title, detail, icon, with, text)| Idea {
+        id: title.into(),
+        title: title.into(),
+        detail: detail.into(),
+        icon: icon.into(),
+        with: (!with.is_empty()).then(|| with.into()).into_iter().collect(),
+        text: text.into(),
+        ..Default::default()
+    })
+    .into()
 }
-const QUICK: [Quick; 6] = [
-    Quick {
-        title: "what slows it down",
-        detail: "processes, memory, heat",
-        icon: "cpu",
-        with: &[],
-        text: "Look at what loads this computer right now (cpu, memory, temperature) and say briefly what stands out.",
-    },
-    Quick {
-        title: "find problems",
-        detail: "failed services and errors",
-        icon: "heartbeat",
-        with: &[],
-        text: "Check failed services and recent errors in the system log. Say briefly what matters and what can be ignored. Do not change anything.",
-    },
-    Quick {
-        title: "review updates",
-        detail: "what can break",
-        icon: "package",
-        with: &["updates"],
-        text: "Which of these pending updates could break something or need a reboot? Short list.",
-    },
-    Quick {
-        title: "translate clipboard",
-        detail: "russian or english",
-        icon: "language",
-        with: &["clipboard"],
-        text: "Translate the clipboard text: into Russian if it is not Russian, otherwise into English. Reply with the translation only.",
-    },
-    Quick {
-        title: "explain clipboard",
-        detail: "text, code or an error",
-        icon: "clipboard",
-        with: &["clipboard"],
-        text: "Explain briefly what the clipboard text is or means.",
-    },
-    Quick {
-        title: "read screenshot",
-        detail: "text from the image",
-        icon: "text-recognition",
-        with: &["screenshot"],
-        text: "Write out all the text visible in this screenshot.",
-    },
-];
+/// So many places there are, also before the first of them is known.
+const PLACES: usize = 6;
+/// What stands in each place, and since when.
+type Seen = Vec<(Text, std::time::Instant)>;
+/// What is new in its place comes in, one after the other. The first ones come with the page.
+fn since(seen: &mut Seen, ideas: &[Idea], begun: std::time::Instant) {
+    let first = seen.is_empty();
+    let now = motion::now();
+    for (i, idea) in ideas.iter().enumerate() {
+        let at = if first { begun.max(now) } else { now };
+        match seen.get_mut(i) {
+            Some(was) if was.0 == idea.id => {}
+            Some(was) => *was = (idea.id.clone(), at),
+            None => seen.push((idea.id.clone(), at)),
+        }
+    }
+    seen.truncate(ideas.len())
+}
 
 fn hello(hour: i8) -> &'static str {
     match hour {
@@ -120,6 +147,12 @@ pub fn start(
             .map(|c| (c.id.clone(), one_line(&c.title))),
     );
     let met = host.met;
+    let open = |i: &&Idea| i.chat.is_empty() || desk.at(&i.chat).is_none();
+    let ideas: Vec<Idea> = match &desk.ideas {
+        Some(all) => all.iter().filter(open).cloned().collect(),
+        None if desk.thinks || !met => vec![],
+        None => always(),
+    };
     // the head and the composer take their part
     let room = high - 42. - 120.;
     let tall = room > 430.;
@@ -142,8 +175,14 @@ pub fn start(
         0.
     };
     let ready = trouble.is_empty();
+    let seen = window.use_keyed_state("ideas", cx, |_, _| Seen::new());
+    let came = seen.update(cx, |s, _| {
+        since(s, &ideas, at);
+        s.iter().map(|x| x.1).collect::<Vec<_>>()
+    });
+    let whole = if tall { 104. } else { 60. };
     let mut quick = vec![];
-    for (i, q) in QUICK.iter().enumerate() {
+    for (i, q) in ideas.iter().take(PLACES).enumerate() {
         let id = SharedString::from(format!("quick-{i}"));
         let hot = motion::is_hot(own(&id.clone().into(), window));
         let glow = motion::dye(
@@ -162,13 +201,18 @@ pub fn start(
             300.,
             Ease::Back(1.7),
         );
-        let send = to.does(move |t, d, now| {
-            let with = q.with.iter().map(|w| Text::from(*w)).collect();
-            t.send(q.text, Some(with), d, now);
-        });
+        let idea = q.clone();
+        let send = to.does(move |t, d, now| t.take_up(&idea, d, now));
+        // a chat is opened without a server too
+        let can = ready || !q.chat.is_empty();
+        let icon = if assets::has(&q.icon) {
+            &*q.icon
+        } else {
+            "sparkles"
+        };
         let one = tile(
             id,
-            Tile::new(l.card, l.round(20.)).enabled(ready),
+            Tile::new(l.card, l.round(20.)).enabled(can),
             window,
             cx,
             |d, _| {
@@ -186,12 +230,12 @@ pub fn start(
                                 .flex()
                                 .items_center()
                                 .justify_center()
-                                .child(icon_as(q.icon, 18., ink, big, 0.)),
+                                .child(icon_as(icon, 18., ink, big, 0.)),
                         )
                     })
-                    .child(label(q.title).text_size(u(14.)))
+                    .child(said(q.title.to_string()).text_size(u(14.)))
                     .child(
-                        label(q.detail)
+                        said(q.detail.to_string())
                             .text_size(u(12.))
                             .font_weight(FontWeight::MEDIUM)
                             .text_color(l.muted),
@@ -199,9 +243,22 @@ pub fn start(
             },
         )
         .w_full()
-        .h(u(if tall { 104. } else { 60. }))
-        .when(ready, |d| d.on_click(send));
-        quick.push(arrive(at).index(i + 3).from(34.).small(0.95).wrap(one))
+        .h(u(whole))
+        .when(can, |d| d.on_click(send));
+        // the first ones come after the greeting
+        let after = if came[i] <= at { i + 3 } else { i };
+        quick.push(
+            arrive(came[i])
+                .index(after)
+                .from(34.)
+                .small(0.95)
+                .wrap(one)
+                .into_any_element(),
+        )
+    }
+    // the place is kept until they are known, so the greeting does not jump
+    while quick.len() < PLACES {
+        quick.push(div().w_full().h(u(whole)).into_any_element())
     }
     let mut rows = vec![];
     let mut quick = quick.into_iter();
@@ -392,6 +449,25 @@ mod tests {
         assert_eq!(hello(5), "good morning");
         assert_eq!(hello(12), "good afternoon");
         assert_eq!(hello(23), "good evening");
+    }
+    #[test]
+    fn what_stays_does_not_come_again() {
+        let begun = motion::now();
+        let of = |ids: &[&str]| {
+            let one = |id: &&str| Idea {
+                id: (*id).into(),
+                ..Default::default()
+            };
+            ids.iter().map(one).collect::<Vec<_>>()
+        };
+        let mut seen = Seen::new();
+        since(&mut seen, &of(&["a", "b", "c"]), begun);
+        let was = seen.clone();
+        std::thread::sleep(std::time::Duration::from_millis(2));
+        since(&mut seen, &of(&["a", "x"]), begun);
+        assert_eq!(seen.len(), 2);
+        assert_eq!(seen[0], was[0]);
+        assert!(&*seen[1].0 == "x" && seen[1].1 > was[1].1);
     }
     #[test]
     fn short_names_are_whole_and_long_ones_share() {

@@ -490,6 +490,8 @@ mod unix {
         if wants("start") {
             let mut s = Set::new(&dir, 1280., 860.);
             s.feed(scenes::begin()).wait(1200).save("start");
+            s.feed([scenes::ideas(true)]).wait(150).save("start-turns");
+            s.wait(700).save("start-later");
             s.s.keys("h e l l o");
             s.wait(500).save("start-written");
         }

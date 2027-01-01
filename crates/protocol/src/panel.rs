@@ -566,8 +566,24 @@ wire! {
         pub tools: bool,
         /// it knows `shell` and `shell-open`
         pub shells: bool,
+        /// it knows what could be asked now
+        pub ideas: bool,
         pub v: Option<u64>,
         pub at: Option<Place>,
+    }
+    /// Something that could be asked now.
+    pub struct Idea {
+        pub id: Text,
+        pub icon: Text,
+        pub title: Text,
+        pub detail: Text,
+        /// the question, and what goes along with it
+        pub text: Text,
+        pub with: Vec<Text>,
+        /// the folder it is about
+        pub project: Text,
+        /// it is no question: this chat is opened
+        pub chat: Text,
     }
     pub struct Place {
         pub epoch: Text,

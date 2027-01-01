@@ -2,12 +2,12 @@
 use std::{
     ops::{Deref, DerefMut},
     sync::Arc,
-    time::Instant,
+    time::{Duration, Instant},
 };
 
 use argonaut_protocol::{
-    Command, Config, Event, FenceNow, Found, Health as Row_, Line, LinkNow, Linking, Quick, Row,
-    ServerCheck, Text, Told,
+    Command, Config, Event, FenceNow, Found, Health as Row_, Idea, Line, LinkNow, Linking, Quick,
+    Row, ServerCheck, Text, Told,
 };
 
 use crate::{
@@ -69,6 +69,12 @@ pub struct Shared {
     pub linking: Linking,
     pub web: Option<Told>,
     pub health: Option<Health>,
+    /// the engine knows what could be asked now
+    pub thinks: bool,
+    /// what an empty chat suggests. One that is there keeps its place as long as it makes sense.
+    pub ideas: Option<Vec<Idea>>,
+    /// when they were asked for
+    thought: Option<Instant>,
     /// the page with the chats is in front of the eyes
     pub watched: bool,
     /// no notices at all
@@ -154,6 +160,26 @@ impl DerefMut for Desk {
         &mut self.shared
     }
 }
+/// For so long suggestions are good.
+const THOUGHT: Duration = Duration::from_secs(90);
+/// New suggestions take the places of those that are gone, so nothing moves away under the pointer.
+fn settled(was: Option<Vec<Idea>>, mut new: Vec<Idea>) -> Vec<Idea> {
+    let mut out: Vec<Option<Idea>> = was
+        .unwrap_or_default()
+        .into_iter()
+        .map(|old| {
+            let i = new.iter().position(|n| n.id == old.id)?;
+            Some(new.remove(i))
+        })
+        .collect();
+    let mut new = new.into_iter();
+    for place in &mut out {
+        if place.is_none() {
+            *place = new.next()
+        }
+    }
+    out.into_iter().flatten().chain(new).collect()
+}
 /// Nobody else has made this one.
 fn fresh_id() -> String {
     use std::hash::{BuildHasher, Hasher, RandomState};
@@ -181,6 +207,9 @@ impl Desk {
                 linking: Default::default(),
                 web: None,
                 health: None,
+                thinks: false,
+                ideas: None,
+                thought: None,
                 watched: false,
                 quiet: false,
                 front: TalkId(0),
@@ -564,7 +593,11 @@ impl Desk {
                     t.reconfigure(d, now)
                 }
             }
-            Event::Hello(h) => (d.typed, d.shells_too) = (h.tools, h.shells),
+            Event::Hello(h) => {
+                (d.typed, d.shells_too, d.thinks) = (h.tools, h.shells, h.ideas);
+                d.thought = None
+            }
+            Event::Ideas(new) => d.ideas = Some(settled(d.ideas.take(), new)),
             Event::Config(c) => {
                 d.config = Arc::new(*c);
                 if !d.config.agent.compact.is_empty() {
@@ -721,6 +754,16 @@ impl Desk {
         }
         if !self.shared.typed {
             return;
+        }
+        let empty = |t: &Talk| t.current.is_empty() && !t.sent() && !t.comes();
+        let d = &mut self.shared;
+        // they are old, or a new chat has just begun
+        let old = d
+            .thought
+            .is_none_or(|at| now.saturating_duration_since(at) > THOUGHT);
+        if d.thinks && d.watched && old && self.talks.iter().any(empty) {
+            d.thought = Some(now);
+            d.tell(Command::Ideas { used: None })
         }
         // the engine stays quiet about chats that are being looked at
         let is = (

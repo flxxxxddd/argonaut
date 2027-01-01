@@ -53,7 +53,7 @@ window   {"do":"send","chat":"","text":"why is it slow?","files":[],"with":[],"m
 engine   {"chats":[…]}  {"live":{…}}  {"delta":{…}}  {"delta":{…}}  …  {"message":{…}}
 ```
 
-An empty `chat` makes a new one. `live` is the answer as it stands, `delta` is what was added, and `message` is the whole
+An empty `chat` makes a new one, and `project` is then the folder it works in. `live` is the answer as it stands, `delta` is what was added, and `message` is the whole
 of it when it is over. An answer is a list of `parts`: `text`, `thinking`, `tool`, `image`.
 
 A `tool` part has a `state`:
@@ -85,6 +85,13 @@ come as `terminal` with an empty `chat` and the `id` as `step`, and it takes `te
 same way. `ended` says that it is gone. `shell-close` ends it with all that runs in it. A question takes its last screens
 along with `"with":["shell:ID"]`.
 
+### What could be asked
+
+`{"do":"ideas"}` is answered with at most six suggestions for an empty chat, the most urgent first, by an engine that said
+`"ideas":true` in its `hello`. It looks at this computer and the chats for them and asks no model. What a window sends
+when one is clicked is in it: `text`, `with` and `project`, or `chat`, one to open. `{"do":"ideas","used":"ID"}` tells that
+it was of use, and it comes sooner from then on.
+
 ### How full it is
 
 `inspection` says what the next request would take along. Its `view` is the earlier part as the model sees it, if it is
@@ -105,6 +112,7 @@ pieces that are told and not used yet.
 | what runs beside | `verify` `hooks` `schedules` `mcp` `workers` `helper` |
 | settings | `provider` `check` `fetch` `alias` `star` `model` `effort` `web` `fence` `link` `doctor` |
 | a few words without a chat | `quick` |
+| what could be asked now | `ideas` |
 
 A command that shows something and one that changes it are often the same: without the field that changes something it only
 answers what is there.
