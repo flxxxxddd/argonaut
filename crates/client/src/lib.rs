@@ -7,6 +7,7 @@ mod desk;
 pub mod grid;
 pub mod keys;
 pub mod names;
+pub mod palette;
 pub mod slash;
 mod talk;
 mod wire;

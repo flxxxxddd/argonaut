@@ -59,6 +59,18 @@ const ROWS: &[(&str, &str, &str)] = &[
 ];
 const MOST: usize = 11;
 
+/// Everything there is for the palette: the name, its page, the row when it is one, and other words.
+pub fn all() -> Vec<(&'static str, &'static str, Option<&'static str>, String)> {
+    let pages = PAGES
+        .iter()
+        .map(|p| (p.name, p.name, None, format!("{} {}", p.about, p.words)));
+    let rows = ROWS
+        .iter()
+        .filter(|r| r.0 != r.1)
+        .map(|r| (r.0, r.1, Some(r.0), r.2.to_owned()));
+    pages.chain(rows).collect()
+}
+
 pub fn hits(words: &str) -> Vec<Hit> {
     let words = words.trim().to_lowercase();
     if words.is_empty() {

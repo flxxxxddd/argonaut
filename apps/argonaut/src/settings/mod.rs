@@ -3,7 +3,7 @@ mod agent;
 mod appearance;
 mod automation;
 mod chats;
-mod find;
+pub(crate) mod find;
 mod hooks;
 mod keys;
 mod link;

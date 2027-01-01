@@ -307,7 +307,7 @@ impl Chats {
             .values()
             .map(|c| {
                 let msgs = list(&c["messages"]);
-                let mut row = pick(c, &["id", "title", "updated", "pinned", "model"]);
+                let mut row = pick(c, &["id", "title", "updated", "pinned", "model", "project"]);
                 row["count"] = json!(msgs.iter().filter(|m| m["role"] == "user").count());
                 if let Some(from) = c["link"]["from"].as_str() {
                     row["from"] = json!(from)

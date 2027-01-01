@@ -57,6 +57,8 @@ wire! {
         pub busy: bool,
         pub asks: bool,
         pub pinned: bool,
+        /// the folder it works in
+        pub project: Text,
         /// the other computer that has written last
         pub from: Text,
     }

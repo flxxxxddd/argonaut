@@ -88,8 +88,8 @@ pub fn ideas(later: bool) -> Value {
 fn chats() -> Vec<Value> {
     let at = |h: u64| now() - h * HOUR;
     vec![
-        json!({"id": "a", "title": "Why the engine does not build", "updated": at(0), "count": 6, "busy": false}),
-        json!({"id": "b", "title": "A plan for the new parser", "updated": at(1), "count": 4, "pinned": true}),
+        json!({"id": "a", "title": "Why the engine does not build", "updated": at(0), "count": 6, "busy": false, "project": "/home/me/projects/argonaut"}),
+        json!({"id": "b", "title": "A plan for the new parser", "updated": at(1), "count": 4, "pinned": true, "project": "/home/me/projects/parser"}),
         json!({"id": "c", "title": "Release notes for 0.3", "updated": at(3), "count": 12, "asks": true}),
         json!({"id": "d", "title": "Which index does this query use", "updated": at(26), "count": 2, "from": "macbook"}),
         json!({"id": "e", "title": "Перевести письмо", "updated": at(80), "count": 2}),

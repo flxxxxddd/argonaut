@@ -495,6 +495,20 @@ mod unix {
             s.s.keys("h e l l o");
             s.wait(500).save("start-written");
         }
+        if wants("palette") {
+            let mut s = Set::new(&dir, 1280., 900.);
+            s.feed(scenes::begin()).feed([scenes::finished()]).wait(900);
+            s.s.keys("ctrl-p");
+            s.wait(110).save("palette-comes").wait(700).save("palette");
+            s.types("model").wait(600).save("palette-finds");
+            s.s.keys("down down");
+            s.wait(300).save("palette-down");
+            s.s.keys("escape");
+            s.wait(500).s.keys("ctrl-p");
+            s.types("argon").wait(600).save("palette-folder");
+            s.s.keys("enter");
+            s.wait(1400).save("palette-in");
+        }
         if want.iter().any(|w| w == "pace") {
             pace(&dir)
         }

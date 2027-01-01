@@ -15,6 +15,7 @@ pub mod host;
 mod menus;
 pub mod models;
 pub mod page;
+pub mod palette;
 pub mod pane;
 mod parts;
 pub mod prefs;

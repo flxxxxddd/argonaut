@@ -4,6 +4,7 @@ use argonaut_client::{
     Said, Scope, TalkId,
     grid::{Seat, Side as To},
     keys::{self, Keys},
+    palette::{Go, Hit},
     protocol::{Command, ExportPreview, MemoryAct, Mode, Text},
 };
 use argonaut_ui::{motion::Ease, motion::key, *};
@@ -14,6 +15,7 @@ use crate::{
     column::Column,
     floor::Floor,
     host::Host,
+    palette::Palette,
     pane::Pane,
     settings::Settings,
     side::Side,
@@ -54,6 +56,7 @@ pub struct Page {
     lately: &'static str,
     beside: Entity<Side>,
     pub settings: Option<Entity<Settings>>,
+    pub palette: Option<Entity<Palette>>,
     /// the settings while they go
     left: Option<Entity<Settings>>,
     /// files hang over the window
@@ -114,6 +117,7 @@ impl Page {
             lately: "chat",
             beside,
             settings: None,
+            palette: None,
             left: None,
             drops: false,
             pulse: Pulse::default(),
@@ -433,11 +437,19 @@ impl Page {
         if window.context_stack().iter().any(|c| c.contains("Taking")) {
             return;
         }
+        let keys = &self.host.read(cx).keys;
+        // the palette is over everything, and only its own shortcut is heard through it
+        if self.palette.as_ref().is_some_and(|p| p.read(cx).open) {
+            if keys.find(&pressed(&e.keystroke, keys.mac())) == Some("palette") {
+                self.shut_palette(true, window, cx);
+                cx.stop_propagation()
+            }
+            return;
+        }
         let inside = window
             .context_stack()
             .iter()
             .any(|c| c.contains("Terminal"));
-        let keys = &self.host.read(cx).keys;
         let chord = pressed(&e.keystroke, keys.mac());
         let id = match inside {
             true => within(&chord, keys),
@@ -477,7 +489,9 @@ impl Page {
         let several = self.several(cx);
         let here = self.here(window, cx);
         // what belongs to the chats is not behind the settings
-        if self.settings.is_some() && !matches!(id, "settings" | "list" | "close" | "stop") {
+        if self.settings.is_some()
+            && !matches!(id, "settings" | "list" | "close" | "stop" | "palette")
+        {
             self.settings = None;
             cx.notify()
         }
@@ -548,6 +562,7 @@ impl Page {
                 self.command("stop", "", window, cx)
             }
             "list" => self.toggle_list(window, cx),
+            "palette" => self.open_palette(window, cx),
             "find" => self.find(window, cx),
             "side" => self.aside(window, cx),
             "terminal" => self.cross(window, cx),
@@ -613,6 +628,126 @@ impl Page {
             self.drawer = !self.drawer
         }
         cx.notify()
+    }
+
+    // ── the palette ──
+    pub fn open_palette(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.close_pane(cx);
+        self.palette = Some(Palette::new(self.host.clone(), self, window, cx));
+        cx.notify()
+    }
+    /// `home`: one goes on where one was.
+    pub fn shut_palette(&mut self, home: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(p) = &self.palette {
+            p.update(cx, |p, cx| {
+                p.open = false;
+                cx.notify()
+            })
+        }
+        match &self.settings {
+            Some(s) if home => window.focus(&s.focus_handle(cx), cx),
+            _ if home => self.home(window, cx),
+            _ => {}
+        }
+        cx.notify()
+    }
+    /// What was picked in the palette happens, and it goes.
+    pub fn picked(
+        &mut self,
+        hit: Hit,
+        words: &str,
+        beside: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !hit.off.is_empty() {
+            return;
+        }
+        self.shut_palette(false, window, cx);
+        if !matches!(hit.go, Go::Setting(..) | Go::Key("settings")) {
+            self.settings = None
+        }
+        self.home(window, cx);
+        // a chat that is not empty stays where it is
+        let fresh = |p: &mut Self, w: &mut Window, cx: &mut Context<Self>| {
+            let used = |t: &argonaut_client::Talk| !t.current.is_empty() || t.sent();
+            match beside {
+                true => p.more("", w, cx),
+                false if used(p.host.read(cx).desk.front()) => p.command("new", "", w, cx),
+                false => {}
+            }
+        };
+        match hit.go {
+            Go::Key(id) => {
+                self.does(id, "", window, cx);
+            }
+            Go::Slash(name) => self.command(name, "", window, cx),
+            Go::Chat(id) if beside => self.more(&id, window, cx),
+            Go::Chat(id) => self.open(&id, cx),
+            Go::Model(id) => self.chat(cx, |t, d, now| t.pick(&id, d, now)),
+            Go::Folder(path) => {
+                fresh(self, window, cx);
+                self.chat(cx, |t, d, now| t.work_in(&path, d, now))
+            }
+            Go::Setting(page, Some(row)) => self.setting(page, row, window, cx),
+            Go::Setting(page, None) => self.settings(page, window, cx),
+            Go::Ask => {
+                fresh(self, window, cx);
+                self.chat(cx, |t, d, now| {
+                    t.send(words, None, d, now);
+                })
+            }
+        }
+        cx.notify()
+    }
+    /// It comes down a little, over everything else.
+    fn over_all(
+        &mut self,
+        k: u64,
+        l: &Look,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        let palette = self.palette.clone()?;
+        let open = palette.read(cx).open;
+        let rise = motion::rise(
+            key((k, "palette", palette.entity_id())),
+            open,
+            (300., Ease::Back(1.1)),
+            (150., Ease::In),
+        );
+        if !open && rise <= 0. {
+            self.palette = None;
+            return None;
+        }
+        let (wide, high) = crate::frame::room(window);
+        let w = 640f32.min(wide - 32.);
+        let size = 0.95 + 0.05 * rise;
+        let top = (high * 0.12).min(110.) - 16. * (1. - rise);
+        Some(
+            div()
+                .absolute()
+                .inset_0()
+                .child(
+                    div()
+                        .id("beside-palette")
+                        .absolute()
+                        .inset_0()
+                        .when(open, |d| d.occlude())
+                        .child(veil(rise.clamp(0., 1.), l))
+                        .on_click(cx.listener(|p, _, w, cx| p.shut_palette(true, w, cx))),
+                )
+                .child(
+                    div()
+                        .absolute()
+                        .left(u((wide - w * size) / 2.))
+                        .top(u(top))
+                        .w(u(w * size))
+                        .opacity((rise * 1.6).clamp(0., 1.))
+                        .child(scaled(size, palette)),
+                )
+                .into_any_element(),
+        )
     }
 
     // ── panels: what belongs to the next question grows out of its button, the rest opens on the side ──
@@ -788,6 +923,7 @@ impl Page {
             _ if is(&["beside", "below", "terminal"]) && d.full() => {
                 "there is no room for one more"
             }
+            _ if name == "back" && !d.may_go_back() => "nothing was closed here",
             _ if name == "close" && d.talks.len() == 1 => "it is the only chat",
             _ if name == "zoom" && d.grid.len() == 1 => "it is the only one",
             _ if name == "free" && t.mode != Mode::Free && !t.may_be_free(d) => {
@@ -1066,6 +1202,7 @@ impl Render for Page {
         let shelf = self.shelf(k, wide, &l, cx);
         let drop = self.hole(k, &l);
         let held = self.hanging_on(k, window, cx);
+        let palette = self.over_all(k, &l, window, cx);
         let open = self.settings.is_some();
         let set = motion::go_from(
             key((k, "settings")),
@@ -1134,6 +1271,7 @@ impl Render for Page {
                         .child(s),
                 )
             }))
+            .children(palette)
             .children(drop)
             .children(held)
             .child(self.pulse.end());

@@ -473,6 +473,18 @@ impl Talk {
         self.weigh(now);
         true
     }
+    /// The folder it works in. A chat that is not there yet takes it along with its first question.
+    pub fn work_in(&mut self, path: &str, desk: &mut Shared, now: Instant) {
+        if self.current.is_empty() && desk.thinks {
+            self.project = path.into();
+            self.weigh(now)
+        } else {
+            desk.tell(Command::Project {
+                chat: self.current.clone(),
+                path: path.into(),
+            })
+        }
+    }
     /// What an empty chat suggests: it is asked, or the chat it is about is opened.
     pub fn take_up(&mut self, idea: &Idea, desk: &mut Shared, now: Instant) {
         if !idea.chat.is_empty() {
