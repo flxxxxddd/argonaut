@@ -6,6 +6,7 @@ mod ideas;
 mod inspect;
 mod know;
 mod link;
+mod named;
 mod pieces;
 mod purse;
 mod queue;
@@ -64,6 +65,7 @@ enum Event {
     Checked(Reply),
     Link(link::Joined),
     Ideas(u64, Box<crate::ideas::Facts>),
+    Named(u64, V, Option<crate::mentions::Listing>),
 }
 struct Owner {
     /// The client can take the changed end of a message instead of all of it.
@@ -89,6 +91,9 @@ struct Owner {
     link: link::Link,
     ideas: ideas::Ideas,
     ledger: spending::Ledger,
+    /// the files of the project that was asked about last; while they are read, who waits for them
+    listing: Option<crate::mentions::Listing>,
+    lists: Option<Option<V>>,
     chats: chats::Chats,
     refreshing: bool,
     add_pending: bool,
@@ -335,6 +340,7 @@ impl Owner {
             "link" => return self.linked(&c),
             "ideas" => return self.ideas(&c),
             "spending" => return self.spending(&c),
+            "paths" => return self.nameable(&c),
             "tiles" => {
                 let of = |id: &V| self.chats.items.get(s(id)).map(tiles::tile);
                 let tiles: Vec<_> = list(&c["chats"]).iter().take(60).filter_map(of).collect();
@@ -541,6 +547,8 @@ pub fn serve(paths: Paths, detached: bool) -> io::Result<()> {
         link: link::Link::default(),
         ideas: ideas::Ideas::default(),
         ledger: spending::Ledger::load(&paths.state),
+        listing: None,
+        lists: None,
         chats: chats::Chats::load(&paths.state)?,
         refreshing: false,
         add_pending: false,
@@ -593,7 +601,7 @@ pub fn serve(paths: Paths, detached: bool) -> io::Result<()> {
             Event::Command(c) | Event::Prepared(c, ..) | Event::Planned(_, c, ..) => {
                 c["_window"].as_u64().unwrap_or(0)
             }
-            Event::Joined(id) | Event::Ideas(id, _) => *id,
+            Event::Joined(id) | Event::Ideas(id, _) | Event::Named(id, ..) => *id,
             Event::Inspected(..) => owner.asked[0],
             Event::Found(..) => owner.asked[1],
             Event::Quick(..) => owner.asked[2],
@@ -670,6 +678,7 @@ pub fn serve(paths: Paths, detached: bool) -> io::Result<()> {
             Event::Checked(r) => owner.checked(r)?,
             Event::Link(j) => owner.link_news(j)?,
             Event::Ideas(_, facts) => owner.thought(*facts)?,
+            Event::Named(_, answer, l) => owner.listed(answer, l)?,
         }
         owner.link_step();
     }

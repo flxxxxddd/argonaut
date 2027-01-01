@@ -8,13 +8,12 @@ use std::{
 use argonaut_client::{
     Shared, Talk, TalkId,
     protocol::{Command, Role, Text},
-    slash::Slash,
 };
 use argonaut_ui::{area::Area, area::AreaEvent, motion::Ease, motion::key, prose::prose, *};
 use gpui::{prelude::*, *};
 
 use crate::{
-    composer::Foot,
+    composer::{Foot, slash::Offer},
     dock::Dock,
     hands::Hands,
     host::Host,
@@ -38,7 +37,7 @@ pub struct Column {
     pub foot: Foot,
     pub dock: Dock,
     pub ear: Entity<Ear>,
-    pub(crate) offered: Vec<&'static Slash>,
+    pub(crate) offered: Vec<Offer>,
 
     // ── the talk ──
     pub list: ListState,

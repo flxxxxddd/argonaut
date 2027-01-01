@@ -540,6 +540,21 @@ mod unix {
             s.wait(300).save("tiles-chosen").s.keys("enter");
             s.wait(140).save("tiles-go");
         }
+        if wants("files") {
+            let mut s = Set::new(&dir, 1180., 720.);
+            s.feed(scenes::begin()).feed([scenes::finished()]).wait(900);
+            s.types("why does @").wait(60);
+            s.feed([scenes::paths("")]).wait(110).save("files-come");
+            s.wait(500).save("files-first");
+            s.types("comp").wait(60);
+            s.feed([scenes::paths("comp")]);
+            s.s.keys("down");
+            s.wait(500).save("files");
+            s.s.keys("enter");
+            s.types("open twice? see @\"my notes.md\" too").wait(500);
+            s.save("files-named");
+            s.feed([scenes::with_files()]).wait(900).save("files-sent");
+        }
         if wants("usage") {
             let mut s = Set::new(&dir, 1280., 860.);
             s.feed(scenes::begin()).feed(scenes::many(false)).wait(900);

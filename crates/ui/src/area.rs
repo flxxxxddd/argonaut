@@ -52,10 +52,13 @@ pub struct Area {
     secret: bool,
     mono: bool,
     asks: bool,
+    /// parts of the text that stand out
+    marks: Option<Marks>,
     scroll: ScrollHandle,
     _beat: Task<()>,
     _subs: Vec<Subscription>,
 }
+pub type Marks = fn(&str) -> Vec<Range<usize>>;
 impl EventEmitter<AreaEvent> for Area {}
 
 const DOT: char = '•';
@@ -114,6 +117,7 @@ impl Area {
             secret: false,
             mono: false,
             asks: false,
+            marks: None,
             scroll: ScrollHandle::new(),
             _beat: beat,
             _subs: subs,
@@ -140,6 +144,11 @@ impl Area {
     /// it takes more than text: it asks for the clipboard instead of pasting
     pub fn asks(mut self) -> Self {
         self.asks = true;
+        self
+    }
+    /// What it finds in the text gets the colour of the accent.
+    pub fn marks(mut self, f: Marks) -> Self {
+        self.marks = Some(f);
         self
     }
     pub fn hinted(mut self, hint: impl Into<SharedString>) -> Self {
@@ -187,6 +196,12 @@ impl Area {
     /// over what is picked, or where one writes
     pub fn insert(&mut self, t: &str, cx: &mut Context<Self>) {
         self.put(self.sel.clone(), t, cx)
+    }
+    /// A part of it becomes something else, and one writes on behind it.
+    pub fn swap(&mut self, r: Range<usize>, t: &str, cx: &mut Context<Self>) {
+        if self.text.get(r.clone()).is_some() {
+            self.put(r, t, cx)
+        }
     }
     /// words that were said: with a space before them when there is none
     pub fn append(&mut self, t: &str, cx: &mut Context<Self>) {
@@ -629,37 +644,47 @@ impl Body {
         if s.mono {
             font = gpui::font(l.mono.clone())
         }
+        let marks = match s.marks.filter(|_| !s.secret && !s.mono) {
+            Some(f) => f(&text),
+            None => vec![],
+        };
         let (mut rows, mut from, mut top) = (vec![], 0, px(0.));
         for line in text.split('\n') {
-            let run = |len, underline| TextRun {
-                len,
-                font: font.clone(),
-                color: l.fg,
-                background_color: None,
-                underline,
-                strikethrough: None,
-            };
             // what is being put together has a line under it
             let marked = s.marked.as_ref().and_then(|m| {
                 let (a, z) = (m.start.max(from), m.end.min(from + line.len()));
                 (a < z && !s.secret).then(|| a - from..z - from)
             });
-            let runs = match marked {
-                Some(m) => vec![
-                    run(m.start, None),
-                    run(
-                        m.len(),
-                        Some(UnderlineStyle {
-                            color: Some(l.accent),
-                            thickness: px(1.),
-                            wavy: false,
-                        }),
-                    ),
-                    run(line.len() - m.end, None),
-                ],
-                None => vec![run(line.len(), None)],
+            // the text is cut where something begins or ends
+            let here = |r: &Range<usize>| {
+                let (a, z) = (r.start.max(from), r.end.min(from + line.len()));
+                (a < z).then(|| a - from..z - from)
             };
-            let runs: Vec<_> = runs.into_iter().filter(|r| r.len > 0).collect();
+            let marks: Vec<_> = marks.iter().filter_map(here).collect();
+            let mut cuts = vec![0, line.len()];
+            cuts.extend(marks.iter().chain(&marked).flat_map(|r| [r.start, r.end]));
+            cuts.sort_unstable();
+            cuts.dedup();
+            let runs = cuts.windows(2).map(|w| {
+                let within = |r: &Range<usize>| r.start <= w[0] && w[1] <= r.end;
+                TextRun {
+                    len: w[1] - w[0],
+                    font: font.clone(),
+                    color: if marks.iter().any(within) {
+                        l.accent
+                    } else {
+                        l.fg
+                    },
+                    background_color: None,
+                    underline: marked.as_ref().is_some_and(within).then(|| UnderlineStyle {
+                        color: Some(l.accent),
+                        thickness: px(1.),
+                        wavy: false,
+                    }),
+                    strikethrough: None,
+                }
+            });
+            let runs: Vec<_> = runs.collect();
             if let Ok(x) =
                 w.text_system()
                     .shape_text(line.to_string().into(), font_size, &runs, wide, None)

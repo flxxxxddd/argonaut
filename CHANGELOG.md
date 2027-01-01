@@ -23,6 +23,9 @@ The format is that of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), 
   been written: 3 × War and Peace, perhaps. Point at anything for its numbers.
 - A limit for a month, on the same page. It is told at 80% and when it is reached, and if you want, nothing new begins after
   it. A server that does not say its prices is counted by the public ones.
+- `@` names a file in a question: a few letters find it, `comp` or the first ones of each part, and tab goes into a folder.
+  Its text goes along at once, `@src/main.rs:10-40` takes some lines only, and pictures and documents go as they are. With
+  `~/` or `/` it is any file you pick. Files with keys never go along by their name.
 - A new chat can begin in a folder: the button under the greeting, or the palette. It used to take a first question.
 - An empty chat suggests what makes sense now: a service that has failed, a full disk, changes in the project you worked in
   last, an error or a picture in the clipboard, a chat that waits for you, what you ask often. All of that is looked up on

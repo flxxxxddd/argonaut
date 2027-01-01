@@ -91,6 +91,16 @@ A window has all that was said, but not what the steps have printed. `{"do":"see
 `{"sought":{"chat":…,"q":…,"steps":[{"step":ID,"n":3}]}}`: the steps whose output or change has these words, and how
 often. Small and large letters are the same, and so are all blanks.
 
+### Files by their names
+
+`@src/main.rs` in a question is a file of the project, `@src/main.rs:10-40` some of its lines, `@"my notes.md"` one with
+blanks. `{"do":"paths","chat":…,"q":"mai"}` is answered with `{"paths":{"chat":…,"q":…,"found":[{"path":…}]}}`, the best
+first: a folder ends with `/`, `near` is one the chat has worked with, and what is `outside` of the project is found where
+`q` begins with `/`, `~` or `..`. An older answer may be left out when another question follows.
+
+What is named goes along when the question is sent, up to 60 000 letters of each. A file outside of the project only does
+when the window says with `named` that it was picked by hand, and a file that holds keys never does.
+
 ### Many at once
 
 `{"do":"tiles","chats":[ID,…]}` is answered with `tiles`, a few words about each: `does` is `thinks`, `writes`, `runs`,
@@ -126,7 +136,7 @@ pieces that are told and not used yet.
 
 | | Commands |
 |:--|:--|
-| chats | `open` `rename` `pin` `mute` `delete` `wipe` `find` `seek` `tiles` `fork` `project` `trust` `mode` |
+| chats | `open` `rename` `pin` `mute` `delete` `wipe` `find` `seek` `paths` `tiles` `fork` `project` `trust` `mode` |
 | while it works | `stop` `pause` `resume` `limits` `terminal` `terminal-input` `terminal-size` |
 | by hand | `shell` `shell-open` `shell-close` |
 | what was changed | `changes` `undo` `copies` `export` `handoff` |

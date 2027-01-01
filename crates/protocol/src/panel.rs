@@ -581,6 +581,20 @@ wire! {
         pub q: Text,
         pub steps: Vec<Printed>,
     }
+    /// what can be named with an `@` for these letters, the best first
+    pub struct Paths {
+        pub chat: Text,
+        pub q: Text,
+        pub found: Vec<Path>,
+    }
+    pub struct Path {
+        /// as it is written, a folder with its `/`
+        pub path: Text,
+        /// the chat has worked with it
+        pub near: bool,
+        /// it is not in the project
+        pub outside: bool,
+    }
     /// a step whose output has the words, and how often
     pub struct Printed {
         pub step: Text,

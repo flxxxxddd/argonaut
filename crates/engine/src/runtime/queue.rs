@@ -447,7 +447,9 @@ impl Owner {
                         self.chats.set_free(id, c["mode"] == "free")?
                     }
                     let generation = self.queue.generations.get(id).copied().unwrap_or_default();
-                    self.queue.waiting.push_back((self.shells(c), generation));
+                    let mut c = self.shells(c);
+                    c["root"] = json!(self.root(&c));
+                    self.queue.waiting.push_back((c, generation));
                     self.prepare_next()
                 }
             }
@@ -466,7 +468,10 @@ impl Owner {
                             msgs.truncate(i + 1);
                             msgs[i]["id"] = json!(token());
                             msgs[i]["text"] = json!(s(&c["text"]).trim());
-                            msgs[i]["at"] = json!(millis())
+                            msgs[i]["at"] = json!(millis());
+                            let mut m = msgs[i].take();
+                            self.name_again(&chat, &mut m);
+                            chat["messages"][i] = m
                         } else if op == "retry" && msgs[i]["role"] == "assistant" {
                             msgs.truncate(i)
                         } else {

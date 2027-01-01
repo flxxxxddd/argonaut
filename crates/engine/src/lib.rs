@@ -35,6 +35,7 @@ pub mod layers;
 pub mod link;
 pub mod mcp;
 pub mod memory;
+pub mod mentions;
 pub mod policy;
 pub mod profiles;
 mod renamed;

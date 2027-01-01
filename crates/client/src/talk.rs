@@ -8,8 +8,8 @@ use std::{
 use argonaut_protocol::{
     Answered, Changes, Command, Copies, Delta, Dialog, Event, ExportPreview, Given, Handoff,
     Helped, Hooks, Idea, Inspect, Inspection, Instructions, Learned, LimitsNow, Memory, Message,
-    Mode, Parent, Part, PlanMore, Profiles, ReplyDraft, Role, Schedules, Screen, Send, ServerLook,
-    Servers, Skills, Sought, State, Text, Thinking, Todo, TodoList, Verify, View,
+    Mode, Parent, Part, Path, Paths, PlanMore, Profiles, ReplyDraft, Role, Schedules, Screen, Send,
+    ServerLook, Servers, Skills, Sought, State, Text, Thinking, Todo, TodoList, Verify, View,
 };
 use serde_json::Value;
 
@@ -190,6 +190,10 @@ pub struct Talk {
     pub details: HashMap<Text, Arc<Part>>,
     /// which steps have printed what is looked for
     pub sought: Option<Arc<Sought>>,
+    /// what can be named for the letters behind an `@`
+    pub paths: Option<Arc<Paths>>,
+    /// files outside the project that were picked there
+    pub named: Vec<Text>,
     /// what the terminals of steps show
     pub screens: HashMap<Text, Screens>,
     /// how the last act with a helper went, by step and number
@@ -246,6 +250,8 @@ impl Talk {
             known: Known::default(),
             details: HashMap::new(),
             sought: None,
+            paths: None,
+            named: vec![],
             screens: HashMap::new(),
             helped: HashMap::new(),
             seq: 0,
@@ -434,6 +440,25 @@ impl Talk {
         self.forget.start(now, 7000)
     }
 
+    // ── files that are named ──
+    /// The letters behind an `@`: what could be meant by them is looked up.
+    pub fn look_for(&mut self, q: &str, desk: &mut Shared) {
+        let known = self.paths.as_ref().is_some_and(|p| *p.q == *q);
+        if !known || q.is_empty() {
+            desk.tell(Command::Paths {
+                chat: self.current.clone(),
+                project: self.project.clone(),
+                q: q.into(),
+            })
+        }
+    }
+    /// One of them is taken.
+    pub fn name(&mut self, p: &Path) {
+        if p.outside && !self.named.contains(&p.path) {
+            self.named.push(p.path.clone())
+        }
+    }
+
     // ── asking ──
     /// `with` instead of what is picked. False when there is nothing to send or nobody to send it to.
     pub fn send(
@@ -461,6 +486,7 @@ impl Talk {
             text: text.into(),
             files: std::mem::take(&mut self.files),
             with,
+            named: std::mem::take(&mut self.named),
             model: self.model.clone(),
             project: (self.current.is_empty() && !self.project.is_empty())
                 .then(|| self.project.clone()),
@@ -730,6 +756,7 @@ impl Talk {
             text: self.draft.clone(),
             files: self.files.clone(),
             with: self.extra.clone(),
+            named: self.named.clone(),
             effort: self.once.clone(),
             mode: desk.typed.then_some(self.mode),
             exact: self.exact,
@@ -797,6 +824,8 @@ impl Talk {
         self.once = "".into();
         self.details.clear();
         self.sought = None;
+        self.paths = None;
+        self.named.clear();
         self.screens.clear();
         self.helped.clear();
         self.ask_effort = true;
@@ -956,6 +985,7 @@ impl Talk {
                     .insert(d.part.id.clone(), Arc::new(d.part.clone()));
             }
             Event::Sought(s) if mine(&s.chat) => self.sought = Some(Arc::new(s.clone())),
+            Event::Paths(p) if mine(&p.chat) => self.paths = Some(Arc::new(p.clone())),
             Event::Screen(s) if mine(&s.chat) => {
                 self.screens.entry(s.step.clone()).or_default().take(s)
             }

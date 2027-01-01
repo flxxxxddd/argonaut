@@ -140,7 +140,7 @@ pub fn preview(m: &V) -> V {
         view["context"] = V::Array(
             list(&m["context"])
                 .iter()
-                .map(|x| pick(x, &["name"]))
+                .map(|x| pick(x, &["name", "at"]))
                 .collect(),
         )
     }

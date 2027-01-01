@@ -40,6 +40,8 @@ pub enum Command {
     Tiles { chats: Vec<Chat> },
     /// how often the words stand in what the steps of a chat have printed
     Seek { chat: Chat, q: String },
+    /// files that can be named with an `@`
+    Paths { chat: Chat, project: Text, q: String },
     Fork { chat: Chat, id: Text },
     Project { chat: Chat, path: String },
     Trust { chat: Chat, on: bool },
@@ -146,6 +148,9 @@ pub struct Send {
     /// `window`, `screenshot`, `clipboard`, `selection`…
     pub with: Vec<Text>,
     pub model: Text,
+    /// files outside the project that were picked by hand, their names stand in the text
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub named: Vec<Text>,
     /// the folder a new chat works in
     #[serde(skip_serializing_if = "none")]
     pub project: Option<Text>,
@@ -166,6 +171,8 @@ pub struct Window {
 }
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
 pub struct Inspect {
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub named: Vec<Text>,
     pub seq: u64,
     pub chat: Chat,
     pub model: Text,

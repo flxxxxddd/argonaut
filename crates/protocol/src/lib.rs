@@ -52,6 +52,7 @@ mod chat;
 mod command;
 mod config;
 mod event;
+pub mod mention;
 mod panel;
 pub mod seek;
 

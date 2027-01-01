@@ -1,4 +1,8 @@
-use crate::{storage::Paths, *};
+use crate::{
+    mentions::{self, Gives},
+    storage::Paths,
+    *,
+};
 use argonaut_platform::tools;
 use std::{
     fs::Permissions, io::Read, os::unix::fs::PermissionsExt, path::Path, process::Stdio,
@@ -318,6 +322,16 @@ async fn context(paths: &Paths, name: &str, window: &V) -> String {
         _ => String::new(),
     }
 }
+/// What the question names with an `@`. `root` is set by the engine, never by a window.
+pub async fn named(paths: &Paths, c: &V) -> Vec<Gives> {
+    let (home, c) = (paths.home.clone(), pick(c, &["root", "text", "named"]));
+    tokio::task::spawn_blocking(move || {
+        let root = c["root"].as_str().map(Path::new);
+        mentions::expand(root, &home, s(&c["text"]), list(&c["named"]))
+    })
+    .await
+    .unwrap_or_default()
+}
 pub async fn prepare(paths: &Paths, id: &str, c: &V) -> Result<V, String> {
     let mut kept = vec![];
     let mut extra = vec![];
@@ -358,6 +372,12 @@ pub async fn prepare(paths: &Paths, id: &str, c: &V) -> Result<V, String> {
         }
         for file in list(&c["files"]) {
             kept.push(attach(paths, id, Path::new(s(file))).await?)
+        }
+        for one in named(paths, c).await {
+            match one {
+                Gives::Text(v) => extra.push(v),
+                Gives::File(path) => kept.push(attach(paths, id, &path).await?),
+            }
         }
         Ok(())
     }

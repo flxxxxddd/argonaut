@@ -5,6 +5,8 @@ Argonaut lets a model act on your computer. This is what stands between the two.
 ## What is asked for
 
 - Reading inside the project is free. Reading elsewhere, or a file that usually holds keys, is asked for.
+- A file you name with an `@` goes along with the question. Outside the project that is only so for one you picked from the
+  list, never for a name in a text that was pasted, and a file with keys never goes along.
 - Every edit is shown as a diff first.
 - Every command is shown first. You can trust a chat; then its commands and its edits in the project run without a
   question until you log out. **In a chat without a project, or with the fence switched off, a trusted command can reach

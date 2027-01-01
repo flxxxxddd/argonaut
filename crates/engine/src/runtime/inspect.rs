@@ -1,4 +1,5 @@
 use super::*;
+use crate::mentions::Gives;
 
 #[derive(Default)]
 pub(super) struct Preview {
@@ -143,6 +144,8 @@ impl Owner {
         let text = s(&c["text"]).trim().to_owned();
         let files = list(&c["files"]).to_vec();
         let with = list(&c["with"]).to_vec();
+        let mut names = pick(c, &["text", "named"]);
+        names["root"] = json!(self.root(c));
         let drafted = !text.is_empty() || !files.is_empty() || !with.is_empty();
         response["draft"] = json!(drafted);
         response["usage"] = accounting::report(chat);
@@ -204,7 +207,28 @@ impl Owner {
                     let name = if shell { "terminal" } else { s(name) };
                     sources.push(json!({"name":name,"kind":"capture","status":"omitted","reason":"captured only when sent","draft":true}))
                 }
-                before.push(json!({"role":"user","text":text,"files":kept}))
+                let mut extra = vec![];
+                for one in attachments::named(&paths, &names).await {
+                    match one {
+                        Gives::Text(v) => {
+                            sources.push(json!({"name":v["name"],"kind":"context","size":s(&v["text"]).len(),"status":"included","reason":"","draft":true}));
+                            extra.push(v)
+                        }
+                        Gives::File(path) => {
+                            if let Ok(info) = attachments::peek(&paths, &path).await
+                                && !matches!(s(&info["kind"]), "convert" | "other")
+                            {
+                                let mut row = pick(&info, &["name", "kind", "size"]);
+                                row["status"] = json!("included");
+                                row["reason"] = json!("");
+                                row["draft"] = json!(true);
+                                sources.push(row);
+                                kept.push(info)
+                            }
+                        }
+                    }
+                }
+                before.push(json!({"role":"user","text":text,"files":kept,"context":extra}))
             }
             // Known pieces are missing from the number, so it is a lower bound.
             let partial = sources

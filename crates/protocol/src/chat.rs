@@ -189,6 +189,8 @@ wire! {
     /// What went along with a question.
     pub struct Context {
         pub name: Text,
+        /// where it is, when it is a file that was named
+        pub at: Text,
         pub text: Text,
     }
     pub struct Approved {

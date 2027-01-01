@@ -6,7 +6,11 @@ pub mod slash;
 
 use std::rc::Rc;
 
-use argonaut_client::{names, protocol::Mode, protocol::Text, words::one_line};
+use argonaut_client::{
+    names,
+    protocol::{Mode, Text, mention},
+    words::one_line,
+};
 use argonaut_ui::{
     area::{Area, AreaEvent},
     light::Edge,
@@ -31,15 +35,18 @@ pub struct Foot {
     /// the line of the menu of commands
     pub at: usize,
     pub dismissed: bool,
+    /// where the name of a file begins that is being written, and its letters so far
+    pub naming: Option<(usize, String)>,
     /// when something was sent, for the arrow that flies away
     pub flown: Option<std::time::Instant>,
     /// the last way with a colour of its own
     marked: Way,
-    _hears: Subscription,
+    _hears: [Subscription; 2],
 }
 impl Foot {
     pub fn new(window: &mut Window, cx: &mut Context<Column>) -> Self {
-        let area = cx.new(|cx| Area::new(window, cx).asks());
+        let area = cx.new(|cx| Area::new(window, cx).asks().marks(named));
+        let follows = cx.observe(&area, |c, _, cx| c.follow_name(cx));
         let hears = cx.subscribe_in(&area, window, |c, _, e, window, cx| {
             c.typed(e, window, cx);
         });
@@ -51,9 +58,10 @@ impl Foot {
             says: "".into(),
             at: 0,
             dismissed: false,
+            naming: None,
             flown: None,
             marked: Way::Mode(Mode::Plan),
-            _hears: hears,
+            _hears: [hears, follows],
         }
     }
     pub fn forget_history(&mut self) {
@@ -70,6 +78,15 @@ pub fn mode_icon(m: Mode) -> &'static str {
         Mode::Autonomous => "rocket",
         Mode::Free => "flame",
     }
+}
+
+/// What looks like the name of a file in a question. Whether it is there is known when it is sent.
+fn named(text: &str) -> Vec<std::ops::Range<usize>> {
+    let all = mention::mentions(text).into_iter();
+    let like = |m: &mention::Mention| {
+        m.path.contains(['/', '.']) || m.path.starts_with(char::is_uppercase)
+    };
+    all.filter(like).map(|m| m.at).collect()
 }
 
 /// What becomes of what is written.
@@ -111,7 +128,8 @@ impl Column {
                 let text = self.foot.area.read(cx).text().to_owned();
                 self.foot.recalled = 0;
                 self.foot.at = 0;
-                if argonaut_client::slash::typing(&text).is_none() {
+                let names = self.foot.naming.is_some();
+                if argonaut_client::slash::typing(&text).is_none() && !names {
                     self.foot.dismissed = false
                 }
                 self.act(cx, |t, _, now| t.write(text, now));
@@ -306,6 +324,7 @@ impl Column {
             _ if planning => "what to look into or change, nothing is run yet".into(),
             _ if free && !busy => "what to do, nothing will be asked on the way".into(),
             _ if busy => "write the next one, it waits for its turn".into(),
+            _ if empty && broad => "ask anything, @ names a file, / is a command".into(),
             _ if empty => "ask anything".into(),
             _ => "reply".into(),
         };

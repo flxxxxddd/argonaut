@@ -1,5 +1,8 @@
-//! The menu of commands. It opens upwards from the composer while a slash is typed.
-use argonaut_client::slash::{Slash, rows, typing};
+//! The menu over the composer. It opens upwards while a slash is typed, or an `@` for a file.
+use argonaut_client::{
+    protocol::{Path, mention, seek},
+    slash::{Slash, rows, typing},
+};
 use argonaut_ui::{motion::Ease, motion::key, *};
 use gpui::{prelude::*, *};
 
@@ -7,14 +10,91 @@ use crate::{column::Column, hands::Hands};
 
 const LINE: f32 = 46.;
 
+/// One line of the menu.
+#[derive(Clone)]
+pub enum Offer {
+    Slash(&'static Slash),
+    File(Path),
+}
+
 impl Column {
     /// What is offered right now.
-    fn offers(&self, window: &Window, cx: &App) -> Vec<&'static Slash> {
+    fn offers(&self, window: &Window, cx: &App) -> Vec<Offer> {
         let area = self.foot.area.read(cx);
-        if self.foot.dismissed || !area.focused(window) || typing(area.text()).is_none() {
+        if self.foot.dismissed || !area.focused(window) {
             return vec![];
         }
-        rows(area.text())
+        if self.foot.naming.is_some() {
+            let found = self.talk(cx).and_then(|t| t.paths.as_ref());
+            return found.map_or(vec![], |p| {
+                p.found.iter().cloned().map(Offer::File).collect()
+            });
+        }
+        if typing(area.text()).is_none() {
+            return vec![];
+        }
+        rows(area.text()).into_iter().map(Offer::Slash).collect()
+    }
+    /// The name of a file is being written, or not any more.
+    pub fn follow_name(&mut self, cx: &mut Context<Self>) {
+        let area = self.foot.area.read(cx);
+        let now = match self.by_hand(area.text(), cx) {
+            Some(_) => None,
+            None => mention::typing(area.text(), area.cursor()).map(|(at, q)| (at, q.to_owned())),
+        };
+        if now == self.foot.naming {
+            return;
+        }
+        let same = matches!((&now, &self.foot.naming), (Some(a), Some(b)) if a.0 == b.0);
+        if !same {
+            self.foot.dismissed = false
+        }
+        self.foot.naming = now.clone();
+        self.foot.at = 0;
+        if let Some((_, q)) = now {
+            self.act(cx, |t, d, _| {
+                if !same {
+                    t.paths = None
+                }
+                t.look_for(&q, d)
+            });
+        }
+        cx.notify()
+    }
+    /// The file is named in the text. A folder can be gone into instead.
+    fn take_file(&mut self, p: &Path, into: bool, cx: &mut Context<Self>) {
+        let Some((at, _)) = self.foot.naming.clone() else {
+            return;
+        };
+        let (from, rest) = {
+            let area = self.foot.area.read(cx);
+            (area.cursor(), area.text()[area.cursor()..].to_owned())
+        };
+        // the cursor may stand in the middle of a name
+        let end = rest.find(char::is_whitespace).unwrap_or(rest.len());
+        let into = into && p.path.ends_with('/');
+        let mut name = mention::written(&p.path);
+        if into {
+            name.truncate(name.trim_end_matches('"').len())
+        } else if end == rest.len() {
+            name.push(' ')
+        }
+        let area = self.foot.area.clone();
+        area.update(cx, |a, cx| a.swap(at..from + end, &name, cx));
+        // the draft is the same at once, or the field would follow the one of before
+        let text = area.read(cx).text().to_owned();
+        self.act(cx, |t, _, now| {
+            t.write(text, now);
+            if !into {
+                t.name(p)
+            }
+        });
+    }
+    fn take(&mut self, o: &Offer, window: &mut Window, cx: &mut Context<Self>) {
+        match o {
+            Offer::Slash(c) => self.run_slash(c.name, "", window, cx),
+            Offer::File(p) => self.take_file(p, false, cx),
+        }
     }
     /// True when the menu has taken the key.
     pub fn slash_key(&mut self, k: &str, window: &mut Window, cx: &mut Context<Self>) -> bool {
@@ -27,13 +107,15 @@ impl Column {
             "up" => self.foot.at = (at + n - 1) % n,
             "down" => self.foot.at = (at + 1) % n,
             "escape" => self.foot.dismissed = true,
-            "tab" => {
-                let c = all[at];
-                let text = format!("/{}{}", c.name, if c.args.is_empty() { "" } else { " " });
-                self.act(cx, |t, _, now| t.write(text, now));
-                self.follow_draft(cx)
-            }
-            "enter" => self.run_slash(all[at].name, "", window, cx),
+            "tab" => match &all[at] {
+                Offer::Slash(c) => {
+                    let text = format!("/{}{}", c.name, if c.args.is_empty() { "" } else { " " });
+                    self.act(cx, |t, _, now| t.write(text, now));
+                    self.follow_draft(cx)
+                }
+                Offer::File(p) => self.take_file(p, true, cx),
+            },
+            "enter" => self.take(&all[at].clone(), window, cx),
             _ => return false,
         }
         true
@@ -91,68 +173,35 @@ impl Column {
             let to = now.min(top).max(top + LINE - room);
             scroll.set_offset(point(px(0.), px(-to * one)))
         }
-        let why: Vec<String> = {
-            let page = to.page.upgrade();
-            all.iter()
-                .map(|c| {
-                    page.as_ref()
-                        .map_or(String::new(), |p| p.read(cx).off(c.name, cx).to_string())
-                })
-                .collect()
-        };
-        let lines = all.iter().zip(why).enumerate().map(|(i, (c, why))| {
-            let now = i == at;
-            let off = !why.is_empty();
-            let about = if off {
-                why
-            } else if c.paid {
-                format!("{} · asks the model", c.about)
-            } else {
-                c.about.into()
-            };
-            let name = c.name;
-            row()
-                .id(("slash", i))
-                .h(u(LINE))
-                .w_full()
-                .px(u(14.))
-                .gap(u(12.))
-                .cursor_pointer()
-                .opacity(if off { 0.45 } else { 1. })
-                .child(icon(c.icon, 18., if now { l.accent } else { l.muted }))
-                .child(
-                    said(format!("/{}", c.name))
-                        .flex_none()
-                        .text_size(u(14.))
-                        .text_color(if now { l.accent } else { l.fg }),
-                )
-                .when(!c.args.is_empty(), |d| {
-                    d.child(
-                        said(c.args)
-                            .flex_none()
-                            .text_size(u(12.))
-                            .text_color(l.muted.alpha(0.7)),
-                    )
-                })
-                .child(
-                    label(about)
-                        .flex_1()
-                        .text_right()
-                        .text_size(u(12.))
-                        .font_weight(FontWeight::MEDIUM)
-                        .text_color(l.muted),
-                )
-                .on_mouse_move(cx.listener(move |c, _, _, cx| {
-                    if c.foot.at != i {
-                        c.foot.at = i;
-                        cx.notify()
-                    }
-                }))
-                .on_click(cx.listener(move |c, _, w, cx| {
-                    cx.stop_propagation();
-                    c.run_slash(name, "", w, cx)
-                }))
-        });
+        let letters = self.foot.naming.as_ref().map(|n| n.1.clone());
+        let lines: Vec<_> = all
+            .iter()
+            .enumerate()
+            .map(|(i, o)| {
+                let now = i == at;
+                let line = match o {
+                    Offer::Slash(c) => command(c, now, to, &l, cx),
+                    Offer::File(p) => file(p, letters.as_deref().unwrap_or_default(), now, &l),
+                };
+                let o = o.clone();
+                line.id(("slash", i))
+                    .h(u(LINE))
+                    .w_full()
+                    .px(u(14.))
+                    .gap(u(12.))
+                    .cursor_pointer()
+                    .on_mouse_move(cx.listener(move |c, _, _, cx| {
+                        if c.foot.at != i {
+                            c.foot.at = i;
+                            cx.notify()
+                        }
+                    }))
+                    .on_click(cx.listener(move |c, _, w, cx| {
+                        cx.stop_propagation();
+                        c.take(&o, w, cx)
+                    }))
+            })
+            .collect();
         let card = frost(&l)
             .rounded(u(l.round(22.)))
             .w_full()
@@ -195,6 +244,110 @@ impl Column {
                 .into_any_element(),
         )
     }
+}
+fn command(c: &'static Slash, now: bool, to: &Hands, l: &Look, cx: &App) -> Div {
+    let page = to.page.upgrade();
+    let why = page.map_or(String::new(), |p| p.read(cx).off(c.name, cx).to_string());
+    let off = !why.is_empty();
+    let about = if off {
+        why
+    } else if c.paid {
+        format!("{} · asks the model", c.about)
+    } else {
+        c.about.into()
+    };
+    row()
+        .opacity(if off { 0.45 } else { 1. })
+        .child(icon(c.icon, 18., if now { l.accent } else { l.muted }))
+        .child(
+            said(format!("/{}", c.name))
+                .flex_none()
+                .text_size(u(14.))
+                .text_color(if now { l.accent } else { l.fg }),
+        )
+        .when(!c.args.is_empty(), |d| {
+            d.child(
+                said(c.args)
+                    .flex_none()
+                    .text_size(u(12.))
+                    .text_color(l.muted.alpha(0.7)),
+            )
+        })
+        .child(
+            label(about)
+                .flex_1()
+                .text_right()
+                .text_size(u(12.))
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(l.muted),
+        )
+}
+/// What kind of thing a path is, as a sign.
+pub fn sign(path: &str) -> &'static str {
+    const CODE: [&str; 34] = [
+        "rs", "py", "js", "ts", "tsx", "jsx", "go", "c", "h", "cpp", "hpp", "cs", "java", "kt",
+        "swift", "rb", "php", "lua", "sh", "fish", "zsh", "qml", "html", "css", "scss", "sql",
+        "json", "toml", "yaml", "yml", "xml", "zig", "vue", "kdl",
+    ];
+    let end = path.rsplit('.').next().unwrap_or_default().to_lowercase();
+    match &*end {
+        _ if path.ends_with('/') => "folder",
+        "png" | "jpg" | "jpeg" | "gif" | "webp" | "svg" | "avif" | "heic" | "bmp" => "photo",
+        e if CODE.contains(&e) => "file-code",
+        _ => "file",
+    }
+}
+/// A file by its name, and where it is.
+fn file(p: &Path, letters: &str, now: bool, l: &Look) -> Div {
+    let whole = p.path.trim_end_matches('/');
+    let (at, name) = whole.rsplit_once('/').unwrap_or(("", whole));
+    let folder = p.path.ends_with('/');
+    let want = letters.trim_end_matches('/').rsplit('/').next();
+    let lit = HighlightStyle {
+        color: Some(l.accent),
+        ..Default::default()
+    };
+    let places = seek::places(name, want.unwrap_or_default());
+    let name = StyledText::new(name.to_owned())
+        .with_highlights(places.into_iter().take(1).map(|r| (r, lit)));
+    row()
+        .child(icon(
+            sign(&p.path),
+            18.,
+            if now { l.accent } else { l.muted },
+        ))
+        .child(
+            line()
+                .flex_none()
+                .max_w(relative(0.6))
+                .text_size(u(14.))
+                .child(name),
+        )
+        .child(
+            said(at.to_owned())
+                .flex_1()
+                .text_size(u(12.))
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(l.muted),
+        )
+        .when(p.near, |d| {
+            d.child(
+                label("in this chat")
+                    .flex_none()
+                    .text_size(u(12.))
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(l.accent),
+            )
+        })
+        .when(folder && now, |d| {
+            d.child(
+                label("tab goes into it")
+                    .flex_none()
+                    .text_size(u(12.))
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(l.muted),
+            )
+        })
 }
 fn at_(n: f32, window: &Window) -> f32 {
     f32::from(argonaut_ui::at(n, window))

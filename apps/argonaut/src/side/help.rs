@@ -9,13 +9,14 @@ use crate::{
 };
 
 /// What a key means in the field itself. These are always the same.
-const WRITES: [(&str, &str); 7] = [
+const WRITES: [(&str, &str); 8] = [
     ("enter", "send"),
     ("shift enter", "a new line"),
     ("tab", "plan mode, and back"),
     ("!", "a command that is run as it is"),
     ("↑", "what you asked before"),
     ("//", "a line that begins with a slash"),
+    ("@", "a file by its name, its text goes along"),
     ("esc", "close what is open"),
 ];
 

@@ -161,6 +161,29 @@ pub fn many(later: bool) -> Vec<Value> {
     ]}));
     out
 }
+/// What can be named for these letters.
+pub fn paths(q: &str) -> Value {
+    let found = match q {
+        "" => json!([
+            {"path": "Cargo.toml", "near": true}, {"path": "src/pack.rs", "near": true},
+            {"path": "src/composer/mod.rs"}, {"path": "src/main.rs"}, {"path": "docs/protocol.md"},
+            {"path": "assets/logo.png"}, {"path": "src/schedule.rs"}, {"path": "README.md"}]),
+        _ => json!([
+            {"path": "src/composer/"}, {"path": "src/composer/mod.rs"}, {"path": "src/composer/files.rs"},
+            {"path": "src/composer/send.rs"}, {"path": "src/engine/compact.rs"}, {"path": "docs/composer.md"}]),
+    };
+    json!({"paths": {"chat": "a", "q": q, "found": found}})
+}
+/// A question that names two files.
+pub fn with_files() -> Value {
+    let mut v = finished();
+    let all = v["dialog"]["messages"].as_array_mut().unwrap();
+    all.push(json!({"id": "m3", "role": "user", "text": "why does @src/composer/mod.rs:40-80 open twice? see @docs/composer.md too, or write to me@home.org", "at": now(),
+        "context": [{"name": "src/composer/mod.rs:40-80", "at": "/p/src/composer/mod.rs"}, {"name": "docs/composer.md", "at": "/p/docs/composer.md"}, {"name": "clipboard"}]}));
+    all.push(json!({"id": "m4", "role": "assistant", "at": now(), "model": "xvii/claude-opus-5-6", "name": "Claude Opus 5.6", "took": 4.0,
+        "parts": [{"type": "text", "text": "Both keys lead to the same function, and nothing says that it is open already."}]}));
+    v
+}
 /// The first answers there are.
 pub fn first_day() -> Value {
     let all = json!({"answers": 3, "input": 48_200, "output": 2_100, "cached": 30_000, "cost": 0.21, "steps": 9, "added": 12, "removed": 4});

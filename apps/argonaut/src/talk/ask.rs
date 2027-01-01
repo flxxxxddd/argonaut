@@ -1,9 +1,12 @@
 //! What the user has said. A pencil turns it into a field, and all that comes after it is written anew.
-use argonaut_client::protocol::{Command, Message, Mode, Text};
+use argonaut_client::protocol::{Command, Message, Mode, Text, mention};
 use argonaut_ui::{area::Area, look::lighter, motion::key, *};
 use gpui::{prelude::*, *};
 
-use crate::{composer::files::tray, hands::Hands};
+use crate::{
+    composer::{files::tray, slash::sign},
+    hands::Hands,
+};
 
 fn mark_of(name: &str) -> &'static str {
     match name {
@@ -46,26 +49,36 @@ pub fn ask(
             d.child(tray("ask-files", &files, None, &l, window, cx).justify_end())
         })
         .when(!m.context.is_empty(), |d| {
-            d.child(
-                row()
-                    .flex_wrap()
-                    .justify_end()
-                    .gap(u(6.))
-                    .children(m.context.iter().map(|c| {
-                        row()
-                            .h(u(28.))
-                            .px(u(10.))
-                            .gap(u(6.))
-                            .rounded(u(l.round(10.)))
-                            .bg(l.card)
-                            .child(icon(mark_of(&c.name), 16., l.muted))
-                            .child(
-                                label(c.name.to_string())
-                                    .text_size(u(12.))
-                                    .text_color(l.muted),
-                            )
-                    })),
-            )
+            d.child(row().flex_wrap().justify_end().gap(u(6.)).children(
+                m.context.iter().enumerate().map(|(i, c)| {
+                    let (at, name) = (c.at.clone(), c.name.to_string());
+                    let mark = if at.is_empty() {
+                        mark_of(&name)
+                    } else {
+                        sign(&at)
+                    };
+                    // the name of a file stays as it is
+                    let name = if at.is_empty() {
+                        label(name)
+                    } else {
+                        said(name)
+                    };
+                    row()
+                        .id(("with", i))
+                        .h(u(28.))
+                        .px(u(10.))
+                        .gap(u(6.))
+                        .rounded(u(l.round(10.)))
+                        .bg(l.card)
+                        .child(icon(mark, 16., l.muted))
+                        .child(name.text_size(u(12.)).text_color(l.muted))
+                        .when(!at.is_empty(), |d| {
+                            d.cursor_pointer()
+                                .hover(|d| d.bg(l.control))
+                                .on_click(move |_, _, cx| cx.open_with_system(at.as_ref().as_ref()))
+                        })
+                }),
+            ))
         })
         .map(|d| match editing {
             Some(area) => d.child(form(area, to, window, cx)),
@@ -134,8 +147,30 @@ fn bubble(m: &Message, shown: f32, busy: bool, to: &Hands, l: &Look) -> Div {
             .text_size(u(14.))
             .line_height(relative(1.4))
             .font_weight(FontWeight::MEDIUM)
-            .child(words::words(m.text.to_string(), group, 0).lit(l.accent_fg)),
+            .child(
+                words::words(m.text.to_string(), group, 0)
+                    .highlights(named(m, l))
+                    .lit(l.accent_fg),
+            ),
     )
+}
+
+/// The files that are named in it and went along.
+fn named(m: &Message, l: &Look) -> Vec<(std::ops::Range<usize>, HighlightStyle)> {
+    let stands = HighlightStyle {
+        font_weight: Some(FontWeight::BOLD),
+        background_color: Some(l.accent_fg.alpha(0.17)),
+        ..Default::default()
+    };
+    let went = |path: &str| {
+        let name = path.rsplit('/').next().unwrap_or(path);
+        m.context.iter().any(|c| c.name.starts_with(path))
+            || m.files.iter().any(|f| *f.name == *name)
+    };
+    let all = mention::mentions(&m.text).into_iter();
+    all.filter(|n| went(&n.path))
+        .map(|n| (n.at, stands))
+        .collect()
 }
 
 /// The window has said it, not the user.
