@@ -82,9 +82,6 @@ impl Hands {
     }
     /// The folder that the agent works in, from the dialog of the system.
     pub fn choose_project(&self, cx: &mut App) {
-        let Some(chat) = self.talk(cx).map(|t| t.current.clone()) else {
-            return;
-        };
         let asked = cx.prompt_for_paths(PathPromptOptions {
             files: false,
             directories: true,
@@ -98,7 +95,7 @@ impl Hands {
             };
             let path = paths.first().and_then(|p| p.to_str()).map(str::to_owned);
             if let Some(path) = path {
-                cx.update(|cx| me.tell(Command::Project { chat, path }, cx))
+                cx.update(|cx| me.act(cx, |t, d, now| t.work_in(&path, d, now)));
             }
         })
         .detach()

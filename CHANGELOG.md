@@ -13,6 +13,7 @@ The format is that of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), 
   backspace), stop (the dot), a terminal (J) and more. The help and the menu of a Mac always show the keys that count.
 - A palette for everything: ctrl or ⌘ and P, then a few letters of what you want to do, a chat, a model, a folder or a
   setting. It shows the shortcut of each, and what is none of these can be asked at once.
+- A new chat can begin in a folder: the button under the greeting, or the palette. It used to take a first question.
 - An empty chat suggests what makes sense now: a service that has failed, a full disk, changes in the project you worked in
   last, an error or a picture in the clipboard, a chat that waits for you, what you ask often. All of that is looked up on
   your computer, and no model hears of it before you click.

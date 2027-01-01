@@ -1,7 +1,7 @@
 //! A new chat: light, a greeting, and what one would ask most often.
 use argonaut_client::{
     protocol::{Idea, Text},
-    words::one_line,
+    words::{one_line, tilde},
 };
 use argonaut_ui::{motion::Ease, motion::key, *};
 use gpui::{prelude::*, *};
@@ -127,6 +127,50 @@ fn shares(needs: &[f32], room: f32, gap: f32) -> Vec<f32> {
     out
 }
 
+/// The folder a new chat works in.
+fn place(project: &Text, to: &Hands, l: &Look) -> Div {
+    let choose = {
+        let to = to.clone();
+        move |_: &ClickEvent, _: &mut Window, cx: &mut App| to.choose_project(cx)
+    };
+    if project.is_empty() {
+        return div().flex_none().child(
+            btn("place")
+                .high(30.)
+                .pad(20.)
+                .font(12.)
+                .bare()
+                .icon("folder", 15.)
+                .text("in a folder")
+                .about("the agent works there, and reads its rules")
+                .on_click(choose),
+        );
+    }
+    let out = to.does(|t, d, now| t.work_in("", d, now));
+    row()
+        .flex_none()
+        .gap(u(2.))
+        .child(
+            btn("place")
+                .high(30.)
+                .pad(20.)
+                .font(12.)
+                .base(l.accent.alpha(0.16))
+                .icon("folder", 15.)
+                .text(crate::palette::folder(project).to_owned())
+                .verbatim()
+                .about(tilde(project))
+                .on_click(choose),
+        )
+        .child(
+            btn("nowhere")
+                .square(30.)
+                .bare()
+                .icon("x", 14.)
+                .about("without a folder")
+                .on_click(out),
+        )
+}
 pub fn start(
     c: &Column,
     wide: f32,
@@ -147,6 +191,10 @@ pub fn start(
             .map(|c| (c.id.clone(), one_line(&c.title))),
     );
     let met = host.met;
+    let thinks = desk.thinks;
+    let project = desk
+        .talk(c.id)
+        .map_or(Text::default(), |t| t.project.clone());
     let open = |i: &&Idea| i.chat.is_empty() || desk.at(&i.chat).is_none();
     let ideas: Vec<Idea> = match &desk.ideas {
         Some(all) => all.iter().filter(open).cloned().collect(),
@@ -330,12 +378,18 @@ pub fn start(
         )
         .child(
             arrive(at).index(2).from(24.).wrap(
-                label("what is on your mind?")
+                row()
                     .w_full()
-                    .text_center()
+                    .justify_center()
                     .pb(u(6.))
-                    .text_size(u(14.))
-                    .text_color(l.muted),
+                    .gap(u(8.))
+                    .child(
+                        label("what is on your mind?")
+                            .flex_none()
+                            .text_size(u(14.))
+                            .text_color(l.muted),
+                    )
+                    .children(thinks.then(|| place(&project, to, &l))),
             ),
         )
         .when(!ready && met, |d| {

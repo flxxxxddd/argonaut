@@ -204,7 +204,8 @@ impl Render for Modes {
             return div().into_any_element();
         };
         let dye = way(t.mode, &l).1;
-        let (project, begun) = (t.project.to_string(), !t.current.is_empty());
+        let thinks = self.to.host.read(cx).desk.thinks;
+        let (project, begun) = (t.project.to_string(), !t.current.is_empty() || thinks);
         // one light for all of them: it runs to the chosen one
         let y = motion::go(key((k, "y")), at as f32 * HIGH, 360., Ease::Back(1.1));
         let light = div()
