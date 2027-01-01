@@ -28,6 +28,7 @@ pub mod handoff;
 pub mod hooks;
 pub mod jobs;
 pub mod knowledge;
+pub mod layers;
 pub mod link;
 pub mod mcp;
 pub mod memory;

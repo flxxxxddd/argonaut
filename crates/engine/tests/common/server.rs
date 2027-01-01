@@ -8,8 +8,8 @@ use std::{
     net::TcpListener,
     os::unix::fs::PermissionsExt,
     sync::{
-        Arc,
-        atomic::{AtomicU64, Ordering},
+        Arc, Mutex,
+        atomic::{AtomicBool, AtomicU64, Ordering},
         mpsc,
     },
     time::Duration,
@@ -20,6 +20,12 @@ pub struct Server {
     pub tx: mpsc::Sender<(u16, String, String)>,
     /// What this server says when asked to count tokens. 0: it does not know how to.
     pub count: Arc<AtomicU64>,
+    /// What the model called quick says, out of turn, and what it was asked. Work beside an answer
+    /// has no fixed place among the requests.
+    pub quick: Arc<Mutex<Option<V>>>,
+    pub asides: mpsc::Receiver<V>,
+    /// The quick model takes its time until this is off.
+    pub hold: Arc<AtomicBool>,
 }
 impl Server {
     pub fn new(api: &str) -> Self {
@@ -49,6 +55,11 @@ impl Server {
         server.set_nonblocking(true).unwrap();
         let count = Arc::new(AtomicU64::new(0));
         let counts = count.clone();
+        let quick = Arc::new(Mutex::new(None::<V>));
+        let (aside, asides) = mpsc::channel();
+        let says = quick.clone();
+        let hold = Arc::new(AtomicBool::new(false));
+        let held = hold.clone();
         std::thread::spawn(move || {
             let mut next = None;
             loop {
@@ -84,7 +95,7 @@ impl Server {
                 }
                 let mut body = vec![0; len];
                 // A client that was killed leaves half a request behind.
-                let Some(request) = buf
+                let Some::<V>(request) = buf
                     .read_exact(&mut body)
                     .ok()
                     .and_then(|_| serde_json::from_slice(&body).ok())
@@ -100,6 +111,23 @@ impl Server {
                         "HTTP/1.1 {status} test\r\nContent-Type: application/json\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{text}",
                         text.len()
                     );
+                    continue;
+                }
+                let beside = says.lock().unwrap().clone();
+                if let Some(text) = beside.filter(|_| request["model"] == "quick") {
+                    let (aside, held) = (aside.clone(), held.clone());
+                    std::thread::spawn(move || {
+                        let _ = aside.send(request);
+                        while held.load(Ordering::Relaxed) {
+                            std::thread::sleep(Duration::from_millis(5))
+                        }
+                        let text = text.to_string();
+                        let _ = write!(
+                            socket,
+                            "HTTP/1.1 200 test\r\nContent-Type: application/json\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{text}",
+                            text.len()
+                        );
+                    });
                     continue;
                 }
                 let Some((status, mime, text)) = next.take().or_else(|| answers.recv().ok()) else {
@@ -125,6 +153,9 @@ impl Server {
             rx,
             tx,
             count,
+            quick,
+            asides,
+            hold,
         }
     }
     pub fn hub(&self) -> Hub {

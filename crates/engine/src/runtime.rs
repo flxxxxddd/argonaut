@@ -5,6 +5,7 @@ mod effort;
 mod inspect;
 mod know;
 mod link;
+mod pieces;
 mod queue;
 mod run;
 mod search;
@@ -36,6 +37,9 @@ enum Event {
     Say(V),
     Notice(V),
     Folded(view::Folded),
+    Told(pieces::Told),
+    Pieces(String, bool, tokio::sync::oneshot::Sender<V>),
+    Aside(String, accounting::Entry),
     Planned(u64, V, Result<Option<V>, String>, Option<accounting::Entry>),
     Inspected(u64, V),
     Found(u64, V),
@@ -64,6 +68,8 @@ struct Owner {
     typed: bool,
     preview: inspect::Preview,
     plan: view::Plan,
+    /// Chats of which a piece is being told, and who waits for it.
+    telling: HashMap<String, Vec<tokio::sync::oneshot::Sender<V>>>,
     checks_log: checks::Checks,
     board: terminal::Board,
     watch: watch::Watch,
@@ -508,6 +514,7 @@ pub fn serve(paths: Paths, detached: bool) -> io::Result<()> {
         asked: [0; 3],
         search: search::Search::start(tx.clone()),
         compatibility: generation::Compatibility::default(),
+        telling: HashMap::new(),
         spent: json!({}),
         short_id: 0,
         short: None,
@@ -601,6 +608,9 @@ pub fn serve(paths: Paths, detached: bool) -> io::Result<()> {
             Event::Hooked(rows) => owner.hooked(rows)?,
             Event::Verified(done) => owner.verified(done)?,
             Event::Folded(f) => owner.folded(f)?,
+            Event::Told(t) => owner.told(t)?,
+            Event::Pieces(id, wait, reply) => owner.pieces(&id, wait, reply),
+            Event::Aside(id, entry) => owner.aside(&id, entry)?,
             Event::Planned(n, c, result, entry) => owner.planned(n, c, result, entry)?,
             Event::Spent(entry) => {
                 if let Some(entry) = entry {

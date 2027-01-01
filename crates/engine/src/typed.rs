@@ -33,6 +33,7 @@ pub struct Job {
 pub enum Act {
     Read(PathBuf),
     History,
+    Drop,
     Todo,
     Ask,
     Plan,
@@ -47,6 +48,9 @@ fn line(name: &str, args: &V, shown: &str) -> String {
         if !s(&args[k]).is_empty() {
             out += &format!(" {:?}", s(&args[k]))
         }
+    }
+    if let Some(steps) = args["steps"].as_array() {
+        out += &format!(" {}", steps.len())
     }
     if !shown.is_empty() {
         out += &format!(" {shown}")
@@ -103,6 +107,7 @@ impl Job {
                     part["told"] = json!("The user has not decided about this plan.");
                     Act::Plan
                 }
+                "context_drop" => Act::Drop,
                 _ => Act::History,
             };
             part["command"] = json!(line(&call.name, args, ""));
@@ -405,7 +410,7 @@ fn git(name: &str, args: &V, path: &Path) -> Result<String, String> {
     })
 }
 /// Only this chat: another one is never searched for the model.
-pub fn history(messages: &[V], query: &str) -> String {
+pub fn history<'a>(messages: impl IntoIterator<Item = &'a V>, query: &str) -> String {
     let query = query.trim();
     let mut out = String::new();
     let words: Vec<_> = query
@@ -417,21 +422,27 @@ pub fn history(messages: &[V], query: &str) -> String {
         return "(say what to look for)".into();
     }
     for m in messages {
-        let mut rows = vec![(s(&m["id"]), "message", s(&m["text"]))];
+        let mut rows = vec![(s(&m["id"]), "message", s(&m["text"]), true)];
         for p in list(&m["parts"]) {
             match s(&p["type"]) {
-                "text" => rows.push((s(&m["id"]), "answer", s(&p["text"]))),
-                "tool" => rows.push((s(&p["id"]), "step", s(&p["told"]))),
+                "text" => rows.push((s(&m["id"]), "answer", s(&p["text"]), true)),
+                // what an earlier search has found is not found a second time
+                "tool" => rows.push((
+                    s(&p["id"]),
+                    "step",
+                    s(&p["told"]),
+                    p["name"] != "history_search",
+                )),
                 _ => {}
             }
         }
-        for (id, kind, text) in rows {
+        for (id, kind, text, open) in rows {
             if id == query {
                 out += &format!("{kind} {id}:\n{text}\n\n");
                 continue;
             }
             let low = text.to_lowercase();
-            if words.iter().all(|w| low.contains(w.as_str())) {
+            if open && words.iter().all(|w| low.contains(w.as_str())) {
                 // Lower case can change the length: count characters, not bytes.
                 let at = low
                     .find(&words[0])

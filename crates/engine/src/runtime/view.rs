@@ -34,7 +34,7 @@ pub(super) fn brief(view: &V) -> V {
     let mut out = pick(
         view,
         &[
-            "id", "at", "method", "model", "spent", "keep", "before", "after", "digest",
+            "id", "at", "method", "model", "spent", "keep", "before", "after", "digest", "layers",
         ],
     );
     out["covered"] = json!(list(&view["covered"]).len());

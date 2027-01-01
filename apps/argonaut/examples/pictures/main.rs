@@ -637,6 +637,18 @@ mod unix {
                 s.wait(1500).save(&format!("pane-{name}"));
             }
         }
+        if wants("pieces") {
+            let mut s = Set::new(&dir, 1000., 980.);
+            s.feed(scenes::begin()).feed([scenes::finished()]).wait(900);
+            s.command("context");
+            for (step, name) in ["told", "folded", "older", "oldest"].iter().enumerate() {
+                for seq in 1..12 {
+                    s.feed([scenes::pieces(seq, step)]);
+                }
+                s.wait(120).save(&format!("pieces-{name}-comes"));
+                s.wait(1400).save(&format!("pieces-{name}"));
+            }
+        }
         if wants("free") {
             let mut s = Set::new(&dir, 1000., 760.);
             s.feed(scenes::begin()).feed([scenes::finished()]).wait(900);

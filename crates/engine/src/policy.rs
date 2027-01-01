@@ -62,7 +62,7 @@ pub enum Effect {
     Run,
 }
 /// Every tool there is, for a list that may only leave some of them.
-pub const TOOLS: [&str; 21] = [
+pub const TOOLS: [&str; 22] = [
     "read_file",
     "list_directory",
     "search_files",
@@ -70,6 +70,7 @@ pub const TOOLS: [&str; 21] = [
     "git_status",
     "git_diff",
     "history_search",
+    "context_drop",
     "search_web",
     "read_page",
     "ask_user",
@@ -89,7 +90,7 @@ pub fn effect(tool: &str) -> Option<Effect> {
     Some(match tool {
         "read_file" | "list_directory" | "search_files" | "grep" | "git_status" | "git_diff"
         | "history_search" | "search_web" | "read_page" | "delegate" => Effect::Read,
-        "ask_user" | "todo" | "load_skill" | "remember" => Effect::Talk,
+        "ask_user" | "todo" | "load_skill" | "remember" | "context_drop" => Effect::Talk,
         "propose_plan" | "propose_exit_plan" => Effect::Plan,
         "write_file" | "edit_file" | "apply_patch" => Effect::Write,
         "run_command" | "xvii" => Effect::Run,

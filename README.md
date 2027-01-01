@@ -27,7 +27,7 @@ brings the hands, and keeps them on a leash you hold.
 - **Plans and asks.** In plan mode nothing changes until you have approved the plan. Questions come as cards, one at a time.
 - **Shares the work.** Helpers read side by side, or change a copy of the project. You take their changes or throw them away.
 - **Reads the web**, through the server of the model or a SearXNG of your own.
-- **Remembers what fits.** A long chat is retold by a quick model before it gets too large. The whole text stays.
+- **Remembers what fits.** A long chat is retold ahead of time, in pieces, by a quick model. The whole text stays.
 - **Listens.** Hold the microphone and speak. It is written down on your computer, by whisper.
 - **Goes on without the window**, as a service of your login.
 - **Has the same chats on all of your computers.** They are sealed before they leave; the server keeps boxes it cannot

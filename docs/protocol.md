@@ -82,6 +82,13 @@ come as `terminal` with an empty `chat` and the `id` as `step`, and it takes `te
 same way. `ended` says that it is gone. `shell-close` ends it with all that runs in it. A question takes its last screens
 along with `"with":["shell:ID"]`.
 
+### How full it is
+
+`inspection` says what the next request would take along. Its `view` is the earlier part as the model sees it, if it is
+shortened. `layers` in there are the pieces it is made of, the oldest first: a `title`, a `weight` from 1 to 3, and a
+`level` that says how much is left of each, 0 for all of it, 1 for a brief, 2 for a line and 3 for nothing. `ready` counts
+pieces that are told and not used yet.
+
 ## Everything else
 
 | | Commands |

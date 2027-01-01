@@ -97,11 +97,43 @@ struct Turn {
     pool: mcp::Pool,
     /// Who retells the earlier part. None: the engine shortens it without a model.
     teller: Option<Request>,
+    /// It is the quick model, so what it tells may turn out to be for nothing.
+    cheap: bool,
+    /// Earlier turns in pieces, as far as they are told.
+    layers: V,
+    /// The earlier steps of this answer, told while the work goes on.
+    ahead: Option<Ahead>,
+    /// What the last request took of what there is, in tokens, and the level at which the agent was told so.
+    full: (u64, u64),
+    hinted: u64,
     http: reqwest::Client,
     web: web::Web,
     fence: fence::Fence,
     /// The quick model as well: it searches with the tool of its server.
     finder: Option<Request>,
+}
+struct Ahead {
+    /// So many messages of this answer are in it.
+    at: usize,
+    task: tokio::task::JoinHandle<Result<String, String>>,
+}
+/// From this load on the steps of a long answer are told ahead.
+const AHEAD: u64 = 50;
+/// At these loads the agent hears once how full it is, and what it could let go of.
+const HINTS: [u64; 2] = [45, 62];
+/// How long this chat has been quiet: the time since its last answer.
+fn quiet(before: &[V]) -> u64 {
+    let last = before.iter().rev().find(|m| m["role"] == "assistant");
+    last.map_or(0, |m| {
+        let took = (m["took"].as_f64().unwrap_or(0.) * 1000.) as u64;
+        millis().saturating_sub(m["at"].as_u64().unwrap_or(u64::MAX).saturating_add(took))
+    })
+}
+/// The server says itself that nothing of the last answer came from a cache. Many have one of their own, also
+/// when nobody has asked for it, so a setting would not tell.
+fn no_cache(before: &[V]) -> bool {
+    let last = before.iter().rev().find(|m| m["role"] == "assistant");
+    last.is_some_and(|m| m["usage"]["reported"]["cached"] == 0)
 }
 /// Why the loop ended at a boundary: the run can go on later.
 fn exceeded(l: &run::Limits, step: u64, started: Instant, message: &V) -> Option<&'static str> {
@@ -246,6 +278,158 @@ impl Turn {
         self.fire(&paths, "after_compact", json!({})).await;
         Ok(true)
     }
+    /// The pieces as they are now. `wait`: room is so short that one which is being told is waited for.
+    async fn refresh(&mut self, wait: bool) {
+        if wait {
+            self.message["busy"] = json!("retelling the earlier part");
+            self.drawn = None;
+            self.draw()
+        }
+        let (tx, rx) = oneshot::channel();
+        let asked = self
+            .tx
+            .send(Event::Pieces(self.chat.clone(), wait, tx))
+            .await;
+        if asked.is_ok()
+            && let Ok(layers) = rx.await
+        {
+            self.layers = layers
+        }
+    }
+    /// Fold the turns that are told already. It costs nothing but the cache, so it is the first thing to do.
+    async fn unroll(
+        &mut self,
+        r: &mut Request,
+        before: &[V],
+        added: &[V],
+        platform: bool,
+        target: u64,
+        gain: u64,
+    ) -> Result<bool, String> {
+        let found = layers::plan(r, before, added, platform, target, &self.layers, gain).await?;
+        let Some(view) = found else {
+            return Ok(false);
+        };
+        let paths = self.paths.clone();
+        if self
+            .fire(&paths, "before_compact", json!({}))
+            .await
+            .is_some()
+        {
+            return Ok(false);
+        }
+        self.install(r, view).await?;
+        self.fire(&paths, "after_compact", json!({})).await;
+        Ok(true)
+    }
+    /// Tell the earlier steps of this answer while it goes on.
+    fn tell_ahead(&mut self, r: &Request, client: &reqwest::Client, added: &[V], usable: u64) {
+        let (Some(teller), None) = (&self.teller, &self.ahead) else {
+            return;
+        };
+        let at = compact::tail(added);
+        // Three bytes for a token, as everywhere. A small part is not worth the price.
+        let size = serde_json::to_vec(&added[..at]).map_or(0, |v| v.len() as u64 / 3);
+        if at == 0 || size < usable * 15 / 100 {
+            return;
+        }
+        let (mut teller, client, tx) = (teller.clone(), client.clone(), self.tx.clone());
+        let (api, steps) = (r.api(), added[..at].to_vec());
+        let (chat, keep) = (self.chat.clone(), s(&r.view["keep"]).to_owned());
+        let task = tokio::spawn(async move {
+            let part = retell::Part::Steps(api, &steps);
+            let told = retell::tell(&mut teller, &client, part, "", &keep).await;
+            if let Some(e) = teller.settle() {
+                let _ = tx.send(Event::Aside(chat, e)).await;
+            }
+            told
+        });
+        self.ahead = Some(Ahead { at, task })
+    }
+    /// The steps told ahead become a note. `wait`: room is so short that the telling is waited for.
+    async fn caught_up(&mut self, added: &mut Vec<V>, wait: bool) -> bool {
+        let Some(mut ahead) = self.ahead.take_if(|a| wait || a.task.is_finished()) else {
+            return false;
+        };
+        if !ahead.task.is_finished() {
+            self.message["busy"] = json!("retelling the earlier steps");
+            self.drawn = None;
+            self.draw()
+        }
+        match (&mut ahead.task).await {
+            Ok(Ok(text)) => {
+                compact::note(added, ahead.at, &text);
+                let n = self.message["run"]["retold"].as_u64().unwrap_or(0) + 1;
+                self.message["run"]["retold"] = json!(n);
+                true
+            }
+            Ok(Err(why)) => {
+                self.message["run"]["untold"] = json!(why);
+                self.teller = None;
+                false
+            }
+            Err(_) => false,
+        }
+    }
+    /// What the agent has let go of, with the call each output belongs to in this answer.
+    fn let_go(&self, r: &mut Request, before: &[V]) -> HashMap<String, String> {
+        r.dropped = layers::dropped(before.iter().chain([&self.message]));
+        list(&self.message["parts"])
+            .iter()
+            .filter(|p| r.dropped.contains(s(&p["id"])))
+            .map(|p| (s(&p["call"]).to_owned(), s(&p["id"]).to_owned()))
+            .collect()
+    }
+    /// A large output carries its id, so that it can be let go of and found again.
+    fn marked(&mut self, call: &Call, mut text: String) -> String {
+        let part = self
+            .parts()
+            .iter_mut()
+            .rfind(|p| p["type"] == "tool" && p["call"] == call.id);
+        if let Some(p) = part.filter(|p| text.len() > layers::SMALL && p["state"] == "done") {
+            text += &format!("\n[step {}]", s(&p["id"]));
+            p["told"] = json!(text)
+        }
+        text
+    }
+    /// Once for each level: how full it is, and what takes the room.
+    /// `fresh` bytes of outputs come on top of the last request.
+    fn hint(&mut self, r: &Request, before: &[V], fresh: usize) -> Option<String> {
+        let (load, usable) = self.full;
+        let full = ((load + fresh as u64 / 3) * 100).checked_div(usable)?;
+        let level = HINTS.into_iter().rfind(|n| full >= *n)?;
+        if level <= self.hinted {
+            return None;
+        }
+        self.hinted = level;
+        let covered = if compact::valid(before, &r.view) {
+            list(&r.view["covered"]).len()
+        } else {
+            0
+        };
+        let all = before[covered..].iter().chain([&self.message]);
+        let dropped = layers::dropped(before.iter().chain([&self.message]));
+        let large = layers::large(all, &r.view, &dropped);
+        if large.is_empty() {
+            return None;
+        }
+        let rows: Vec<_> = large
+            .iter()
+            .take(8)
+            .map(|(id, what, size)| {
+                let what: String = what.chars().take(70).collect();
+                format!(
+                    "{id} ({}, {})",
+                    layers::kilo(*size),
+                    what.replace('\n', " ")
+                )
+            })
+            .collect();
+        Some(format!(
+            "\n[from argonaut: the context is {full}% full. The largest outputs in it: {}. Those you need no more you can let go of with context_drop.]",
+            rows.join("; ")
+        ))
+    }
     async fn install(&mut self, r: &mut Request, view: V) -> Result<(), String> {
         let (ack, saved) = oneshot::channel();
         self.tx
@@ -374,7 +558,36 @@ impl Turn {
             report = r.snapshot(before, added, r.max(), platform).await?.report
         }
         let target = usable * compact::TARGET / 100;
-        for (level, whole) in [(compact::START, false), (compact::DIGEST, true)] {
+        // First what costs nothing: turns and steps that are told already, and what the agent has
+        // let go of. All of it at once, because every change is read anew by the server. After a long
+        // rest that happens anyway, and always where the server has no cache: no need to wait there
+        // until room gets short.
+        let tight = share(&report) >= compact::START;
+        let forgotten = quiet(before) >= layers::COLD || !r.marks() && no_cache(before);
+        let rested = self.step == 0 && share(&report) >= layers::EARLY && forgotten;
+        let mut from = compact::START;
+        if auto && (tight || rested) {
+            let calls = self.let_go(r, before);
+            let mut eased = compact::forget(r.api(), added, &calls);
+            eased |= tight && self.caught_up(added, false).await;
+            self.refresh(share(&report) >= compact::DIGEST).await;
+            let gain = if tight { 5 } else { 20 };
+            eased |= self
+                .unroll(r, before, added, platform, target, gain)
+                .await?;
+            if eased {
+                generation::unsign(added);
+                report = r.snapshot(before, added, r.max(), platform).await?.report;
+                // Not twice in a row for a few steps more.
+                from = compact::TARGET + 5
+            }
+            // What is being told already is waited for: to ask again would cost as much and take longer.
+            if share(&report) >= compact::DIGEST && self.caught_up(added, true).await {
+                generation::unsign(added);
+                report = r.snapshot(before, added, r.max(), platform).await?.report
+            }
+        }
+        for (level, whole) in [(from, false), (compact::DIGEST, true)] {
             if !auto || share(&report) < level {
                 break;
             }
@@ -399,6 +612,10 @@ impl Turn {
             }
         }
         self.message["busy"] = json!("");
+        self.full = (compact::load(&report), usable);
+        if auto && self.cheap && share(&report) >= AHEAD {
+            self.tell_ahead(r, client, added, usable)
+        }
         // A known capacity has the same safety stop for a local estimate and calibrated use.
         // What is only guessed about a model is no reason to refuse.
         if report["limitSource"] != "estimate" && share(&report) >= compact::STOP {
@@ -1012,7 +1229,13 @@ impl Turn {
         let (name, args) = (call.name.clone(), call.args.clone());
         let result = match job.act {
             typed::Act::Todo => Ok("ok".into()),
-            typed::Act::History => Ok(typed::history(before, s(&args["query"]))),
+            typed::Act::History => {
+                let id = s(&args["query"]).trim();
+                let all = before.iter().chain([&self.message]);
+                Ok(layers::unfold(before, &self.layers, id)
+                    .unwrap_or_else(|| typed::history(all, id)))
+            }
+            typed::Act::Drop => layers::drop_steps(before.iter().chain([&self.message]), &args),
             typed::Act::Read(path) => {
                 tokio::task::spawn_blocking(move || typed::read(&name, &args, &path))
                     .await
@@ -1321,10 +1544,20 @@ impl Turn {
                 if self.same.1 >= run::REPEAT_WARN {
                     text += "\n[from argonaut: the same call gave the same result several times in a row. Do something else, or say what is missing.]"
                 }
+                if req.typed {
+                    text = self.marked(&call, text)
+                }
                 done.push((call.id, text, bad));
                 if !self.message["plan_end"].is_null() {
                     break;
                 }
+            }
+            if req.typed
+                && let fresh = done.iter().map(|d| d.1.len()).sum()
+                && let Some(hint) = self.hint(&req, &before, fresh)
+                && let Some((_, text, _)) = done.last_mut()
+            {
+                *text += &hint
             }
             added.extend(req.api().results(&done));
             if !self.message["plan_end"].is_null() {
@@ -1403,6 +1636,11 @@ pub(super) fn spawn(owner: &Owner, id: &str) -> tokio::task::JoinHandle<()> {
             .collect(),
         pool: owner.mcp.clone(),
         teller: None,
+        cheap: false,
+        layers: c["layers"].clone(),
+        ahead: None,
+        full: (0, 0),
+        hinted: 0,
         http: owner.http.clone(),
         web: web::Web::of(&owner.cfg),
         fence: fence::Fence::of(&owner.cfg),
@@ -1412,7 +1650,8 @@ pub(super) fn spawn(owner: &Owner, id: &str) -> tokio::task::JoinHandle<()> {
     let compact = c["compact"].as_str().unwrap_or(view::mode(&owner.cfg));
     let auto = compact != "manual";
     if compact == "auto" {
-        turn.teller = owner.quickest(s(&c["model"])).ok()
+        turn.teller = owner.quickest(s(&c["model"])).ok();
+        turn.cheap = turn.teller.as_ref().is_some_and(|t| owner.is_quick(t))
     }
     let paths = owner.paths.clone();
     let http = owner.http.clone();

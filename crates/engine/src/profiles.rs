@@ -7,7 +7,7 @@ pub fn templates() -> Vec<V> {
         json!({"id":"quick","name":"Quick","mode":"ask","effort":"low","limits":{"steps":12},"template":true}),
         json!({"id":"coding","name":"Coding","mode":"agent","effort":"high","skills":["rust"],"template":true}),
         json!({"id":"research","name":"Research","mode":"ask","effort":"auto","template":true}),
-        json!({"id":"review","name":"Review","mode":"ask","effort":"high","tools":["read_file","list_directory","search_files","grep","git_status","git_diff","history_search","todo","ask_user","load_skill"],"template":true}),
+        json!({"id":"review","name":"Review","mode":"ask","effort":"high","tools":["read_file","list_directory","search_files","grep","git_status","git_diff","history_search","context_drop","todo","ask_user","load_skill"],"template":true}),
     ]
 }
 pub fn all(cfg: &V) -> Vec<V> {

@@ -66,6 +66,10 @@ impl Owner {
         };
         Ok(self.tuned(r, &V::Null, &V::Null, capabilities::Role::Service))
     }
+    /// Work that may turn out to be for nothing is only for the quick model, not for the one that answers.
+    pub(super) fn is_quick(&self, r: &Request) -> bool {
+        Request::resolve(&self.cfg, "alias:fast", false).is_ok_and(|f| f.route() == r.route())
+    }
     /// A name for a chat, once it is clear what it is about: a greeting says nothing, the next question may.
     pub(super) fn title(&self, id: &str) {
         let c = &self.chats.items[id];

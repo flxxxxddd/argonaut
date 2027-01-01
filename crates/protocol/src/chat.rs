@@ -97,6 +97,18 @@ wire! {
         pub paid: bool,
         pub error: Text,
         pub chat: Text,
+        /// the pieces it is made of, if it was told in pieces
+        pub layers: Vec<Layer>,
+    }
+    /// Some earlier turns, told by a quick model.
+    pub struct Layer {
+        pub id: Text,
+        pub title: Text,
+        /// 3 is what later work rests on, 1 is small talk
+        pub weight: u64,
+        /// how much of it the model sees: 0 all, 1 a brief, 2 one line, 3 nothing
+        pub level: u64,
+        pub messages: u64,
     }
     /// An answer to a question of the agent that is not sent yet.
     pub struct Reply {

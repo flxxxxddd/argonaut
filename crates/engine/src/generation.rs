@@ -66,6 +66,8 @@ pub struct Request {
     pub(crate) whole: bool,
     /// The shortened view of the chat, see `compact`.
     pub view: V,
+    /// Steps whose outputs the agent has let go of, see `layers`.
+    pub dropped: std::collections::HashSet<String>,
     pub(crate) ratio: Option<f64>,
     pub(crate) counted: Option<Counted>,
     /// A shorter answer than the model could give, for work of its own.
@@ -111,6 +113,7 @@ impl Request {
             usage: V::Null,
             whole: false,
             view: V::Null,
+            dropped: Default::default(),
             ratio: None,
             counted: None,
             brief: None,

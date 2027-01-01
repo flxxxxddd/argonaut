@@ -3,7 +3,7 @@ use std::collections::HashSet;
 
 use argonaut_client::{
     Compacting,
-    protocol::{Command, Cost, Inspection, Tokens, Usage, View, Weight},
+    protocol::{Command, Cost, Inspection, Layer, Tokens, Usage, View, Weight},
     words::{count, one_line, price},
 };
 use argonaut_ui::{
@@ -64,6 +64,17 @@ fn told(v: &View, what: &str) -> String {
         v.covered, v.results
     )
 }
+/// How much of a piece the model still sees: a word for it, and the part of a full bar.
+fn kept(level: u64) -> (&'static str, f32) {
+    match level {
+        0 => ("whole", 1.),
+        1 => ("in short", 0.5),
+        2 => ("one line", 0.18),
+        _ => ("left out", 0.),
+    }
+}
+/// So many pieces are shown by name. The older ones are the smallest anyway.
+const PIECES: usize = 7;
 /// How full it is. Nothing when nobody knows.
 pub fn part(w: Option<&Weight>) -> Option<f32> {
     let w = w?;
@@ -103,7 +114,7 @@ fn used(i: &Inspection) -> Vec<Fact> {
         last,
         all("last run", &u.run),
         all("all of the chat", &u.conversation),
-        all("titles", &u.service),
+        all("titles, retelling", &u.service),
         all("quick actions", &u.quick),
     ]
     .into_iter()
@@ -381,11 +392,13 @@ impl Context_ {
         }
         let (offer, view) = (t.compaction.clone(), i.and_then(|i| i.view.clone()));
         let ready = offer.clone().filter(|o| !o.id.is_empty());
+        let (waits, ahead) = (i.map_or(0, |i| i.ready), t.tells_ahead(d));
         let (busy, works, teller) = (t.busy(d), t.compacting, t.teller(d));
         let (own, auto) = (t.compact_own.clone(), &*d.compact_mode != "manual");
         let by_model = &*d.compact_mode == "auto";
         let title = match (&ready, &view) {
             (Some(o), _) => format!("~{} → ~{} tokens", count(o.before), count(o.after)),
+            (_, Some(v)) if !v.layers.is_empty() => "the earlier part is told in pieces".into(),
             (_, Some(_)) => "the earlier part is shortened".into(),
             _ => "shorten the earlier part".into(),
         };
@@ -395,8 +408,15 @@ impl Context_ {
             (_, _, Some(v)) => {
                 format!("{}. the chat keeps all of it", told(v, "went into notes"))
             }
+            _ if waits == 1 => "one piece is told already and waits until room gets short".into(),
+            _ if waits > 1 => {
+                format!("{waits} pieces are told already and wait until room gets short")
+            }
             _ => "the chat keeps all of it, and it can be taken back".into(),
         };
+        let layers = view.iter().filter(|_| ready.is_none());
+        let layers = layers.flat_map(|v| &v.layers).collect::<Vec<_>>();
+        let layers = (!layers.is_empty()).then(|| self.pieces(&layers, l));
         let digest = offer
             .as_ref()
             .filter(|o| !o.digest.is_empty())
@@ -408,8 +428,9 @@ impl Context_ {
         let free = offer.is_none() && works.is_none();
         let itself = match () {
             _ if !own.is_empty() => format!("by itself: as the profile says, {own}"),
+            _ if by_model && ahead => format!("by itself: {teller} tells it ahead, in pieces"),
             _ if by_model => format!("{teller} does it by itself at 80%"),
-            _ => "by itself at 80%".into(),
+            _ => "by itself when room gets short".into(),
         };
         let digest = digest.map(|text| {
             div()
@@ -510,6 +531,7 @@ impl Context_ {
                         .child(mark("works", Kind::Run))
                         .child(line().text_color(l.fg).child(shine(w, true, l.fg, cx)))
                 }))
+                .children(layers)
                 .children(keep)
                 .children(digest)
                 .child(acts)
@@ -522,6 +544,54 @@ impl Context_ {
                         .child(switch),
                 ),
         )
+    }
+    /// What the model knows of the earlier part: the older and the lighter, the less.
+    fn pieces(&self, all: &[&Layer], l: &Look) -> Div {
+        let older = all.len().saturating_sub(PIECES);
+        let k = key(("piece", self.to.host.entity_id()));
+        let rows = all[older..].iter().map(|p| {
+            let (word, part) = kept(p.level);
+            let part = motion::go(key((k, &*p.id)), part, 600., Ease::Quint);
+            let force = [0.4, 0.7, 1.][(p.weight.clamp(1, 3) - 1) as usize];
+            row()
+                .w_full()
+                .h(u(24.))
+                .gap(u(9.))
+                .child(
+                    div()
+                        .flex_none()
+                        .w(u(26.))
+                        .h(u(6.))
+                        .rounded(u(3.))
+                        .bg(l.control)
+                        .child(
+                            div()
+                                .h_full()
+                                .w(relative(part))
+                                .rounded(u(3.))
+                                .bg(l.accent.alpha(force)),
+                        ),
+                )
+                .child(
+                    said(one_line(&p.title))
+                        .flex_1()
+                        .min_w_0()
+                        .truncate()
+                        .text_size(u(12.)),
+                )
+                .child(
+                    label(word)
+                        .flex_none()
+                        .text_size(u(12.))
+                        .text_color(l.muted),
+                )
+        });
+        col()
+            .w_full()
+            .when(older > 0, |d| {
+                d.child(quiet(format!("{older} older ones, smaller still"), l).pb(u(4.)))
+            })
+            .children(rows)
     }
     /// One more thing to look at: its name, and under it the numbers.
     fn more(
@@ -677,6 +747,11 @@ mod tests {
     use super::*;
     use core::prelude::v1::test;
 
+    #[test]
+    fn a_piece_gets_smaller_with_each_level() {
+        let parts: Vec<_> = (0..5).map(|n| kept(n).1).collect();
+        assert!(parts.windows(2).all(|w| w[0] > w[1] || w == [0., 0.]));
+    }
     #[test]
     fn it_is_said_how_full_it_is() {
         let w = Weight {

@@ -280,6 +280,29 @@ pub fn weighed(seq: u64) -> Vec<Value> {
         }}),
     ]
 }
+/// The earlier part of a chat in pieces. `step` 0: they are only told, later they get smaller.
+pub fn pieces(seq: u64, step: usize) -> Value {
+    let mut v = weighed(seq).pop().unwrap();
+    let told = [
+        ("the start: what the cache is for", 3, [0, 0, 1]),
+        ("Почему старт медленный", 1, [0, 1, 3]),
+        ("a hash for every parsed file", 2, [0, 1, 2]),
+        ("the place of the cache and its version", 3, [0, 0, 0]),
+        ("tests on the big project, two fixes", 2, [0, 0, 0]),
+    ];
+    let inspection = &mut v["inspection"];
+    if step == 0 {
+        inspection["ready"] = json!(told.len());
+        return v;
+    }
+    let rows: Vec<_> = told
+        .iter()
+        .enumerate()
+        .map(|(i, (title, weight, levels))| json!({"id": format!("p{i}"), "title": title, "weight": weight, "level": levels[step - 1], "messages": 4}))
+        .collect();
+    inspection["view"] = json!({"id": "v", "at": now(), "method": "model", "model": "Haiku 5.5", "before": 148_000, "after": 61_000, "covered": 20, "results": 3, "layers": rows});
+    v
+}
 /// All that the panel beside a chat asks for.
 pub fn known() -> Vec<Value> {
     let edit = |step: &str, path: &str, added: u64, removed: u64, now: &str| json!({"step": step, "path": path, "added": added, "removed": removed, "existed": true, "at": self::now() - HOUR / 8, "now": now});

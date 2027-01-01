@@ -312,6 +312,8 @@ wire! {
         pub mode: Text,
         pub effort: crate::Effort,
         pub view: Option<View>,
+        /// pieces of the earlier part that are told and wait until room gets short
+        pub ready: u64,
         pub draft: bool,
         pub usage: Option<Used>,
         pub tools: Vec<ToolShown>,

@@ -133,6 +133,7 @@ impl Agent {
         let teller = desk
             .talk(self.to.id)
             .map_or(String::new(), |t| t.teller(desk));
+        let ahead = desk.talk(self.to.id).is_some_and(|t| t.tells_ahead(desk));
         let mode = desk.compact_mode.clone();
         let long = to_mode(&self.to);
         let own = self.to.host.clone();
@@ -151,6 +152,7 @@ impl Agent {
                     .detail(match &*mode {
                         "local" => "at 80%, here and free",
                         "manual" => "until nothing fits any more",
+                        _ if ahead => "ahead of time and in pieces, paid like a question",
                         _ => "at 80%, paid like a question",
                     })
                     .choice(

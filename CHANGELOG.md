@@ -14,13 +14,22 @@ The format is that of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), 
   knows what came out when you ask it something.
 - Terminals of your own beside and under the chats, in the folder of the project. The engine keeps them when the window is
   closed, and a button gives what is in one to the agent. They are opened by `/terminal`, a button, or ctrl and `` ` ``.
+- A long chat is retold ahead of time, in pieces, by the quick model and while nobody waits. When room gets short they are
+  there already: old and light ones shrink to a line, decisions stay. The context pane shows how much is left of each.
+- The agent lets go of large outputs it needs no more, and gets any of them back by its id.
 
 ### Changed
 
 - In a terminal text is picked with the mouse, every letter has its own cell, and a program that can take a pasted text gets
   it without a question. F-keys, ctrl and alt with the arrows, and the wheel in a program that fills the screen do what they
   do elsewhere.
+- The steps of a long answer are retold while it goes on, so it no longer stops for that in the middle.
 - With the paid cache on, an answer of many steps no longer makes the server read the whole chat anew for the next question.
+- A chat that has rested for ten minutes, or is on a server without a cache, is folded sooner, which costs less.
+
+### Fixed
+
+- A retelling no longer calls something unread or unchecked because the quick model got a shortened copy of it.
 
 ## [0.1.1] - 2027-01-01
 

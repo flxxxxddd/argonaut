@@ -137,6 +137,8 @@ impl Owner {
             compact::valid(list(&chat["messages"]), &request.view)
                 .then(|| view::brief(&request.view))
         );
+        let told = layers::sound(list(&chat["messages"]), &chat["layers"]).len();
+        response["ready"] = json!(told.saturating_sub(list(&response["view"]["layers"]).len()));
         let mut before = list(&chat["messages"]).to_vec();
         let text = s(&c["text"]).trim().to_owned();
         let files = list(&c["files"]).to_vec();

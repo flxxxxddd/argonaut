@@ -517,6 +517,11 @@ fn shortened_steps_can_be_looked_up() {
     assert!(typed::history(m, "d1").contains("the whole output"));
     assert!(typed::history(m, "СЕРВЕРА порт").contains("8080"));
     assert!(typed::history(m, "absent").contains("nothing found"));
+    // what a search has found is not found by the next one, but its id still leads there
+    let again = json!([{"id":"a2","role":"assistant","parts":[{"type":"tool","id":"d2","name":"history_search","told":"Порт сервера 8080"}]}]);
+    let all = || m.iter().chain(list(&again));
+    assert_eq!(typed::history(all(), "порт").matches("8080").count(), 1);
+    assert!(typed::history(all(), "d2").contains("8080"));
 }
 #[test]
 fn the_composer_mode_belongs_to_its_chat() {

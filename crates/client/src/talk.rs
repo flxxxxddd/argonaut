@@ -347,17 +347,19 @@ impl Talk {
     /// Who would retell the earlier part.
     pub fn teller(&self, desk: &Shared) -> String {
         let cfg = &desk.config;
-        let own = cfg.target(&self.model);
-        let fast = cfg.target("alias:fast");
+        let who = if self.tells_ahead(desk) {
+            "alias:fast"
+        } else {
+            &self.model
+        };
+        names::model(cfg, cfg.target(who))
+    }
+    /// There is a quick model on the same server. Only such a one retells before there is a need for it.
+    pub fn tells_ahead(&self, desk: &Shared) -> bool {
+        let cfg = &desk.config;
         let server = |m: &str| m.split('/').next().unwrap_or_default().to_owned();
-        names::model(
-            cfg,
-            if !fast.is_empty() && server(fast) == server(own) {
-                fast
-            } else {
-                own
-            },
-        )
+        let fast = cfg.target("alias:fast");
+        !fast.is_empty() && server(fast) == server(cfg.target(&self.model))
     }
     /// The server behind the model, and the model behind an alias.
     pub fn about(&self, desk: &Shared) -> String {
@@ -944,15 +946,16 @@ impl Talk {
                     let text = match &c.view {
                         Some(v) if &*v.method == "model" => {
                             let cost = price(v.spent.as_ref().and_then(|s| s.cost.as_ref()));
-                            [
-                                format!("earlier part retold by {}", v.model),
-                                cost,
-                                "the chat keeps all of it".into(),
-                            ]
-                            .into_iter()
-                            .filter(|t| !t.is_empty())
-                            .collect::<Vec<_>>()
-                            .join(" · ")
+                            let what = match v.layers.len() {
+                                0 => format!("earlier part retold by {}", v.model),
+                                1 => "earlier part folded into one piece".into(),
+                                n => format!("earlier part folded into {n} pieces"),
+                            };
+                            [what, cost, "the chat keeps all of it".into()]
+                                .into_iter()
+                                .filter(|t| !t.is_empty())
+                                .collect::<Vec<_>>()
+                                .join(" · ")
                         }
                         _ => "earlier part shortened · the chat keeps all of it".into(),
                     };

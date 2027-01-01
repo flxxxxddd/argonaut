@@ -397,6 +397,7 @@ impl Owner {
             self.after_run(id, failed);
             self.title(id)
         }
+        self.tell_ahead(id);
         self.chats.rows()?;
         Ok(())
     }

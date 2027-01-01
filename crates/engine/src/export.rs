@@ -66,6 +66,10 @@ pub fn fork(paths: &Paths, chat: &V, at: usize) -> io::Result<V> {
     if compact::valid(list(&new["messages"]), &chat["view"]) {
         new["view"] = chat["view"].clone()
     }
+    let pieces = layers::sound(list(&new["messages"]), &chat["layers"]);
+    if !pieces.is_empty() {
+        new["layers"] = json!({"pieces":pieces})
+    }
     Ok(new)
 }
 /// Looks for the usual shapes of keys. It lowers a risk and proves nothing.

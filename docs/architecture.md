@@ -63,12 +63,38 @@ A window that comes back says what it has seen last. It gets what it missed, or 
 | `stream`, `providers`, `generation` | the two protocols of models, retries, pictures |
 | `typed`, `tools`, `edits`, `terminal`, `web` | what the agent can do |
 | `policy`, `fence`, `hooks` | what it may do, and who is asked |
-| `compact`, `retell`, `context`, `accounting` | how much fits, what is shortened, what it has cost |
+| `compact`, `layers`, `retell`, `context`, `accounting` | how much fits, what is shortened, what it has cost |
 | `chats`, `storage`, `snapshot` | what is kept, written whole or not at all |
 | `memory`, `knowledge`, `profiles`, `schedule`, `verify` | facts, instructions and skills, roles, plans in time, checks of a project |
 | `mcp` | tools of others |
 | `link` | sealing chats and joining changes of two computers |
 | `daemon`, `protocol` | the socket, the lines |
+
+### A long chat
+
+The messages of a chat never change. What the model gets is a **view** of them: the earlier part as a text, large outputs
+cut, the rest as it was. A view names the messages it was made from and is void when one of them is another.
+
+Three things make room, and none of them makes anybody wait:
+
+- **Pieces.** From 40% on, when an answer is done, the quick model of the same server retells turns that are two or more
+  behind: a title, a weight from 1 to 3, and the same in three lengths. They are kept in the chat and not used yet.
+- **What the agent lets go of.** A large output ends with its id. With `context_drop` the agent says which ones it needs no
+  more, and `history_search` gives any of them back. At 45% and 62% it hears once what takes the most room.
+- **Steps of the answer that runs.** From 50% on the earlier ones are retold beside the work.
+
+All of this is work for the quick model of the same server. Where there is none, nothing is told ahead.
+
+At 70% all of it is used at once: pieces are put in the place of their turns, and as long as they take more than an eighth
+of the room, the oldest and lightest gets shorter by one length. That is arithmetic, no model is asked. The wishes of the
+user and every refusal are added word for word by the engine. What is not told in time is cut here, and at 80% retold
+in one go, as the last resort.
+
+A server with a cache reads the start of a request again only when it has changed. So a view changes seldom and then by
+much. Where there is nothing to lose it is folded from 40% on: when a chat has rested for ten minutes, and on a server
+that has read nothing from a cache for the last answer.
+The last two questions carry marks of their own, or an answer of many steps would push them out of what the cache looks
+back to.
 
 ## The window from inside
 
