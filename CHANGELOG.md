@@ -20,6 +20,7 @@ The format is that of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), 
 - In a terminal text is picked with the mouse, every letter has its own cell, and a program that can take a pasted text gets
   it without a question. F-keys, ctrl and alt with the arrows, and the wheel in a program that fills the screen do what they
   do elsewhere.
+- With the paid cache on, an answer of many steps no longer makes the server read the whole chat anew for the next question.
 
 ## [0.1.1] - 2027-01-01
 

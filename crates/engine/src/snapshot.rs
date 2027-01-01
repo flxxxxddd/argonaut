@@ -55,6 +55,16 @@ fn typical(model: &str) -> Option<(u64, u64)> {
     }
 }
 
+/// The server keeps what it has read up to here.
+fn mark(content: &mut V) {
+    if content.is_string() {
+        *content = json!([{"type":"text","text":content.take()}])
+    }
+    if let Some(last) = content.as_array_mut().and_then(|a| a.last_mut()) {
+        last["cache_control"] = json!({"type":"ephemeral"})
+    }
+}
+
 pub struct ContextSnapshot {
     pub path: &'static str,
     pub body: V,
@@ -85,6 +95,19 @@ impl Request {
     ) -> Result<ContextSnapshot, String> {
         let before = compact::apply(before, &self.view);
         let (mut messages, sources) = self.api().project(&before, self.limits.pdf_text).await?;
+        if self.marks() {
+            // The mark at the end looks back only so far, and an answer can have more steps than that.
+            // So the last questions have marks of their own: what was before them is read from the cache.
+            let ends = sources.keys().rev();
+            let ends: Vec<usize> = ends
+                .filter(|i| !sources.contains_key(&(**i + 1)))
+                .take(2)
+                .copied()
+                .collect();
+            for i in ends {
+                mark(&mut messages[i]["content"])
+            }
+        }
         messages.extend_from_slice(added);
         let original_len = messages.len();
         let (path, body) = self.body(messages, most, platform);

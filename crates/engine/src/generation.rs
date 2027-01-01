@@ -127,6 +127,10 @@ impl Request {
             limits: Limits::default(),
         })
     }
+    /// The server is asked to keep what it has read.
+    pub(crate) fn marks(&self) -> bool {
+        self.cached && !self.limits.no_cache && self.api() == Api::Anthropic
+    }
     pub fn api(&self) -> Api {
         Api::of(&self.provider)
     }
@@ -238,7 +242,7 @@ impl Request {
         if let Some(sent) = self.effort["sent"].as_str() {
             capabilities::write(self.api(), &self.reasoning(), sent, &mut body)
         }
-        if self.cached && !self.limits.no_cache && self.api() == Api::Anthropic {
+        if self.marks() {
             // The mark moves to the last block with every request: the prefix stays.
             body["cache_control"] = json!({"type":"ephemeral"})
         }

@@ -201,8 +201,22 @@ fn paid_cache_is_opt_in_and_survives_a_refusal() {
     assert_eq!(a["cache_control"], json!({"type":"ephemeral"}));
     // What went before stays byte for byte, or there is nothing to read back.
     let b = turn(&mut h);
-    let prefix = list(&a["messages"]);
-    assert_eq!(&list(&b["messages"])[..prefix.len()], prefix);
+    let plain = |m: &V| {
+        let mut m = m.clone();
+        if let Some(part) = m["content"].get_mut(0).filter(|p| p["type"] == "text") {
+            m["content"] = part["text"].take()
+        }
+        m
+    };
+    let bare = |v: &V| list(&v["messages"]).iter().map(plain).collect::<Vec<_>>();
+    let prefix = bare(&a);
+    assert_eq!(bare(&b)[..prefix.len()], prefix);
+    // The last two questions are places to read on from, however long the answer between them was.
+    let marked: Vec<bool> = list(&b["messages"])
+        .iter()
+        .map(|m| m["content"][0]["cache_control"]["type"] == "ephemeral")
+        .collect();
+    assert_eq!(marked, [false, false, true, false, true]);
     assert_eq!((&a["system"], &a["tools"]), (&b["system"], &b["tools"]));
     h.send(json!({"do":"usage","chat":"aa"}));
     assert_eq!(h.wait("usage")["conversation"]["reported"]["cached"], 270);
@@ -216,7 +230,7 @@ fn paid_cache_is_opt_in_and_survives_a_refusal() {
         .unwrap();
     let refused = turn(&mut h);
     assert!(refused.get("cache_control").is_some());
-    assert!(server.sent().get("cache_control").is_none());
+    assert!(!server.sent().to_string().contains("cache_control"));
     assert!(turn(&mut h).get("cache_control").is_none());
 }
 #[test]
