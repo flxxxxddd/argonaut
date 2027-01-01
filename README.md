@@ -19,6 +19,8 @@ brings the hands, and keeps them on a leash you hold.
 - **Comes when you call it.** One key, in any program, opens a small window over everything. Ask, read, go on with your work.
 - **Works in a project.** Reads, searches, edits with a diff you see first, runs commands in a real terminal. Every edit
   can be taken back.
+- **Shows how it was made.** The work of a chat plays as a film, file by file and line by line. Stop at any moment, and put
+  the project back to it.
 - **Stays behind a fence.** A command of a project sees the project, the system to read, and an empty home. What needs
   more is a question of its own, each time.
 - **Asks nothing, if you want so.** In free mode the edits and commands of a chat just go, and nothing gets out of the

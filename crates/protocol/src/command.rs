@@ -86,6 +86,8 @@ pub enum Command {
 
     // ── files ──
     Changes { chat: Chat, #[serde(skip_serializing_if = "none")] step: Option<Text> },
+    /// the steps of a chat; with `frames` how files look around some of them, and with `back` the project goes to one
+    Film { chat: Chat, #[serde(skip_serializing_if = "empty")] frames: Vec<Text>, #[serde(skip_serializing_if = "none")] back: Option<Text>, #[serde(skip_serializing_if = "no")] preview: bool, #[serde(skip_serializing_if = "no")] leave: bool },
     Undo { chat: Chat, #[serde(skip_serializing_if = "empty")] steps: Vec<Text>, #[serde(skip_serializing_if = "none")] step: Option<Text>, #[serde(skip_serializing_if = "empty")] places: Vec<u64>, #[serde(skip_serializing_if = "no")] preview: bool },
     Copies { #[serde(skip_serializing_if = "none")] days: Option<u64>, #[serde(rename = "limitBytes", skip_serializing_if = "none")] limit_bytes: Maybe<u64> },
     Export { chat: Chat, format: Text, output: bool, #[serde(skip_serializing_if = "no")] preview: bool, #[serde(skip_serializing_if = "none")] seal: Option<Text>, #[serde(skip_serializing_if = "none")] offset: Option<u64> },

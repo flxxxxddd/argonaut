@@ -74,6 +74,7 @@ pub static ALL: &[Slash] = &[
     slash("git", "git-branch", "what has changed here, notes on it, commit and push"),
     slash("import", "download", "go on with a chat of Claude Code or Codex").or(&["bring"]),
     slash("diff", "history", "what was changed here, and take it back").or(&["undo"]),
+    slash("film", "movie", "how it was made, step by step, and back to any of them").or(&["replay", "rewind"]),
     slash("fork", "route", "a second chat from the last answer"),
     slash("handoff", "share", "give the task to a new chat").rare(),
     slash("export", "download", "save the chat, keys are hidden").takes("[md|json] [output]").rare(),

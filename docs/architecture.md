@@ -70,7 +70,7 @@ A window that comes back says what it has seen last. It gets what it missed, or 
 | `import` | chats of Claude Code and Codex as chats of ours: `story` puts one together, `claude` and `codex` read their files |
 | `mcp` | tools of others |
 | `runtime::race`, `runtime::twin` | one question to several models, and the copies of a project they work in |
-| `runtime::traces` | what a command has changed |
+| `runtime::traces`, `runtime::film` | what a command has changed, and the steps of a chat with the way back to each |
 | `link` | sealing chats and joining changes of two computers |
 | `daemon`, `protocol` | the socket, the lines |
 
@@ -120,6 +120,9 @@ takes some milliseconds. One that takes more than five seconds is not waited for
 then on. What came out becomes a copy for undo like that of an edit, with the step in `by`, up to 200 files of 2 MB. What
 another chat has written meanwhile is not taken for the work of this command.
 
+The film of a chat is made of these records when somebody asks for it, nothing more is kept for it. To go back, the steps
+after that moment are taken out of each file one by one, and what somebody else has written there is joined like in Git.
+
 ## The window from inside
 
 `client::Desk` has every open chat and what a window has to know of it. Lines of the engine go in, commands come out, and
@@ -136,7 +139,7 @@ it can be tested without a screen. Around it:
 | `terminal`, `glass` | a command that runs or a shell of the user, and how its letters are drawn |
 | `side`, `settings` | the panel beside a chat, and the settings |
 | `small` | the small window over everything, a column with another frame around it |
-| `tiles`, `usage`, `repo` | pages over the whole window: all chats, what was used, what has changed |
+| `tiles`, `usage`, `repo`, `film` | pages over the whole window: all chats, what was used, what has changed, how it was made |
 | `voice`, `renew` | speaking, new versions |
 | `run`, `single`, `frame`, `menus` | the program around it: one per user, its edge, the menu of a Mac |
 
@@ -156,6 +159,9 @@ of the author keeps `rice/look.json` and `quickshell-shell.json` beside the stat
 **Answers** are read and drawn by `ui::prose`. Formulas are taken out before the markdown is read, laid out by `ratex`,
 which is KaTeX in Rust, and painted as outlines into an empty space that the text keeps for them, so lines break and are
 selected as usual.
+
+**The film** is a function of its moment: `client::film` says which lines of a file are to be seen at a second, how much of
+each is written and where the eye is, so it runs back as well as forth and the hand can stop it anywhere.
 
 **Diagrams** are blocks of `mermaid`. `merman` lays them out with the widths of our letters, `usvg` turns its picture into
 paths and words, and `ui::diagram::read` finds out which of them are a box, a line or a label and when each of them comes.

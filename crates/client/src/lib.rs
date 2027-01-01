@@ -6,6 +6,7 @@
 pub mod bring;
 mod desk;
 pub mod diff;
+pub mod film;
 pub mod grid;
 pub mod keys;
 pub mod names;

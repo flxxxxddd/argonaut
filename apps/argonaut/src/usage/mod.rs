@@ -1,6 +1,6 @@
 //! What all answers have used: the days of a year as squares, bars, models, the hours one works at, and how many books
 //! that would be.
-mod draw;
+pub(crate) mod draw;
 
 use std::{
     cell::RefCell,
@@ -55,7 +55,7 @@ pub struct Usage {
     _clock: Task<()>,
     _subs: [Subscription; 2],
 }
-type Spots = Rc<RefCell<HashMap<&'static str, Bounds<Pixels>>>>;
+pub(crate) type Spots = Rc<RefCell<HashMap<&'static str, Bounds<Pixels>>>>;
 
 impl Focusable for Usage {
     fn focus_handle(&self, _: &App) -> FocusHandle {

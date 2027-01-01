@@ -89,6 +89,7 @@ pub static ALL: &[Action] = &[
     on("window", "tiles", "apps", "main-o main-shift-o", "all chats at once", "overview mission control tiles обзор плитки все чаты"),
     on("window", "usage", "gauge", "main-u main-shift-u", "what was used: tokens, money, days", "usage cost spending statistics расходы статистика токены деньги лимит"),
     on("window", "git", "git-branch", "main-g", "what has changed: lines, notes, commit, push", "git diff changes review branch merge request изменения дифф коммит ветка пуш ревью"),
+    on("window", "film", "movie", "main-shift-h", "how it was made, step by step", "film replay history timeline rewind плёнка фильм история перемотать откатить ползунок"),
     on("window", "small", "message", "", "the small window over everything", "quick question spotlight launcher anywhere global hotkey маленькое окно быстрый вопрос поверх всего спотлайт").mac("alt-space"),
     on("window", "list", "layout-sidebar", "main-b", "the list of chats", "sidebar список"),
     on("window", "palette", "wand", "main-p main-shift-p", "find anything and do it", "command palette commands палитра команды всё"),

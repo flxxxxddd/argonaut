@@ -737,6 +737,17 @@ fn shown(text: String) -> V {
     json!({"diff":text,"binary":none})
 }
 
+/// All lines of a file, and what has become of them.
+pub fn whole(before: &[u8], after: &[u8]) -> V {
+    if binary(before) || binary(after) {
+        return json!({"binary":true});
+    }
+    if before.len().max(after.len()) > LARGE {
+        return json!({"problem":"it is too large to be shown"});
+    }
+    shown(unified(&words(before), &words(after), around(true)).0)
+}
+
 // ── what the agent has written in a chat, also where there is no Git ──
 struct Written {
     path: PathBuf,
@@ -807,6 +818,9 @@ pub fn diff_of_chat(paths: &Paths, chat: &str, project: &Path, path: &str, whole
         .ok_or("there is no such file")?;
     let now = fs::read(&w.path).unwrap_or_default();
     let before = w.before.unwrap_or_default();
+    if whole {
+        return Ok(self::whole(&before, &now));
+    }
     if binary(&now) || binary(&before) {
         return Ok(json!({"binary":true}));
     }
@@ -814,7 +828,7 @@ pub fn diff_of_chat(paths: &Paths, chat: &str, project: &Path, path: &str, whole
         return Ok(json!({"problem":"it is too large to be shown"}));
     }
     Ok(shown(
-        unified(&words(&before), &words(&now), around(whole)).0,
+        unified(&words(&before), &words(&now), around(false)).0,
     ))
 }
 

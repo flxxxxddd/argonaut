@@ -1,0 +1,75 @@
+ //! Waits for links, and hands every one of them to a thread of its own.
+ use std::{
+     io,
+     net::{SocketAddr, TcpListener},
+     sync::{
+         Arc,
++        Mutex,
+         atomic::{AtomicBool, Ordering},
+     },
+-    thread,
++    thread::{self, JoinHandle},
+ };
+ 
+ use crate::{frame::Frame, link::Link};
+ 
+ /// So many bytes of a frame are kept before it has to wait.
+ const LIMIT: usize = 64 * 1024;
+ 
+ pub struct Listener {
+     inner: TcpListener,
+     stop: AtomicBool,
++    /// the threads that still talk
++    works: Mutex<Vec<JoinHandle<io::Result<()>>>>,
+ }
+ 
+ impl Listener {
+     pub fn bind(at: SocketAddr) -> io::Result<Arc<Self>> {
+         Ok(Arc::new(Self {
+             inner: TcpListener::bind(at)?,
+             stop: AtomicBool::new(false),
++            works: Mutex::default(),
+         }))
+     }
+     pub fn place(&self) -> io::Result<SocketAddr> {
+         self.inner.local_addr()
+     }
+     pub fn serve(self: Arc<Self>) -> io::Result<()> {
+         for socket in self.inner.incoming() {
+             if self.stop.load(Ordering::Acquire) {
+                 break;
+             }
+             let link = Link::new(socket?, LIMIT);
+-            let me = self.clone();
+-            thread::spawn(move || me.talk(link));
++            let me = Arc::clone(&self);
++            // the writer must outlive the last frame, so somebody has to wait for it
++            let work = thread::spawn(move || me.talk(link));
++            self.works.lock().unwrap().push(work);
+         }
+         Ok(())
+     }
+ 
+     /// Frames come in and go out again until the other side has enough.
+     fn talk(&self, mut link: Link) -> io::Result<()> {
+         while let Some(frame) = link.read()? {
+             match frame {
+                 Frame::Ping => link.write(&Frame::Pong)?,
+                 Frame::Data(bytes) => link.write(&Frame::Data(bytes))?,
+                 Frame::End => break,
+             }
+         }
+         link.flush()
+     }
+ }
+ 
+ impl Drop for Listener {
+     fn drop(&mut self) {
+         self.stop.store(true, Ordering::Release);
+-        // nobody waits for the threads
++        let works = std::mem::take(self.works.get_mut().unwrap());
++        for work in works {
++            let _ = work.join();
++        }
+     }
+ }

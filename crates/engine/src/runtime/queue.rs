@@ -108,7 +108,13 @@ impl Owner {
         self.prepare_next();
         let user = match result {
             Ok(mut m) => {
-                dress(self.chats.items.get(&id).unwrap_or(&V::Null), &c, &mut m);
+                let chat = self.chats.items.get(&id).unwrap_or(&V::Null);
+                dress(chat, &c, &mut m);
+                // a follow-up waits for an answer that is not over yet
+                let back = film::put_back(&self.paths, chat).filter(|_| !self.busy(&id));
+                if let (Some(back), Some(all)) = (back, m["context"].as_array_mut()) {
+                    all.push(back)
+                }
                 m
             }
             Err(e) => return restore(&c, &e),

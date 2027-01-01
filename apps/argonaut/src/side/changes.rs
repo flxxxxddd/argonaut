@@ -37,6 +37,7 @@ fn whose(by: &str) -> &'static str {
         "undo" => "you took something back",
         "race" => "the best of several answers",
         "helper" => "a helper",
+        by if by.starts_with("back:") => "you went back",
         _ => "a command",
     }
 }
@@ -451,14 +452,30 @@ impl Render for Changes {
             )
         }
         let some = !rows.is_empty();
-        let page = self.to.host.read(cx).desk.gits && some;
-        let page = page.then(|| {
-            row().px(u(18.)).pb(u(16.)).child(
-                btn("page")
-                    .icon("git-branch", 15.)
-                    .text("line by line, and commit")
-                    .on_click(self.to.page(|p, w, cx| p.command("git", "", w, cx))),
-            )
+        let (gits, films) = {
+            let desk = &self.to.host.read(cx).desk;
+            (desk.gits, desk.films)
+        };
+        let page = (some && (gits || films)).then(|| {
+            let d = row().px(u(18.)).pb(u(16.)).gap(u(6.)).flex_wrap();
+            d.when(films, |d| {
+                d.child(
+                    btn("film")
+                        .icon("movie", 16.)
+                        .text("step by step")
+                        .about("how it was made, and back to any moment")
+                        .on_click(self.to.page(|p, w, cx| p.command("film", "", w, cx))),
+                )
+            })
+            .when(gits, |d| {
+                d.child(
+                    btn("page")
+                        .icon("git-branch", 15.)
+                        .text("line by line")
+                        .about("all that has changed, and a commit")
+                        .on_click(self.to.page(|p, w, cx| p.command("git", "", w, cx))),
+                )
+            })
         });
         let all = self.picked.len() == can.len();
         let n = self.picked.len();
@@ -542,6 +559,6 @@ mod tests {
         assert_eq!(of("").0.as_deref(), Some("s"));
         assert_eq!(of("a1b2").0.as_deref(), Some("a1b2"));
         assert!(of("a1b2").1.contains(" · a command · "));
-        assert!(of("undo").0.is_none() && of("undo").1.contains("you took something back"));
+        assert!(of("back:s").0.is_none() && of("back:s").1.contains("you went back"));
     }
 }

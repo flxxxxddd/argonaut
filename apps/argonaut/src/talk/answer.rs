@@ -225,30 +225,44 @@ fn files(
     } else {
         label(format!("{n} files changed"))
     };
+    let films = to.host.read(cx).desk.films && !m.id.is_empty();
+    let film = films.then(|| {
+        let id = m.id.clone();
+        btn("film")
+            .square(44.)
+            .round(l.round(15.))
+            .base(l.card)
+            .icon("movie", 18.)
+            .about("how it was made, step by step")
+            .on_click(to.page(move |p, w, cx| p.film(Some(id.clone()), w, cx)))
+    });
     let open = to.page(|p, w, cx| p.show("diff", w, cx));
     Some(
-        row().gap(u(8.)).child(
-            tile(
-                "files",
-                Tile::new(l.card, l.round(15.)),
-                window,
-                cx,
-                |d, _| {
-                    d.flex()
-                        .items_center()
-                        .px(u(14.))
-                        .gap(u(9.))
-                        .child(icon("pencil", 17., l.accent))
-                        .child(name)
-                        .child(super::step::count(format!("+{added}"), l.accent))
-                        .child(super::step::count(format!("−{removed}"), l.danger))
-                        .child(icon("chevron-right", 14., l.muted))
-                },
+        row()
+            .gap(u(8.))
+            .child(
+                tile(
+                    "files",
+                    Tile::new(l.card, l.round(15.)),
+                    window,
+                    cx,
+                    |d, _| {
+                        d.flex()
+                            .items_center()
+                            .px(u(14.))
+                            .gap(u(9.))
+                            .child(icon("pencil", 17., l.accent))
+                            .child(name)
+                            .child(super::step::count(format!("+{added}"), l.accent))
+                            .child(super::step::count(format!("−{removed}"), l.danger))
+                            .child(icon("chevron-right", 14., l.muted))
+                    },
+                )
+                .h(u(44.))
+                .max_w_full()
+                .on_click(open),
             )
-            .h(u(44.))
-            .max_w_full()
-            .on_click(open),
-        ),
+            .children(film),
     )
 }
 

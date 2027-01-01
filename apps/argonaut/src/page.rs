@@ -16,6 +16,7 @@ use crate::{
     bring::Bring,
     chats::Chats,
     column::Column,
+    film::Film,
     floor::Floor,
     host::Host,
     large::Large,
@@ -49,6 +50,7 @@ pub enum Full {
     Repo(Entity<Repo>),
     Large(Entity<Large>),
     Bring(Entity<Bring>),
+    Film(Entity<Film>),
 }
 impl Full {
     fn focus(&self, cx: &App) -> FocusHandle {
@@ -58,6 +60,7 @@ impl Full {
             Full::Repo(r) => r.focus_handle(cx),
             Full::Large(d) => d.focus_handle(cx),
             Full::Bring(b) => b.focus_handle(cx),
+            Full::Film(f) => f.focus_handle(cx),
         }
     }
 }
@@ -548,7 +551,7 @@ impl Page {
         if self.full.is_some()
             && !matches!(
                 id,
-                "tiles" | "usage" | "git" | "list" | "close" | "stop" | "palette"
+                "tiles" | "usage" | "git" | "film" | "list" | "close" | "stop" | "palette"
             )
         {
             self.uncover(window, cx)
@@ -560,7 +563,7 @@ impl Page {
         match id {
             "tiles" => self.command("overview", "", window, cx),
             "usage" => self.command("spent", "", window, cx),
-            "git" => self.command("git", "", window, cx),
+            "git" | "film" => self.command(id, "", window, cx),
             "close" if self.full.is_some() => self.uncover(window, cx),
             "new" | "below" | "beside" | "free" | "retry" => self.command(id, "", window, cx),
             "close" if self.settings.is_some() => self.shut_settings(window, cx),
@@ -740,7 +743,7 @@ impl Page {
         if !matches!(hit.go, Go::Setting(..) | Go::Key("settings")) {
             self.settings = None
         }
-        if !matches!(hit.go, Go::Key("tiles" | "usage" | "git")) {
+        if !matches!(hit.go, Go::Key("tiles" | "usage" | "git" | "film")) {
             self.uncover(window, cx)
         }
         self.home(window, cx);
@@ -981,6 +984,15 @@ impl Page {
         let repo = cx.new(|cx| Repo::new(host, me, window, cx));
         self.cover(Full::Repo(repo), cx)
     }
+    /// How the files of this chat have become what they are, from this answer on or from the start.
+    pub fn film(&mut self, answer: Option<Text>, window: &mut Window, cx: &mut Context<Self>) {
+        if matches!(self.full, Some(Full::Film(_))) {
+            return self.uncover(window, cx);
+        }
+        let (host, me) = (self.host.clone(), cx.weak_entity());
+        let film = cx.new(|cx| Film::new(host, me, answer, window, cx));
+        self.cover(Full::Film(film), cx)
+    }
     /// The chats of other agents, to go on with them here.
     fn others(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if matches!(self.full, Some(Full::Bring(_))) {
@@ -1020,8 +1032,9 @@ impl Page {
     }
     pub fn uncover(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.full.take().is_some() {
-            self.host
-                .update(cx, |h, cx| h.with_desk(cx, |d| d.covered = false));
+            self.host.update(cx, |h, cx| {
+                h.with_desk(cx, |d| (d.covered, d.film) = (false, None));
+            });
             self.home(window, cx)
         }
     }
@@ -1072,6 +1085,8 @@ impl Page {
             }
             _ if is(&["pause", "stop"]) && !busy => "nothing runs",
             _ if name == "terminal" && !d.shells_too => "not in this version",
+            _ if name == "film" && !d.films => "not in this version",
+            _ if name == "film" && t.current.is_empty() => "nothing was done here yet",
             _ if name == "git" && !d.gits || name == "import" && !d.brings => "not in this version",
             _ if name == "git" && t.project.is_empty() => "this chat works in no folder",
             _ if name == "several" && !t.alone(d).is_empty() => t.alone(d),
@@ -1190,6 +1205,7 @@ impl Page {
             "overview" => self.overview(window, cx),
             "spent" => self.usage(window, cx),
             "git" => self.changes(window, cx),
+            "film" => self.film(None, window, cx),
             "import" => self.others(window, cx),
             "find" => {
                 let (c, words) = (front, rest.to_owned());
@@ -1468,6 +1484,7 @@ impl Render for Page {
             Full::Repo(r) => r.into_any_element(),
             Full::Large(d) => d.into_any_element(),
             Full::Bring(b) => b.into_any_element(),
+            Full::Film(f) => f.into_any_element(),
         });
         // the page goes back a little while another one comes over it
         let under = (1. - set) * (1. - over);

@@ -125,7 +125,7 @@ fn change(old: &[(Item, u64)], new: &[(Item, u64)]) -> Option<(Range<usize>, usi
     (a + b > 0).then_some((from..from + a, b))
 }
 /// The name of a language as the painter of code knows it.
-fn lang(path: &str) -> String {
+pub(crate) fn lang(path: &str) -> String {
     let name = path.rsplit('/').next().unwrap_or(path).to_lowercase();
     match name.rsplit_once('.') {
         Some((_, end)) => end.to_owned(),
@@ -133,7 +133,7 @@ fn lang(path: &str) -> String {
     }
 }
 /// A tab is as wide as four spaces, and what is marked goes along.
-fn untabbed(text: &str, bits: &[Range<usize>]) -> (String, Vec<Range<usize>>) {
+pub(crate) fn untabbed(text: &str, bits: &[Range<usize>]) -> (String, Vec<Range<usize>>) {
     let tabs = |to: usize| text[..to].matches('\t').count() * 3;
     let bits = bits
         .iter()

@@ -820,3 +820,58 @@ fn the_small_chat_goes_over_as_it_is() {
     assert_eq!(open_now(&r), ["s1", "aa"]);
     assert_eq!(&*r.desk.front().current, "s1");
 }
+#[test]
+fn a_film_is_asked_for_piece_by_piece_and_goes_on_with_the_chat() {
+    let films = |r: &mut Room| -> Vec<Value> {
+        let all = r.said().into_iter();
+        all.filter(|c| c["do"] == "film").collect()
+    };
+    let shot = |id: &str| {
+        json!({"id":id,"kind":"edit","message":"m","at":1,"files":[
+            {"id":id,"path":"a.rs","state":"changed","added":1,"removed":1}]})
+    };
+    let mut r = Room::new();
+    r.open("aa", json!([]));
+    r.desk.watch_film(&"aa".into());
+    assert_eq!(films(&mut r), [json!({"do":"film","chat":"aa"})]);
+    r.desk.film_at(0.);
+    assert!(films(&mut r).is_empty(), "nobody knows yet what there is");
+    r.hear(json!({"film":{"chat":"aa","shots":[shot("s1"),shot("s2")],"asks":[]}}));
+    for _ in 0..2 {
+        r.desk.film_at(0.)
+    }
+    assert_eq!(
+        films(&mut r),
+        [json!({"do":"film","chat":"aa","frames":["s1","s2"]})]
+    );
+    let frame = json!({"id":"s1","diff":"@@ -1 +1 @@\n-a\n+b\n"});
+    r.hear(json!({"film":{"chat":"aa","frames":[frame]}}));
+    // of another chat
+    r.hear(json!({"film":{"chat":"bb","shots":[]}}));
+    let seen = |r: &Room, n: usize| r.desk.film.as_ref().unwrap().seen(n).is_some();
+    assert!(seen(&r, 0) && !seen(&r, 1));
+
+    // first one sees what would be
+    r.desk.film_back(1, true);
+    r.desk.film_back(0, false);
+    assert_eq!(
+        films(&mut r),
+        [
+            json!({"do":"film","chat":"aa","back":"s1","preview":true}),
+            json!({"do":"film","chat":"aa","back":"","leave":true})
+        ]
+    );
+    // another answer makes it longer
+    r.hear(json!({"chats":[row("aa", true), row("bb", true)]}));
+    r.hear(json!({"chats":[row("aa", true), row("bb", false)]}));
+    assert!(films(&mut r).is_empty());
+    r.hear(json!({"chats":[row("aa", false), row("bb", false)]}));
+    assert_eq!(films(&mut r).len(), 1);
+    // and what was on its way when the engine went is asked for again
+    r.desk.down("gone".into());
+    r.desk.up();
+    r.hear(json!({"hello":{"tools":true,"deltas":true,"film":true}}));
+    assert_eq!(films(&mut r), [json!({"do":"film","chat":"aa"})]);
+    r.desk.film_at(0.);
+    assert_eq!(films(&mut r)[0]["frames"], json!(["s2"]));
+}

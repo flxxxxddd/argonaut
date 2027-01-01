@@ -23,6 +23,8 @@ use gpui::{prelude::*, *};
 
 use crate::{host::Host, page::Page, settings::parts::Sure};
 use sheet::Sheet;
+pub(crate) use sheet::{lang, untabbed};
+pub(crate) use tree::sums;
 
 const KINDS: [(&str, &str); 3] = [
     ("work", "not committed"),

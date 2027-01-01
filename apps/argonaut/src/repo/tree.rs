@@ -733,7 +733,7 @@ impl Repo {
             }))
     }
 }
-fn sums(added: u64, removed: u64, l: &Look) -> Div {
+pub(crate) fn sums(added: u64, removed: u64, l: &Look) -> Div {
     let one = |sign: &str, n: u64, ink: Hsla| {
         (n > 0).then(|| div().text_color(ink).child(format!("{sign}{n}")))
     };

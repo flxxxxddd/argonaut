@@ -87,6 +87,8 @@ events! {
     Brought(Brought) = "brought",
     /// what goes on with a question to several models
     Race(Race) = "race",
+    /// the steps of a chat, one after the other
+    Film(Box<Film>) = "film",
     Tiles(Vec<Tile>) = "tiles",
     ServerCheck(ServerCheck) = "checked",
     /// a server was saved, this is its id

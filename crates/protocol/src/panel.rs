@@ -246,7 +246,7 @@ wire! {
         pub state: Text,
         /// `applied`, `conflict` or `undone`
         pub now: Text,
-        /// the command that has done it, when it was no step of its own, or `undo`, `race` and `helper`
+        /// the command that has done it, when it was no step of its own, or `undo`, `race`, `helper` and `back:SHOT`
         pub by: Text,
         pub undone_at: Option<u64>,
     }
@@ -735,6 +735,8 @@ wire! {
         pub bring: bool,
         /// it asks several models at once
         pub race: bool,
+        /// it shows the way of a chat step by step
+        pub film: bool,
         pub v: Option<u64>,
         pub at: Option<Place>,
     }

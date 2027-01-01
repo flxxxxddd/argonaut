@@ -123,7 +123,7 @@ impl Plot {
         let Some(t) = tip else { return self };
         let lines = t.lines.len() as f32;
         let (wide, high) = (196., 34. + 17. * lines);
-        let over = t.y > high + 10. || self.high < high + t.y;
+        let over = t.y > high + 10. || self.high < high + t.y + 26.;
         let card = frost(l)
             .rounded(u(l.round(13.)))
             .w(u(wide))

@@ -3,6 +3,7 @@ mod care;
 mod checks;
 mod decide;
 mod effort;
+mod film;
 mod git;
 mod ideas;
 mod inspect;
@@ -324,7 +325,7 @@ impl Owner {
         if c["do"] == "hello" {
             self.deltas = c["deltas"] == true;
             self.typed = c["tools"] == true;
-            let mut hello = json!({"deltas":self.deltas,"tools":self.typed,"shells":true,"ideas":true,"recipes":true,"git":true,"bring":true,"race":true});
+            let mut hello = json!({"deltas":self.deltas,"tools":self.typed,"shells":true,"ideas":true,"recipes":true,"git":true,"bring":true,"race":true,"film":true});
             if let Some(hub) = protocol::Hub::get() {
                 // One old window decides for all: everyone understands whole messages.
                 self.deltas = hub.deltas(protocol::asker(), self.deltas);
@@ -363,6 +364,7 @@ impl Owner {
             "paths" => return self.nameable(&c),
             "recipes" => return self.recipes(&c),
             "git" => return self.git(&c),
+            "film" => return self.film(&c),
             "bring" => return self.bring(&c),
             "tiles" => {
                 let of = |id: &V| self.chats.items.get(s(id)).map(tiles::tile);

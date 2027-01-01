@@ -41,6 +41,9 @@ So that it can be taken back, the files of a project are looked at before and af
 what has changed are kept beside the chats, only for you, like those of edits. Files that hold keys, files that Git ignores
 and large ones are left out. What was not used for two weeks goes. Nothing of it leaves this computer.
 
+To put a project back to an earlier moment is your click alone, no model can do it. You see first what becomes of each
+file, and a file outside the project stays as it is.
+
 ## What you run yourself
 
 A line that begins with `!`, and a terminal beside a chat, are yours: no model has a say in them, there is no fence around

@@ -7,6 +7,7 @@ pub mod chats;
 pub mod column;
 pub mod composer;
 pub mod dock;
+pub mod film;
 mod floor;
 mod frame;
 mod glass;

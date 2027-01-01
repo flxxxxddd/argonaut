@@ -13,6 +13,7 @@ use argonaut_protocol::{
 
 use crate::{
     bring::Bringing,
+    film::Reel,
     grid::{Grid, Seat, Side},
     review::Review,
     talk::{Screens, Talk, TalkId, Timer},
@@ -102,6 +103,10 @@ pub struct Shared {
     pub gits: bool,
     /// what is known of them, by the folder that is worked in
     reviews: HashMap<Text, Arc<Review>>,
+    /// the engine shows the way of a chat step by step
+    pub films: bool,
+    /// the one that is looked at
+    pub film: Option<Arc<Reel>>,
     /// the page with the chats is in front of the eyes
     pub watched: bool,
     /// something lies over the chats in this window
@@ -135,6 +140,58 @@ impl Shared {
             .unwrap_or_default();
         self.health = Some(Health { rows, busy: true });
         self.tell(Command::Doctor { network })
+    }
+    // ── the way of the files in a chat ──
+    fn ask_film(&mut self, chat: &Text) {
+        self.tell(Command::Film {
+            chat: chat.clone(),
+            frames: vec![],
+            back: None,
+            preview: false,
+            leave: false,
+        })
+    }
+    pub fn watch_film(&mut self, chat: &Text) {
+        self.film = Some(Arc::new(Reel::new(chat.clone())));
+        self.ask_film(chat)
+    }
+    /// What is to be seen at this moment and soon after it.
+    pub fn film_at(&mut self, t: f32) {
+        let Some(f) = self.film.as_mut().filter(|_| self.up) else {
+            return;
+        };
+        let f = Arc::make_mut(f);
+        let frames = f.wants(t);
+        let chat = f.chat.clone();
+        if !frames.is_empty() {
+            self.tell(Command::Film {
+                chat,
+                frames,
+                back: None,
+                preview: false,
+                leave: false,
+            })
+        }
+    }
+    /// The project goes back to after this many steps, or it is only told what would be.
+    pub fn film_back(&mut self, done: usize, preview: bool) {
+        let Some(f) = self.film.as_mut().map(Arc::make_mut) else {
+            return;
+        };
+        let to = done.checked_sub(1).and_then(|i| f.shots.get(i));
+        let to = to.map_or(Text::default(), |s| s.id.clone());
+        let chat = f.chat.clone();
+        if preview {
+            f.back = None
+        }
+        self.tell(Command::Film {
+            chat,
+            frames: vec![],
+            back: Some(to),
+            preview,
+            // what can not go was shown before
+            leave: !preview,
+        })
     }
     // ── the repository of a folder ──
     pub fn review(&self, project: &str) -> Option<&Arc<Review>> {
@@ -341,6 +398,8 @@ impl Desk {
                 brings: false,
                 bringing: Bringing::default(),
                 gits: false,
+                films: false,
+                film: None,
                 reviews: HashMap::new(),
                 recipe_said: None,
                 watched: false,
@@ -818,9 +877,16 @@ impl Desk {
                 d.keeps = h.recipes;
                 d.recipes.clear();
                 d.gits = h.git;
+                d.films = h.film;
                 d.brings = h.bring;
                 d.races = h.race;
                 d.bringing.lost();
+                if let Some(chat) = d.film.as_mut().map(Arc::make_mut).map(|f| {
+                    f.lost();
+                    f.chat.clone()
+                }) {
+                    d.ask_film(&chat)
+                }
                 for r in d.reviews.values_mut().map(Arc::make_mut) {
                     // an engine that has ended answers nothing
                     (r.asks, r.runs) = (false, "".into())
@@ -828,6 +894,11 @@ impl Desk {
                 d.thought = None
             }
             Event::Tiles(t) => d.tiles = t,
+            Event::Film(f) => {
+                if let Some(r) = d.film.as_mut().filter(|r| r.chat == f.chat) {
+                    Arc::make_mut(r).take(&f)
+                }
+            }
             Event::Bring(b) => d.bringing.listed(b),
             Event::Race(r) => self.raced(r, now),
             Event::Brought(b) => {
@@ -882,13 +953,19 @@ impl Desk {
             }
             Event::Chats(rows) => {
                 let was = std::mem::replace(&mut d.chats, rows);
+                let mut more = false;
                 for c in &d.chats {
                     let worked = was.iter().any(|w| w.id == c.id && w.busy);
                     if worked && !c.busy {
                         d.done.insert(c.id.clone());
+                        more |= d.film.as_ref().is_some_and(|f| f.chat == c.id)
                     } else if c.busy {
                         d.done.remove(&c.id);
                     }
+                }
+                // an answer that one waits for has become a part of the film
+                if more && let Some(chat) = d.film.as_ref().map(|f| f.chat.clone()) {
+                    d.ask_film(&chat)
                 }
                 for t in &mut self.talks {
                     let there = |rows: &[Row]| rows.iter().any(|c| c.id == t.current);

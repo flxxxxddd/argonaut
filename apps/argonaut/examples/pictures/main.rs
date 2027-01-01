@@ -721,6 +721,47 @@ mod unix {
             s.s.scroll(600., 500., -2000.);
             s.wait(900).save("kept-keys");
         }
+        for dark in [false, true] {
+            let name = if dark { "steps-dark" } else { "steps" };
+            if !wants(name) {
+                continue;
+            }
+            let mut s = Set::new(&dir, 1280., 820.);
+            s.feed(scenes::begin()).feed([scenes::finished()]).wait(900);
+            if dark {
+                s.dark().wait(300);
+            }
+            s.s.keys("ctrl-shift-h");
+            s.wait(200).feed(scenes::reel(false));
+            s.wait(260).save(&format!("{name}-comes")).wait(1500);
+            s.save(&format!("{name}-command")).wait(3400);
+            s.save(&format!("{name}-writes")).wait(1900);
+            s.save(&format!("{name}-more")).wait(3200);
+            s.save(&format!("{name}-new"));
+            s.s.keys("space");
+            s.s.keys("right");
+            s.s.keys("right");
+            s.wait(900).s.point(900., 716.);
+            s.wait(400).save(&format!("{name}-tip"));
+            s.s.point(600., 30.);
+            s.s.click(1160., 778.);
+            s.wait(300).feed([scenes::returns(false)]);
+            s.wait(900).save(&format!("{name}-back"));
+        }
+        if wants("steps-small") {
+            let mut s = Set::new(&dir, 720., 760.);
+            s.feed(scenes::begin())
+                .feed([scenes::finished()])
+                .wait(1200);
+            s.save("steps-answer");
+            s.command("film").wait(200).feed(scenes::reel(true));
+            s.wait(5200).save("steps-small");
+            s.s.keys("space");
+            s.s.keys("end");
+            s.wait(900).save("steps-end");
+            s.s.click(600., 716.);
+            s.wait(900).save("steps-asks");
+        }
         if wants("git") {
             let mut s = Set::new(&dir, 1280., 820.);
             s.feed(scenes::begin()).feed([scenes::finished()]).wait(900);

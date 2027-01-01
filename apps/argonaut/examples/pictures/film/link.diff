@@ -1,0 +1,20 @@
+ //! One side of a talk: frames in, frames out.
+ use std::{io, net::TcpStream, time::Duration};
+ 
+ pub struct Link {
+     socket: TcpStream,
+     room: Vec<u8>,
+ }
+ 
+ impl Link {
+     pub fn new(socket: TcpStream, limit: usize) -> Self {
+-        socket.set_read_timeout(Some(Duration::from_secs(30))).ok();
+-        socket.set_write_timeout(Some(Duration::from_secs(30))).ok();
++        socket.set_read_timeout(Some(crate::WAIT)).ok();
++        socket.set_write_timeout(Some(crate::WAIT)).ok();
+         Self {
+             socket,
+             room: Vec::with_capacity(limit),
+         }
+     }
+ }

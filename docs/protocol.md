@@ -124,7 +124,21 @@ repository. Paths begin at its `root`, and `prefix` is where in it the project l
 Each but the first says what became of it with `gitSaid`: `act`, `ok`, and `text` or `url`. After a step that can change
 something a new `git` follows.
 
-### What a command has changed
+### The steps of a chat
+
+`{"do":"film","chat":…}` is answered with `{"film":{"chat":…,"shots":[…],"asks":[…]}}`, for this window only: everything
+that was done, the oldest first, and the questions between. A shot has an `id`, `at`, the words of the agent before it in
+`say`, the `why`, and `files` with `path`, `state` (`new`, `changed` or `gone`), `added` and `removed`. Its `kind` is `edit`,
+`command` with its `command`, `code`, `output` and `took`, `back` when the project was put back to the shot `to`, `undo` when
+it was only some of it, `race` or `helper` for what was taken from others, and `other`.
+
+`"frames":[ID,…]` asks with the ids of such files for all of their lines around the step, as a `diff` in `frames`.
+
+`"back":ID` puts the project back to how it was after that shot, with `""` to how it was before all of them. With `preview`
+it is only told: `back` has a line for each of the `files`, and `how` says what becomes of it. It is `back` to what it was,
+`goes`, is `joined` with what somebody else has written there, or goes back `over` that. With `conflict`, `outside` and
+`lost` it stays, and then nothing is done unless `leave` is there. It is written as a whole or not at all, and is a shot
+itself afterwards, so the way forward again is the same one.
 
 A step that has run a command says in `changed` what that has done: some `files`, their `count`, and how many of them have
 no copy in `more`. In the list of `changes` each of them has the step in `by`.
@@ -208,7 +222,7 @@ pieces that are told and not used yet.
 | chats | `open` `rename` `pin` `mute` `delete` `wipe` `find` `seek` `paths` `recipes` `git` `bring` `race` `tiles` `fork` `project` `trust` `mode` |
 | while it works | `stop` `pause` `resume` `limits` `terminal` `terminal-input` `terminal-size` |
 | by hand | `shell` `shell-open` `shell-close` |
-| what was changed | `changes` `undo` `copies` `export` `handoff` |
+| what was changed | `changes` `film` `undo` `copies` `export` `handoff` |
 | how much fits | `inspect` `compact` `compact-apply` `compact-undo` `compact-mode` `context-limit` |
 | what it knows | `instructions` `skills` `memory` `profiles` |
 | what runs beside | `verify` `hooks` `schedules` `mcp` `workers` `helper` |

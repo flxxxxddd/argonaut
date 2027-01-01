@@ -54,6 +54,7 @@ mod command;
 mod config;
 mod event;
 pub mod fault;
+mod film;
 mod git;
 pub mod mention;
 mod panel;
@@ -63,6 +64,7 @@ pub use chat::*;
 pub use command::*;
 pub use config::*;
 pub use event::*;
+pub use film::*;
 pub use git::*;
 pub use panel::*;
 

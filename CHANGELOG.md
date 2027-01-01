@@ -61,6 +61,12 @@ The format is that of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), 
 - What commands change is kept too, not only the edits of the agent. A step that ran `cargo fmt` or `sed` says how many
   files it has changed and which, they stand in the list of changes, and can be taken back like any other. Git has to be
   installed for it, the project does not have to be a repository.
+- The work of a chat as a film: ctrl or ⌘, shift and H, `/film`, or the button under an answer that has changed files. The
+  files change before your eyes, line by line, in the order it was done, with the commands between them and what the agent
+  said to each step. Draw along the strip to any moment, go step by step with the arrows, or to where a question begins.
+- And back to any of these moments: one press, and you see what becomes of each file before it is done. What you have
+  written there yourself stays where it can. Going back is a step as well, so you can go forward again, and the agent hears
+  with your next question that the files are others now.
 - "Fix it", when a command of yours has failed: under one that began with `!`, and in a terminal of your own. The agent
   gets the command with what it printed, and looks for the reason. fish, zsh and a bash from 4.4 on tell how a command
   has ended, none of your files are changed for it, and one that you stopped yourself counts as no failure.

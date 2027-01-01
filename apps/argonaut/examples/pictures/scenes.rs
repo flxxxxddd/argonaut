@@ -10,7 +10,7 @@ pub fn begin() -> Vec<Value> {
     let model = |id: &str| json!({"id": id});
     vec![
         json!({"engine": 1, "compact": "auto"}),
-        json!({"hello": {"deltas": true, "tools": true, "shells": true, "ideas": true, "recipes": true, "git": true, "bring": true, "race": true, "v": 1}}),
+        json!({"hello": {"deltas": true, "tools": true, "shells": true, "ideas": true, "recipes": true, "git": true, "bring": true, "race": true, "film": true, "v": 1}}),
         json!({"config": {
             "model": "alias:smart",
             "stars": ["xvii/claude-sonnet-5-6"],
@@ -125,6 +125,8 @@ pub fn finished() -> Value {
                 tool("s4", "edit_file", json!({"path": "Cargo.toml"}), json!({
                     "change": {"path": "/home/me/projects/engine/Cargo.toml", "shown": "Cargo.toml", "added": 1, "removed": 1},
                     "diff": "@@ -8,3 +8,3 @@\n [dependencies]\n-zstd = \"0.13\"\n+zstd = { version = \"0.13\", features = [\"bindgen\"] }\n serde = \"1\""})),
+                tool("s5", "", json!({}), json!({"command": "cargo update -p zstd && cargo fmt", "output": "    Updating zstd v0.13.1 -> v0.13.3\n", "code": 0, "took": 2.4,
+                    "changed": {"count": 2, "files": [{"path": "Cargo.lock", "added": 6, "removed": 6}, {"path": "src/pack.rs", "added": 1, "removed": 2}]}})),
                 {"type": "text", "text": "Done. A symbol of **zstd** was missing: the crate took the library of the system, and that one is older.\n\n```toml\nzstd = { version = \"0.13\", features = [\"bindgen\"] }\n```\n\n| what | before | now |\n|:--|--:|--:|\n| build | an error | 12 s |\n| tests | — | 41 of 41 |\n\nI can pin the version in `Cargo.lock`, if you like."}
             ]}
     ]}})
@@ -748,6 +750,8 @@ pub fn known() -> Vec<Value> {
         }
         f
     };
+    let mut by_command = edit("s6", "Cargo.lock", 6, 6, "applied");
+    by_command["by"] = json!("s5");
     vec![
         json!({"limits": {"chat": "a", "now": {"steps": 200, "minutes": 30}, "own": {"minutes": 30}}}),
         json!({"profiles": {"chat": "a", "rows": [
@@ -762,7 +766,7 @@ pub fn known() -> Vec<Value> {
             edit("s2", "src/pack/encoder.rs", 48, 12, "conflict"),
             edit("s3", "src/pack/mod.rs", 6, 2, "undone"),
             edit("s4", "Cargo.toml", 1, 1, "applied"),
-            edit("s5", "tests/pack.rs", 31, 0, "applied")],
+            edit("s5", "tests/pack.rs", 31, 0, "applied"), by_command],
             "places": {"step": "s5", "rows": [
                 {"index": 0, "diff": " use engine::pack;\n+use engine::Level;\n \n"},
                 {"index": 1, "diff": "     let out = pack(&data);\n-    assert!(out.len() > 0);\n+    assert!(out.len() < data.len());\n+    assert_eq!(unpack(&out), data);\n }\n"}]}}}),
@@ -1309,4 +1313,115 @@ pub fn quick_asks() -> Value {
         {"id": "m4", "role": "assistant", "at": now(), "model": "xvii/claude-haiku-5-5", "name": "Claude Haiku 5.5", "busy": "asks",
             "parts": [{"type": "tool", "id": "s2", "name": "", "state": "ask", "at": now(), "command": "systemctl restart NetworkManager", "why": "It hangs on the old address."}]}
     ]}})
+}
+
+/// All lines of a file as a diff: each one with its sign, and nothing else.
+fn wholly(lines: &str) -> String {
+    let side = |other: char| lines.lines().filter(|l| !l.starts_with(other)).count();
+    let (old, new) = (side('+'), side('-'));
+    let first = |n: usize| n.min(1);
+    format!("@@ -{},{old} +{},{new} @@\n{lines}", first(old), first(new))
+}
+const LISTENER: &str = include_str!("film/listener.diff");
+const TESTS: &str = include_str!("film/drop_order.diff");
+const LINK: &str = include_str!("film/link.diff");
+const AGAIN: &str = include_str!("film/listener-again.diff");
+fn lines(diff: &str, sign: char) -> usize {
+    diff.lines().filter(|l| l.starts_with(sign)).count()
+}
+/// The steps of a chat, and the files around each of them.
+pub fn reel(back: bool) -> Vec<Value> {
+    let now = now();
+    let at = |minutes: u64| now - minutes * 60_000;
+    let turn = |id: &str, path: &str, state: &str, diff: &str| json!({"id": id, "path": path, "state": state, "added": lines(diff, '+'), "removed": lines(diff, '-')});
+    let edit = |id: &str, at: u64, say: &str, why: &str, files: Value| json!({"id": id, "kind": "edit", "message": if at < now - 20 * 60_000 {"m1"} else {"m2"}, "at": at, "say": say, "why": why, "files": files});
+    let command = |id: &str,
+                   at: u64,
+                   why: &str,
+                   command: &str,
+                   code: i64,
+                   took: f64,
+                   output: &str| json!({"id": id, "kind": "command", "message": if at < now - 20 * 60_000 {"m1"} else {"m2"}, "at": at, "why": why, "command": command, "code": code, "took": took, "output": output, "files": []});
+    let mut moved = command(
+        "s6",
+        at(11),
+        "one timeout for all of them",
+        "sed -i 's/Duration::from_secs(30)/crate::WAIT/' src/link.rs src/poll.rs && git mv src/old/poll.rs src/poll.rs",
+        0,
+        0.2,
+        "",
+    );
+    moved["files"] = json!([
+        turn("s6a", "src/link.rs", "changed", LINK),
+        turn("s6b", "src/old/poll.rs", "gone", "-a\n-b\n")
+    ]);
+    let mut shots = vec![
+        command(
+            "s1",
+            at(42),
+            "what fails and where",
+            "cargo test --test frames",
+            101,
+            8.4,
+            "running 6 tests\ntest frames::cut_in_two ... ok\ntest frames::empty ... ok\ntest frames::last_one_arrives ... FAILED\ntest frames::many ... ok\n\nfailures:\n    frames::last_one_arrives: the writer was dropped before the last frame\n\ntest result: FAILED. 5 passed; 1 failed; finished in 0.41s",
+        ),
+        edit(
+            "s2",
+            at(40),
+            "The listener lets its threads go and never waits for them. So the writer can be dropped while a frame is still on its way. I keep the handles and wait for them in `drop`.",
+            "wait for every thread",
+            json!([turn("s2", "src/listener.rs", "changed", LISTENER)]),
+        ),
+        edit(
+            "s3",
+            at(38),
+            "Now a test that is red without this.",
+            "a test for it",
+            json!([turn("s3", "tests/drop_order.rs", "new", TESTS)]),
+        ),
+        command(
+            "s4",
+            at(36),
+            "do they pass now",
+            "cargo test",
+            0,
+            21.0,
+            "running 31 tests\n...............................\ntest result: ok. 31 passed; 0 failed; finished in 2.10s",
+        ),
+        edit(
+            "s5",
+            at(13),
+            "A thread that hangs would keep the whole program from ending, so there is a limit now.",
+            "no wait without an end",
+            json!([turn("s5", "src/listener.rs", "changed", AGAIN)]),
+        ),
+        moved,
+        command(
+            "s7",
+            at(9),
+            "everything once more",
+            "cargo test && cargo clippy --all-targets",
+            0,
+            34.0,
+            "running 33 tests\n.................................\ntest result: ok. 33 passed; 0 failed; finished in 2.31s\n    Finished `dev` profile in 12.02s",
+        ),
+    ];
+    if back {
+        shots.push(json!({"id": "b1", "kind": "back", "to": "s4", "at": at(0), "files": [turn("b1", "src/listener.rs", "changed", AGAIN)]}))
+    }
+    let asks = json!([{"message": "u1", "text": "The last frame is lost when the listener goes first. Find out why and fix it.", "at": at(43)},
+        {"message": "u2", "text": "Good. And what if a thread hangs for ever?", "at": at(14)}]);
+    let frame = |id: &str, diff: &str| json!({"id": id, "diff": wholly(diff)});
+    let frames = json!([frame("s2", LISTENER), frame("s3", TESTS), frame("s5", AGAIN), frame("s6a", LINK), frame("b1", AGAIN),
+        {"id": "s6b", "problem": "there is no copy of it any more"}]);
+    vec![
+        json!({"film": {"chat": "a", "shots": shots, "asks": asks}}),
+        json!({"film": {"chat": "a", "frames": frames}}),
+    ]
+}
+pub fn returns(done: bool) -> Value {
+    let file = |path: &str, how: &str, added: u64, removed: u64| json!({"path": path, "how": how, "added": added, "removed": removed});
+    json!({"film": {"chat": "a", "back": {"to": "s4", "preview": !done, "done": done, "stay": 1, "files": [
+        file("src/link.rs", "back", 2, 2), file("src/listener.rs", "joined", 3, 9),
+        file("src/old/poll.rs", "back", 88, 0), file("src/poll.rs", "goes", 0, 88), file("Cargo.lock", "conflict", 0, 0)]}}})
 }
