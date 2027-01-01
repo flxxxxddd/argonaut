@@ -144,8 +144,8 @@ fn family(key: &str) -> Option<&'static str> {
 }
 /// What is held, and the key. The key itself can be a minus.
 fn split(chord: &str) -> (&str, &str) {
-    let before = &chord[..chord.len().saturating_sub(1)];
-    chord.split_at(before.rfind('-').map_or(0, |i| i + 1))
+    let last = chord.char_indices().next_back().map_or(0, |c| c.0);
+    chord.split_at(chord[..last].rfind('-').map_or(0, |i| i + 1))
 }
 /// The same for all nine digits or all four arrows.
 pub fn wide(chord: &str) -> Option<String> {
@@ -348,6 +348,12 @@ mod tests {
         assert_eq!(chord("t", all, false), "main-super-alt-shift-t");
         assert_eq!(chord("t", all, true), "main-ctrl-alt-shift-t");
         assert_eq!(caps("main--"), ["main", "-"]);
+        // a key of a german or a russian keyboard, and nothing at all
+        assert_eq!(caps("main-ü"), ["main", "ü"]);
+        assert_eq!(
+            (plain(false).find("ё"), plain(false).find("")),
+            (None, None)
+        );
         assert_eq!(caps("main-shift-enter"), ["main", "shift", "enter"]);
         assert_eq!(said("main-shift-t", true), "⇧⌘T");
         assert_eq!(said("main-shift-t", false), "ctrl shift t");
