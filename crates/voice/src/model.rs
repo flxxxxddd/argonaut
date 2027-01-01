@@ -16,13 +16,17 @@ const IT: Item = Item {
 pub const MB: u64 = IT.bytes / 1_000_000;
 
 fn home() -> Option<PathBuf> {
+    folder("whisper")
+}
+/// Where a model lies. Large files that others can use too, so they are not in our own folder on Linux.
+pub(crate) fn folder(name: &str) -> Option<PathBuf> {
     let home = PathBuf::from(env::var_os("HOME")?);
     if cfg!(target_os = "macos") {
-        return Some(home.join("Library/Application Support/argonaut/whisper"));
+        return Some(home.join("Library/Application Support/argonaut").join(name));
     }
     let data = env::var_os("XDG_DATA_HOME").filter(|d| !d.is_empty());
     let data = data.map_or_else(|| home.join(".local/share"), PathBuf::from);
-    Some(data.join("whisper"))
+    Some(data.join(name))
 }
 /// The best one that is here.
 pub fn find() -> Option<PathBuf> {

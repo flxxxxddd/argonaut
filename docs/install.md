@@ -48,7 +48,7 @@ also the development files of `alsa-lib`, `fontconfig`, `libxcb`, `libxkbcommon`
 
 Speaking wants a whisper beside the program. `scripts/build-whisper.sh FOLDER` builds it, with `cmake`, and on Linux with
 `glslc` and the headers of Vulkan and SPIR-V. Then `WHISPER=FOLDER/argonaut-whisper just install`. Without it Argonaut
-takes the `whisper-cli` of your system.
+takes the `whisper-cli` of your system. Reading aloud needs nothing more: `argonaut-speak` is built with the rest.
 
 [packaging/arch](../packaging/arch) has a PKGBUILD for Arch Linux. Other packages can use
 `scripts/install.sh install --prefix /usr --destdir "$pkgdir"`.

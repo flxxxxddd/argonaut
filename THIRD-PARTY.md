@@ -24,6 +24,11 @@ A release brings `argonaut-whisper`: that is `whisper-cli` of [whisper.cpp](http
 copyright (c) 2023-2026 The ggml authors, under MIT, built unchanged by `scripts/build-whisper.sh`. The model of speech is
 loaded only when you ask for it: Whisper large-v3-turbo by OpenAI, under MIT, in the form of ggml.
 
+The voice that reads aloud is [Supertonic 3](https://huggingface.co/Supertone/supertonic-3) by Supertone Inc. It is not a part
+of a release: its files are loaded from there, unchanged, only when you ask for them. They are under the
+[OpenRAIL-M license](https://huggingface.co/Supertone/supertonic-3/blob/main/LICENSE), which also says what the voice may not
+be used for.
+
 ## Rust crates
 
 All of them come from crates.io and are listed in `Cargo.lock`. Nearly all are under MIT, Apache-2.0, BSD, ISC, Zlib or

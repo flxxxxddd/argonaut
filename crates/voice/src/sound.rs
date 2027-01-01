@@ -26,7 +26,7 @@ impl Sound {
     }
     /// A file that nobody else may read.
     pub fn write(&self, to: &Path) -> io::Result<()> {
-        let samples = resampled(&self.samples, self.rate);
+        let samples = resampled(&self.samples, self.rate, RATE);
         let mut open = OpenOptions::new();
         open.write(true).create_new(true);
         #[cfg(unix)]
@@ -59,15 +59,15 @@ fn common(a: u32, b: u32) -> u32 {
 /// How many waves of the filter are looked at on each side.
 const WAVES: f32 = 12.;
 
-/// The same sound at `RATE`. What is too high for it is taken out before, it would come back as a hiss.
-fn resampled(from: &[f32], rate: u32) -> Vec<f32> {
-    if rate == RATE || rate == 0 || from.is_empty() {
+/// The same sound at another rate. What is too high for it is taken out before, it would come back as a hiss.
+pub fn resampled(from: &[f32], rate: u32, to: u32) -> Vec<f32> {
+    if rate == to || rate == 0 || to == 0 || from.is_empty() {
         return from.to_vec();
     }
-    let part = common(rate, RATE);
+    let part = common(rate, to);
     // the places between two numbers come again after so many steps
-    let (up, down) = ((RATE / part) as usize, (rate / part) as usize);
-    let cut = (RATE as f32 / rate as f32).min(1.) * 0.94;
+    let (up, down) = ((to / part) as usize, (rate / part) as usize);
+    let cut = (to as f32 / rate as f32).min(1.) * 0.94;
     let half = (WAVES / cut).ceil() as isize;
     let tables: Vec<Vec<f32>> = (0..up)
         .map(|n| {
@@ -117,7 +117,7 @@ mod tests {
     #[test]
     fn speech_stays_and_what_is_higher_goes() {
         for rate in [48_000, 44_100, 96_000, 8_000] {
-            let low = resampled(&tone(1000., rate), rate);
+            let low = resampled(&tone(1000., rate), rate, RATE);
             assert_eq!(low.len(), RATE as usize);
             let same = tone(1000., RATE);
             let off = low[200..15_800]
@@ -127,7 +127,7 @@ mod tests {
                 .fold(0., f32::max);
             assert!(off < 0.01, "{rate}: off by {off}");
         }
-        let high = resampled(&tone(11_000., 48_000), 48_000);
+        let high = resampled(&tone(11_000., 48_000), 48_000, RATE);
         assert!(loud(&high) < 0.002, "{}", loud(&high));
     }
     #[test]

@@ -10,16 +10,18 @@ flowchart BT
     engine["<b>engine</b><br/>chats, models, tools,<br/>permissions, sealing"]
     client["<b>client</b><br/>a window without the window"]
     ui["<b>ui</b><br/>colours, movement, controls"]
-    voice["<b>voice</b><br/>microphone, whisper"]
+    voice["<b>voice</b><br/>microphone, whisper,<br/>who reads aloud"]
     update["<b>update</b><br/>new versions"]
     argonaut["<b>argonaut</b><br/>the window"]
+    speak["<b>speak</b><br/>makes the voice"]
     sync["<b>sync</b><br/>keeps sealed boxes"]
     engine --> platform
     client --> protocol & platform
     voice --> fetch & platform
     update --> fetch
     argonaut --> client & ui & voice & update
-    argonaut -. "JSON lines" .-> engine
+    speak --> voice
+    argonaut -. "JSON lines" .-> engine & speak
     engine -. "https" .-> sync
 ```
 
@@ -33,10 +35,11 @@ crates/protocol    what the engine and a window say to each other, as types
 crates/engine      the agent: a library, and the program argonaut-engine
 crates/client      what the chats look like right now, without drawing any of it
 crates/ui          what the window is drawn with, in GPUI
-crates/voice       the microphone, and the model of speech
+crates/voice       the microphone, the models of speech, and what is said to the program that reads aloud
 crates/fetch       files from the net, continued and checked
 crates/update      new versions, signed
 apps/argonaut      the window
+apps/speak         the program that reads aloud
 apps/sync          the server that keeps the sealed chats
 packaging          icon, menu entry, the bundle of a Mac, a PKGBUILD
 scripts            tests, checks, and all that makes a release
@@ -171,6 +174,22 @@ beside the window, and each has a time in which it has to be done.
 `cargo run -p argonaut --features shots --example pictures DIR` draws the window with prepared chats into pictures. It
 needs no screen. `scripts/film.sh` makes the moving picture of the README in the same way.
 
+## The voice
+
+`argonaut-speak FOLDER` has the folder of the model and reads texts on its standard input, one JSON object in a line: `say`
+with an `id`, `how`, `from`, `pause`, `ring` and `hush`. It says which text begins and ends and how loud it is. A program of
+its own because the model takes 400 MB while it reads: they are free again when it ends, and a crash there is no crash of the
+window.
+
+- `words` turns what a voice can not read into words: numbers with their case, versions, paths, names of code, units.
+- `tongue` finds out the language of a text, also from those before it.
+- `made` runs the model, Supertonic 3, with `rten`. Eight steps for each sentence, four where the computer is slow.
+- `deck` has what was made and what comes next, so that it can be held, go back, and never stops with a crack.
+
+The window cuts an answer into sentences (`voice::lines`) as it comes, and `ui::prose::aloud` knows where each stands, so the
+light is under the right words. In a talk without hands whose turn it is follows from what goes on (`voice::call`), and is
+kept nowhere. `voice::hark` hears only from how loud it is when somebody has ended.
+
 ## Where things are kept
 
 | | Linux | macOS |
@@ -180,6 +199,7 @@ needs no screen. `scripts/film.sh` makes the moving picture of the README in the
 | what the files of a project were before a command | `~/.local/state/argonaut-traces` | beside that folder |
 | what the window remembers | `window.json` there, and `look.json` with the settings | the same |
 | the model of speech | `~/.local/share/whisper` | `whisper` in the same folder |
+| the voice that reads aloud | `~/.local/share/supertonic-3` | `supertonic-3` in the same folder |
 | the socket, what is trusted until the logout | `$XDG_RUNTIME_DIR/argonaut` | `run` in the same folder |
 
 The `XDG_*` variables win on both. A `shell-ai` folder with settings from before is used as it is, as long as there is no

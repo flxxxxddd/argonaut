@@ -1,6 +1,6 @@
 [package]
 name = "argonaut-voice"
-description = "Speech to text on this computer: the microphone, and whisper that hears it"
+description = "Speech on this computer: whisper that hears the microphone, and a voice that reads aloud"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -11,7 +11,9 @@ publish.workspace = true
 [dependencies]
 argonaut-fetch.workspace = true
 argonaut-platform.workspace = true
-cpal = "0.18.2"
+cpal.workspace = true
+serde.workspace = true
+serde_json.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true

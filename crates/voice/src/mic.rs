@@ -6,6 +6,7 @@ use std::{
         mpsc,
     },
     thread,
+    time::Duration,
 };
 
 use cpal::{
@@ -68,6 +69,13 @@ impl Mic {
     /// It was pulled out.
     pub fn broken(&self) -> bool {
         self.heard.broken.load(Ordering::Relaxed)
+    }
+    /// Nobody has spoken yet: of what was heard only the last moment is kept, a word may have begun in it.
+    pub fn forget(&self, but: Duration) {
+        let most = (self.rate as f32 * but.as_secs_f32()) as usize;
+        let mut all = self.heard.samples.lock().unwrap_or_else(|e| e.into_inner());
+        let more = all.len().saturating_sub(most);
+        all.drain(..more);
     }
     /// All that was heard.
     pub fn finish(mut self) -> Sound {

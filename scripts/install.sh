@@ -47,10 +47,10 @@ put() {
 
 case "$what" in
     install)
-        for p in argonaut argonaut-engine; do
+        for p in argonaut argonaut-engine argonaut-speak; do
             [ -x "$built/$p" ] || { echo "install.sh: $built/$p is not built, run: just build" >&2; exit 1; }
         done
-        for p in argonaut argonaut-engine; do put "$built/$p" "$p"; done
+        for p in argonaut argonaut-engine argonaut-speak; do put "$built/$p" "$p"; done
         [ -z "${WHISPER:-}" ] || put "$WHISPER" argonaut-whisper
         install -Dm644 "$root/packaging/applications/$id.desktop" -t "$share/applications"
         install -Dm644 "$root/packaging/icons/$id.svg" -t "$share/icons/hicolor/scalable/apps"
@@ -59,7 +59,7 @@ case "$what" in
         echo "argonaut is in $destdir$prefix"
         ;;
     uninstall)
-        rm -f "$bin"/argonaut{,-engine,-whisper} "$share/applications/$id.desktop" \
+        rm -f "$bin"/argonaut{,-engine,-speak,-whisper} "$share/applications/$id.desktop" \
             "$share/icons/hicolor/scalable/apps/$id.svg"
         rm -f "$share"/licenses/argonaut/{LICENSE-MIT,LICENSE-APACHE,THIRD-PARTY.md}
         [ ! -d "$share/licenses/argonaut" ] || rmdir --ignore-fail-on-non-empty "$share/licenses/argonaut"

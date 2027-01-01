@@ -1,0 +1,18 @@
+[package]
+name = "argonaut-speak"
+description = "Reads answers aloud: a voice that is made on this computer"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+argonaut-voice.workspace = true
+cpal.workspace = true
+rten = { version = "0.28.0", default-features = false, features = ["onnx_format"] }
+rten-tensor = "0.28.0"
+serde_json.workspace = true
+unicode-normalization = "0.1"
+whatlang = "0.18.0"

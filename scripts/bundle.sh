@@ -11,9 +11,9 @@ version=$(scripts/version.sh)
 work=$(mktemp -d "${TMPDIR:-/tmp}/argonaut-bundle.XXXXXX")
 trap 'rm -rf -- "$work"' EXIT
 
-cargo build --release --locked -p argonaut -p argonaut-engine
+cargo build --release --locked -p argonaut -p argonaut-engine -p argonaut-speak
 built=${CARGO_TARGET_DIR:-target}/release
-programs=("$built/argonaut" "$built/argonaut-engine")
+programs=("$built"/argonaut{,-engine,-speak})
 case ${WHISPER:-} in
     none) ;;
     "")
