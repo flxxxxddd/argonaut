@@ -11,6 +11,7 @@ The format is that of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), 
   the model's documentation, or the three usual ones for a model nobody has described. A server that refuses a level and names
   its own is believed.
 - A list of models older than a day no longer takes the levels away.
+- A project whose folder is called `argonaut` is not taken for a folder with keys.
 
 ## [0.2.0] - 2027-01-01
 

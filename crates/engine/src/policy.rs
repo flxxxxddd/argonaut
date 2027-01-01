@@ -226,21 +226,30 @@ pub fn sensitive(path: &Path) -> bool {
     let example = [".example", ".sample", ".template"]
         .iter()
         .any(|e| name.ends_with(e));
-    let folder = path.components().any(|c| {
-        matches!(
-            c.as_os_str().to_str(),
-            Some(
-                ".ssh"
-                    | ".gnupg"
-                    | ".aws"
-                    | ".kube"
-                    | "argonaut"
-                    | "shell-ai"
-                    | ".password-store"
-                    | "keyrings"
-            )
-        ) && !path.ends_with(c)
-    });
+    let parts: Vec<_> = path
+        .components()
+        .map(|c| c.as_os_str().to_str().unwrap_or_default())
+        .collect();
+    let folder = parts[..parts.len().saturating_sub(1)]
+        .iter()
+        .enumerate()
+        .any(|(i, c)| match *c {
+            ".ssh" | ".gnupg" | ".aws" | ".kube" | ".password-store" | "keyrings" => true,
+            // Our own settings and chats, and not any project with this name.
+            "argonaut" | "shell-ai" => i.checked_sub(1).is_some_and(|b| {
+                matches!(
+                    parts[b],
+                    ".config"
+                        | "cfg"
+                        | "state"
+                        | "share"
+                        | ".cache"
+                        | "Application Support"
+                        | "Caches"
+                )
+            }),
+            _ => false,
+        });
     !example
         && (folder && !name.ends_with(".rs") && !name.ends_with(".toml") && !name.ends_with(".md")
             || name.starts_with(".env")

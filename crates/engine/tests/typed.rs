@@ -156,6 +156,18 @@ fn what_is_trusted_does_not_flash_its_buttons() {
     );
 }
 #[test]
+fn a_folder_is_private_for_where_it_is_and_not_for_its_name() {
+    for (path, is) in [
+        ("/home/u/.config/argonaut/config.json", true),
+        ("/home/u/.local/state/shell-ai/chats/a.json", true),
+        ("/home/u/Projects/argonaut/install.json", false),
+        ("/home/u/.ssh/known_hosts", true),
+        ("/home/u/Projects/app/.env", true),
+    ] {
+        assert_eq!(sensitive(path.as_ref()), is, "{path}")
+    }
+}
+#[test]
 fn modes_hold_against_trust() {
     let (t, mut h) = Stand::new();
     h.send(json!({"do":"trust","chat":"aa","on":true}));
