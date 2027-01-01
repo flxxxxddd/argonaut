@@ -28,7 +28,7 @@ impl Stand {
             let mut git = Command::new("git");
             assert!(git.args(args).current_dir(&dir).status().unwrap().success())
         }
-        for name in ["git", "bash", "sed", "mkdir", "false", "timeout"] {
+        for name in ["git", "bash", "sed", "mv", "mkdir", "false", "timeout"] {
             common::link(&server.root.path().join("bin"), name)
         }
         let mut h = server.hub();
@@ -78,7 +78,8 @@ fn every_step_is_shown_and_any_of_them_can_be_gone_back_to() {
             ("edit_file", edit("one", "1")),
             (
                 "run_command",
-                json!({"command":"sed -i s/two/2/ src/a.txt; mkdir new; echo b > new/b.txt; echo said","why":"c"}),
+                json!({"command":"sed s/two/2/ src/a.txt > a && mv a src/a.txt; mkdir new; echo b > new/b.txt; echo said",
+                    "why":"c"}),
             ),
             ("read_file", json!({"path":"src/a.txt"})),
             ("run_command", json!({"command":"false","why":"it fails"})),
