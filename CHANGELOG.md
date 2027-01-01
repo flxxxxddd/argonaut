@@ -5,6 +5,8 @@ The format is that of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), 
 
 ## [Unreleased]
 
+## [0.2.0] - 2027-01-01
+
 ### Added
 
 - Open chats can be put anywhere: dragged by their name, also from the list, beside one another or one under the other. What
@@ -78,6 +80,7 @@ For those who used it as a part of the shell:
 - Folders are called `argonaut`. Who has `shell-ai` keeps it, and the shell and Argonaut then have the same chats.
 - Skills of a project are in `.argonaut/skills`; `.shell-ai/skills` is read as well.
 
-[Unreleased]: https://github.com/flxxxxddd/argonaut/compare/v0.1.1...main
+[Unreleased]: https://github.com/flxxxxddd/argonaut/compare/v0.2.0...main
+[0.2.0]: https://github.com/flxxxxddd/argonaut/compare/v0.1.1...v0.2.0
 [0.1.1]: https://github.com/flxxxxddd/argonaut/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/flxxxxddd/argonaut/releases/tag/v0.1.0
