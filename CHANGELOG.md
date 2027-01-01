@@ -7,9 +7,9 @@ The format is that of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), 
 
 ### Fixed
 
-- How hard a model thinks can be chosen again when its server lists the model and says no more: the levels are then those of
-  the model's documentation, or the three usual ones for a model nobody has described. A server that refuses a level and names
-  its own is believed.
+- How hard a model thinks can be chosen when its server lists the model and says no more. The levels of 1400 models go
+  along, for the others the three usual ones can be tried. A server that refuses a level and names its own is believed,
+  and so is OpenRouter's list.
 - A list of models older than a day no longer takes the levels away.
 - "Trust this chat" goes on with the step it is under. Under a file outside the project it did nothing but remember it. A
   chat without a project can now be trusted with files as well, and files with keys are always asked for.

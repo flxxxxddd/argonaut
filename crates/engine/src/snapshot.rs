@@ -20,8 +20,15 @@ fn bytes(v: &V) -> u64 {
 }
 
 /// The window and the longest answer of well known models, for servers that name neither.
-/// Public figures of December 2026. They measure and shorten a talk, but never refuse a request.
+/// They measure and shorten a talk, but never refuse a request.
 fn typical(model: &str) -> Option<(u64, u64)> {
+    if let Some(m) = known::model(model)
+        && let (Some(all), Some(answer)) = (m["context"].as_u64(), m["output"].as_u64())
+    {
+        // Some count the answer as large as everything together.
+        return Some((all, answer.min(128_000).min(all / 2)));
+    }
+    // One that is too new for the table is hardly smaller than those before it.
     let id = model
         .rsplit('/')
         .next()

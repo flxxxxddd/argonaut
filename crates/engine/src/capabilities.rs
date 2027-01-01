@@ -62,6 +62,14 @@ pub(crate) fn price_record(provider: &V, model: &V) -> Option<V> {
     Some(p)
 }
 
+/// From the least to the most.
+pub(crate) const LEVELS: [&str; 7] = ["none", "minimal", "low", "medium", "high", "xhigh", "max"];
+fn rank(level: &str) -> usize {
+    LEVELS
+        .iter()
+        .position(|l| *l == level)
+        .unwrap_or(LEVELS.len())
+}
 const LEVEL: usize = 32;
 fn level(v: &V) -> Option<&str> {
     v.as_str().filter(|t| {
@@ -72,8 +80,19 @@ fn level(v: &V) -> Option<&str> {
 }
 /// Keep only known fields of one catalog row. None: the catalog is silent.
 pub fn reasoning(m: &V) -> Option<V> {
-    // The optional contract, see docs/capabilities.md.
     let own = &m["reasoning"];
+    // The way of OpenRouter, from the most to the least.
+    if let Some(rows) = own["supported_efforts"].as_array() {
+        let mut values: Vec<_> = rows.iter().filter_map(level).collect();
+        values.sort_by_key(|v| rank(v));
+        if values.is_empty() {
+            return None;
+        }
+        let first = level(&own["default_effort"]).filter(|d| values.contains(d));
+        return Some(
+            json!({"control":"enum","status":"supported","values":values,"default":first,"source":"server_catalog"}),
+        );
+    }
     if own.is_object() {
         let control = s(&own["control"]);
         let mut out = json!({"control":control,"source":"server_catalog"});
@@ -123,9 +142,8 @@ pub fn reasoning(m: &V) -> Option<V> {
         .filter(|(_, v)| v["supported"] == true)
         .filter_map(|(k, _)| level(&json!(k)).map(str::to_owned))
         .collect();
-    let order = ["none", "minimal", "low", "medium", "high", "xhigh", "max"];
     // Unfamiliar levels stay in the list, after the known ones, without a rank.
-    values.sort_by_key(|v| order.iter().position(|o| o == v).unwrap_or(order.len()));
+    values.sort_by_key(|v| rank(v));
     if effort.get("supported") != Some(&json!(true)) || values.is_empty() {
         return Some(json!({"control":"none","status":"unsupported","source":"server_catalog"}));
     }
@@ -133,61 +151,31 @@ pub fn reasoning(m: &V) -> Option<V> {
         json!({"control":"enum","status":"supported","values":values,"default":null,"source":"server_catalog"}),
     )
 }
-const FIVE: &[&str] = &["low", "medium", "high", "xhigh", "max"];
-/// Levels and the default by the documentation of Anthropic, for servers that list a model and say no more.
-/// No levels: the model refuses the setting.
-const DOCUMENTED: &[(&str, &[&str], &str)] = &[
-    ("claude-fable-5-2", FIVE, "high"),
-    ("claude-fable-5-1", FIVE, "high"),
-    ("claude-fable-5", FIVE, "high"),
-    ("claude-mythos-5-2", FIVE, "high"),
-    ("claude-mythos-5-1", FIVE, "high"),
-    ("claude-mythos-5", FIVE, "high"),
-    ("claude-opus-5-6", FIVE, "medium"),
-    ("claude-opus-5-5", FIVE, "medium"),
-    ("claude-opus-5", FIVE, "high"),
-    ("claude-opus-4-8", FIVE, "high"),
-    ("claude-opus-4-7", FIVE, "high"),
-    ("claude-opus-4-6", &["low", "medium", "high", "max"], "high"),
-    ("claude-opus-4-5", &["low", "medium", "high"], "high"),
-    ("claude-sonnet-5-6", FIVE, "medium"),
-    ("claude-sonnet-5-5", FIVE, "high"),
-    ("claude-sonnet-5", FIVE, "high"),
-    (
-        "claude-sonnet-4-6",
-        &["low", "medium", "high", "max"],
-        "high",
-    ),
-    ("claude-sonnet-4-5", &[], ""),
-    ("claude-haiku-5-5", FIVE, "medium"),
-    ("claude-haiku-4-5", &[], ""),
-];
-/// `anthropic/claude-x`, `us.anthropic.claude-x`, `claude-x-20251101` and `claude-x@20251101` are all `claude-x`.
-fn plain(id: &str) -> &str {
-    let id = id.rsplit('/').next().unwrap_or(id);
-    let id = id.find("claude-").map_or(id, |i| &id[i..]);
-    match id.len().checked_sub(9).and_then(|i| id.split_at_checked(i)) {
-        Some((name, date))
-            if date.starts_with(['-', '@']) && date[1..].bytes().all(|c| c.is_ascii_digit()) =>
-        {
-            name
+/// What is known without the server: from the table of models, or only the usual levels to try.
+fn silent(provider: &V, id: &str) -> V {
+    let claude = provider["type"] == "anthropic";
+    let Some(m) = known::model(id) else {
+        return match id {
+            "" => json!({"control":"none","status":"unknown","source":"none"}),
+            _ => {
+                json!({"control":"enum","status":"unknown","values":["low","medium","high"],"default":null,"source":"none"})
+            }
+        };
+    };
+    // This protocol has no word for these two.
+    let values: Vec<_> = list(&m["efforts"])
+        .iter()
+        .filter(|l| !claude || !matches!(s(l), "none" | "minimal"))
+        .collect();
+    let most = m["output"].as_u64().unwrap_or(0).saturating_sub(1);
+    match m["budget"].as_u64() {
+        _ if !values.is_empty() => {
+            json!({"control":"enum","status":"supported","values":values,"default":m["default"],"source":"documentation"})
         }
-        _ => id,
-    }
-}
-/// What is known without the server: by the documentation, or only the usual levels to try.
-fn silent(id: &str) -> V {
-    match DOCUMENTED.iter().find(|(name, ..)| *name == plain(id)) {
-        _ if id.is_empty() => json!({"control":"none","status":"unknown","source":"none"}),
-        Some((_, [], _)) => {
-            json!({"control":"none","status":"unsupported","source":"documentation"})
+        Some(least) if claude && least < most => {
+            json!({"control":"token_budget","status":"supported","min":least,"max":most,"source":"documentation"})
         }
-        Some((_, values, default)) => {
-            json!({"control":"enum","status":"supported","values":values,"default":default,"source":"documentation"})
-        }
-        None => {
-            json!({"control":"enum","status":"unknown","values":["low","medium","high"],"default":null,"source":"none"})
-        }
+        _ => json!({"control":"none","status":"unsupported","source":"documentation"}),
     }
 }
 /// The levels a server names when it refuses one: `valid levels: low, medium, high`.
@@ -207,7 +195,7 @@ pub fn named(refusal: &str) -> Vec<String> {
     let words: Vec<_> = text[at..]
         .split(|c: char| !c.is_ascii_alphanumeric())
         .collect();
-    ["none", "minimal", "low", "medium", "high", "xhigh", "max"]
+    LEVELS
         .iter()
         .filter(|l| words.contains(l))
         .map(|l| l.to_string())
@@ -231,7 +219,7 @@ pub fn record(provider: &V, model: &V) -> V {
             ],
         )
     } else {
-        silent(s(&model["id"]))
+        silent(provider, s(&model["id"]))
     };
     out["stale"] = json!(bound && stale);
     out["fetched"] = json!(at);

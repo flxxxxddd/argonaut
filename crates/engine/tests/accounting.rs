@@ -246,7 +246,9 @@ fn explicit_zero_tiny_prices_and_impossible_counters() {
 async fn a_known_model_is_measured_when_the_server_names_no_limit() {
     for (api, model, usable) in [
         ("openai", "gpt-6.3-astra", Some(875900)),
-        ("openai", "openai/gpt-5.6-sol", Some(258400)),
+        ("openai", "openai/gpt-5.6-sol", Some(875900)),
+        // Newer than the table.
+        ("openai", "gpt-5.99-other", Some(258400)),
         ("anthropic", "claude-opus-5-6", Some(931000)),
         ("anthropic", "claude-opus-4-5-20251101", Some(171000)),
         ("openai", "a-model-nobody-knows", None),

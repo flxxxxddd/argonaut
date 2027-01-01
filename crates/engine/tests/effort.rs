@@ -59,6 +59,12 @@ fn catalogs_name_levels_or_stay_silent() {
     ] {
         assert!(read(silent.clone()).is_none(), "{silent}")
     }
+    // The way of OpenRouter.
+    let routed = json!({"reasoning":{"mandatory":true,"supported_efforts":["max","high","low"],"default_effort":"high"}});
+    let routed = read(routed).unwrap();
+    assert_eq!(routed["values"], json!(["low", "high", "max"]));
+    assert_eq!(routed["default"], "high");
+    assert!(read(json!({"reasoning":{"supported_efforts":null}})).is_none());
     let none = json!({"capabilities":{"effort":{"supported":false}}});
     assert_eq!(read(none).unwrap()["status"], "unsupported");
 }
@@ -116,36 +122,34 @@ fn precedence_and_routes_on_the_wire() {
 }
 #[test]
 fn a_silent_server_gets_the_documented_levels() {
-    let record = |id: &str| {
+    let record = |api: &str, id: &str| {
         capabilities::record(
-            &json!({"id":"a","type":"anthropic","url":"http://x"}),
+            &json!({"id":"a","type":api,"url":"http://x"}),
             &json!({"id":id}),
         )
     };
-    for id in [
-        "claude-opus-5-6",
-        "proxy-1/claude-opus-5-6",
-        "global.anthropic.claude-opus-5-6",
-    ] {
-        let r = record(id);
-        assert_eq!(
-            r["values"],
-            json!(["low", "medium", "high", "xhigh", "max"]),
-            "{id}"
-        );
-        assert_eq!(
-            (&r["default"], &r["source"]),
-            (&json!("medium"), &json!("documentation"))
-        );
-    }
+    let opus = record("anthropic", "claude-opus-5-6");
     assert_eq!(
-        record("claude-opus-4-5-20251101")["values"],
-        json!(["low", "medium", "high"])
+        opus["values"],
+        json!(["low", "medium", "high", "xhigh", "max"])
     );
-    assert_eq!(record("claude-haiku-4-5@20251001")["status"], "unsupported");
-    // A name that only begins like a known one is not that model.
-    assert_eq!(record("claude-opus-5-60")["status"], "unknown");
-    assert_eq!(record("")["control"], "none");
+    assert_eq!(
+        (&opus["default"], &opus["source"]),
+        (&json!("medium"), &json!("documentation"))
+    );
+    // Not every protocol has a word for no reasoning at all.
+    let luna = |api| record(api, "gpt-5.6-luna")["values"][0].clone();
+    assert_eq!(
+        (luna("openai"), luna("anthropic")),
+        (json!("none"), json!("low"))
+    );
+    // An older model takes tokens, and only its own protocol can say so.
+    let haiku = |api| record(api, "claude-haiku-4-5-20251001");
+    assert_eq!(haiku("anthropic")["min"], 1024);
+    assert_eq!(haiku("openai")["status"], "unsupported");
+    assert_eq!(record("openai", "gpt-4o")["status"], "unsupported");
+    assert_eq!(record("openai", "my-own")["status"], "unknown");
+    assert_eq!(record("openai", "")["control"], "none");
 
     let server = setup("anthropic", json!([{"id":"claude-opus-5-6"}]));
     let mut h = server.hub();

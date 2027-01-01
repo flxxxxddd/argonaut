@@ -8,6 +8,7 @@ What was not written for Argonaut keeps its own license.
 | What | Where | License |
 |:--|:--|:--|
 | [Tabler Icons](https://tabler.io/icons), copyright (c) 2020-2026 Paweł Kuna | `crates/ui/icons`, except `model-*.svg` | [MIT](crates/ui/icons/LICENSE) |
+| [models.dev](https://models.dev), copyright (c) 2025 models.dev | `crates/engine/src/known.json`, made from it by `scripts/known.py` | [MIT](crates/engine/src/known.LICENSE) |
 | [Vela Sans](https://github.com/sharanda/manrope), copyright 2019 The Manrope Project Authors, 2021 The Vela Sans Project | `crates/ui/fonts` | [OFL-1.1](crates/ui/fonts/OFL.txt) |
 
 The signs of the makers of models, `model-*.svg`, are trademarks of their owners. They only say whose model it is.

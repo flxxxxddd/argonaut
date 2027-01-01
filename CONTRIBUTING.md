@@ -60,6 +60,8 @@ just release 0.2.0               # the number, the changelog, a commit and a tag
 git push origin main v0.2.0      # the tag makes GitHub build, sign and hand it out
 ```
 
+Before it, `scripts/known.py` brings the table of known models up to date. Look at what changed in it.
+
 [release.yml](.github/workflows/release.yml) builds on Linux and macOS and signs the list of versions with the secret
 `ARGONAUT_KEY`. Its open half is `crates/update/src/key.pub`. Who changes the key shuts out everybody who has the program:
 they look for the old one.
