@@ -624,6 +624,21 @@ mod unix {
                 s.wait(1500).save(&format!("pane-{name}"));
             }
         }
+        if wants("free") {
+            let mut s = Set::new(&dir, 1000., 760.);
+            s.feed(scenes::begin()).feed([scenes::finished()]).wait(900);
+            s.command("mode").wait(1500).save("free-list");
+            s.s.keys("down");
+            s.wait(130).save("free-comes").wait(900).save("free-on");
+            s.s.keys("enter");
+            s.wait(600).save("free-type");
+            s.command("plan").wait(160).save("free-to-plan");
+            s.wait(700).command("plan").wait(700).command("free");
+            s.wait(160).save("free-goes").wait(700).save("free-gone");
+            s.feed(scenes::writes("It goes on by itself"));
+            s.command("free").wait(300);
+            s.wait(900).save("free-runs");
+        }
         if wants("voice") {
             let mut s = Set::new(&dir, 1000., 760.);
             s.feed(scenes::begin()).feed([scenes::finished()]).wait(900);

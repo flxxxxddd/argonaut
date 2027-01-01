@@ -13,6 +13,18 @@ Argonaut lets a model act on your computer. This is what stands between the two.
   the web whose address was neither yours nor found by a search.
 - The settings of Argonaut itself, with your keys, are closed for its file tools.
 
+## Free mode
+
+In free mode nobody is asked. It is one chat's, needs a project with a working fence, and ends with another mode or when
+you log out. Edits in the project, commands behind the fence, pages of the web and helpers go at once. What would leave the
+project is refused, and the model is told to go on without it.
+
+Still asked for: commands as root, changes on a platform, calls of MCP servers, and saved facts if you have set that. With
+the network closed for commands, pages nobody has named are asked for too.
+
+What this leaves open is what the fence leaves open: a command can spoil the project itself, so have it in Git, and while the
+network is open it can send out what it can read.
+
 ## The fence
 
 A command of a project can change the project and an empty home folder that is kept for it. It can read the system and

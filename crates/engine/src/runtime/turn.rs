@@ -10,7 +10,8 @@ use tokio::sync::oneshot;
 pub(super) enum Point {
     Live,
     Save,
-    Ask,
+    /// True: it stays in the project, behind the fence or with what the user has opened.
+    Ask(bool),
     Boundary,
     Done,
 }
@@ -561,7 +562,7 @@ impl Turn {
         let step = self.step;
         self.parts().push(json!({"type":"tool","id":token(),"call":call.id,"step":step,"root":false,"name":"delegate","args":{},"why":"helpers look into parts of this","command":"delegate","state":if approval{"ask"}else{"running"},"output":"","workers":rows,"base":head,"project":root,"budget":room}));
         if approval {
-            let failure = if !self.save(Point::Ask).await? {
+            let failure = if !self.save(Point::Ask(true)).await? {
                 Some("The user refused delegation. Do not retry.".to_owned())
             } else if !head.is_empty() {
                 let batch = tasks.clone();
@@ -709,7 +710,7 @@ impl Turn {
         let i = self.parts().len();
         let step = self.step;
         self.parts().push(json!({"type":"tool","id":token(),"call":call.id,"step":step,"root":false,"name":call.name,"args":call.args,"why":format!("{tool} of the server {}", s(&server["id"])),"command":call.args.to_string(),"state":"ask","output":""}));
-        if !self.save(Point::Ask).await? {
+        if !self.save(Point::Ask(false)).await? {
             let part = &mut self.parts()[i];
             part["state"] = json!("refused");
             part["told"] = json!("The user refused this.");
@@ -805,9 +806,11 @@ impl Turn {
         }
         let i = self.parts().len();
         let ask = part["state"] == "ask";
+        // With the network closed for commands a page would be the way out.
+        let open = self.fence.open();
         self.parts().push(part);
         if !self
-            .save(if ask { Point::Ask } else { Point::Save })
+            .save(if ask { Point::Ask(open) } else { Point::Save })
             .await?
             && ask
         {
@@ -883,7 +886,7 @@ impl Turn {
             part["state"] = json!("ask")
         }
         self.parts().push(part);
-        if ask && !self.save(Point::Ask).await? {
+        if ask && !self.save(Point::Ask(false)).await? {
             let part = &mut self.parts()[i];
             part["state"] = json!("refused");
             part["told"] = json!("The user refused this.");
@@ -934,6 +937,9 @@ impl Turn {
             Ok(job) => job,
             Err(out) => return Ok(out),
         };
+        if !job.inside && self.mode == policy::Mode::Free {
+            return self.denied(call, "Refused: in free mode the file tools stay in the project, and nobody is asked. Files of the system can be read with a command. Say at the end what is left for the user.".into()).await;
+        }
         if matches!(job.act, typed::Act::Plan) {
             let prior = list(&self.message["parts"])
                 .iter()
@@ -994,7 +1000,7 @@ impl Turn {
             self.save(Point::Save).await?;
             return Ok((s(&reply["told"]).into(), false));
         }
-        if !job.free && !self.save(Point::Ask).await? {
+        if !job.free && !self.save(Point::Ask(job.inside)).await? {
             let part = &mut self.parts()[i];
             part["state"] = json!("refused");
             part["told"] = json!("The user refused this.");
@@ -1156,10 +1162,17 @@ impl Turn {
             return self.denied(call, why).await;
         }
         job.fence(self.fence.room(self.scope.root.as_deref(), paths));
+        if self.mode == policy::Mode::Free
+            && job.part["outside"] == true
+            && job.part["root"] != true
+        {
+            return self.denied(call, "Refused: in free mode no command goes outside the fence, and nobody is asked. Go on without it and say at the end what is left for the user.".into()).await;
+        }
         let at = self.scope.root.clone().unwrap_or(paths.home.clone());
         let i = self.parts().len();
         self.parts().push(job.part.clone());
-        if !job.free && !self.save(Point::Ask).await? {
+        let fenced = job.room.is_some();
+        if !job.free && !self.save(Point::Ask(fenced)).await? {
             let part = &mut self.parts()[i];
             part["state"] = json!("refused");
             part["told"] = json!("The user refused this command.");

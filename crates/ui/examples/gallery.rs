@@ -39,7 +39,7 @@ mod unix {
                     .bg(l.card)
                     .child(
                         edge(("edge", n), 24.)
-                            .plan(plan, (30., gap + 18.))
+                            .mark(plan, l.amber, (30., gap + 18.))
                             .focused(on)
                             .busy(busy),
                     )

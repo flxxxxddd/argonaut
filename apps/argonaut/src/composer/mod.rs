@@ -33,6 +33,8 @@ pub struct Foot {
     pub dismissed: bool,
     /// when something was sent, for the arrow that flies away
     pub flown: Option<std::time::Instant>,
+    /// the last mode with a colour of its own
+    marked: Mode,
     _hears: Subscription,
 }
 impl Foot {
@@ -50,6 +52,7 @@ impl Foot {
             at: 0,
             dismissed: false,
             flown: None,
+            marked: Mode::Plan,
             _hears: hears,
         }
     }
@@ -65,7 +68,18 @@ pub fn mode_icon(m: Mode) -> &'static str {
         Mode::Plan => "list-check",
         Mode::Agent => "wand",
         Mode::Autonomous => "rocket",
+        Mode::Free => "flame",
     }
+}
+
+/// The sign of a mode, its colour, and what is written on that colour.
+pub fn way(m: Mode, l: &Look) -> (&'static str, Hsla, Hsla) {
+    let (dye, ink) = match m {
+        Mode::Plan => (l.amber, l.amber_ink),
+        Mode::Free => (l.danger, l.danger_ink),
+        _ => (l.accent, l.accent_fg),
+    };
+    (mode_icon(m), dye, ink)
 }
 
 impl Column {
@@ -194,6 +208,11 @@ impl Column {
         let (typed, weighs) = (desk.typed, desk.engine);
         let (busy, mode) = (t.busy(desk), t.mode);
         let planning = typed && mode == Mode::Plan;
+        let free = typed && mode == Mode::Free;
+        let marked = planning || free;
+        if marked {
+            self.foot.marked = mode
+        }
         let text = self.foot.area.read(cx).text().to_owned();
         let focused = self.foot.area.read(cx).focused(window);
         let full = !text.trim().is_empty() || !t.extra.is_empty() || !t.files.is_empty();
@@ -231,7 +250,13 @@ impl Column {
             });
         let (roomy, broad) = (wide > 470., wide > 620.);
         let k = own(&"foot".into(), window);
-        let lit = Edge::lit(k, planning, focused);
+        let lit = Edge::lit(k, marked, focused);
+        // it keeps the colour of the mode that goes until it is gone, and the next one begins with its own
+        let (sign, dye, face) = way(self.foot.marked, &l);
+        let mark = match lit.mark > 0. {
+            true => motion::dye(key((k, "mode")), dye, 320.),
+            false => dye,
+        };
         let ear = self.voice_on(cx);
         let voice = motion::turn(key((k, "voice")), ear.is_some(), 260., Ease::Out);
 
@@ -242,6 +267,7 @@ impl Column {
             _ if ear.is_some() => "say it, then let go".into(),
             _ if !self.foot.says.is_empty() => self.foot.says.clone(),
             _ if planning => "what to look into or change, nothing is run yet".into(),
+            _ if free && !busy => "what to do, nothing will be asked on the way".into(),
             _ if busy => "write the next one, it waits for its turn".into(),
             _ if empty => "ask anything".into(),
             _ => "reply".into(),
@@ -277,8 +303,8 @@ impl Column {
                     .text(if broad { mode.word() } else { "" })
                     .base(if shown == "mode" {
                         l.control
-                    } else if planning {
-                        l.amber.alpha(0.16)
+                    } else if marked {
+                        mark.alpha(0.16)
                     } else {
                         transparent_black()
                     })
@@ -380,14 +406,16 @@ impl Column {
             .w(u(wide_name))
             .on_click(opens("model")),
         );
-        let dye = mix(l.accent, l.amber, lit.plan);
-        let face = if planning { l.amber_ink } else { l.accent_fg };
+        let dye = mix(l.accent, mark, lit.mark);
+        let face = if marked { face } else { l.accent_fg };
         let go = send::send(full, busy, dye, face, self.foot.flown, to, window, cx);
-        let gap = 16. + measure("plan mode", 12., FontWeight::SEMIBOLD, window);
+        let name = format!("{} mode", self.foot.marked.word());
+        let gap = 16. + measure(&name, 12., FontWeight::SEMIBOLD, window);
+        let gap = motion::go(key((k, "gap")), gap, 260., Ease::Out);
         let round = l.round(24.);
         let back = tint(
             tint(l.card, l.accent.alpha(0.05 * lit.focus)),
-            l.amber.alpha(0.07 * lit.plan),
+            mark.alpha(0.07 * lit.mark),
         );
         let remove: files::Remove = {
             let to = to.clone();
@@ -405,21 +433,21 @@ impl Column {
             .child(div().absolute().inset_0().rounded(u(round)).bg(back))
             .child(
                 edge("edge", round)
-                    .plan(planning, (round + 6., gap + 18.))
+                    .mark(marked, mark, (round + 6., gap + 18.))
                     .focused(focused)
                     .busy(busy),
             )
-            .when(lit.plan > 0., |d| {
+            .when(lit.mark > 0., |d| {
                 d.child(
                     row()
                         .absolute()
                         .left(u(round + 14.))
-                        .top(u(-8. + 6. * (1. - lit.plan)))
+                        .top(u(-8. + 6. * (1. - lit.mark)))
                         .h(u(16.))
                         .gap(u(5.))
-                        .opacity(lit.plan)
-                        .child(icon("list-check", 13., l.amber))
-                        .child(label("plan mode").text_size(u(12.)).text_color(l.amber)),
+                        .opacity(lit.mark)
+                        .child(icon(sign, 13., mark))
+                        .child(label(name).text_size(u(12.)).text_color(mark)),
                 )
             })
             .child(

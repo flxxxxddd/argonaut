@@ -1,5 +1,5 @@
 //! Answers of the user to questions and plans, also after a restart of the agent.
-use super::queue::End;
+use super::queue::{End, FENCELESS};
 use super::*;
 use policy::{Mode, Scope};
 
@@ -14,24 +14,34 @@ impl Owner {
             settings: self.paths.config.clone(),
         }
     }
-    /// The mode of the newest question that names one.
+    /// The mode of the newest question that names one. Free mode is over when it was taken back, and after the login.
     pub(super) fn mode(chat: &V) -> Mode {
         list(&chat["messages"])
             .iter()
             .rev()
             .find(|m| m["role"] == "user" && m["mode"].is_string())
             .map(|m| Mode::of(&m["mode"]))
+            .filter(|m| *m != Mode::Free || chats::Chats::free(chat))
             .unwrap_or_default()
     }
     /// Only remembers what the composer shows. A sent message carries its own mode.
     pub(super) fn choose(&mut self, c: &V) -> io::Result<()> {
         let id = s(&c["chat"]);
+        let mode = Mode::of(&c["mode"]);
+        if mode == Mode::Free && !self.may_be_free(id) {
+            emit(json!({"note":FENCELESS}))?;
+            return self.chats.dialog(id);
+        }
+        self.chats.set_free(id, mode == Mode::Free)?;
         if let Some(mut chat) = self.chats.items.get(id).cloned() {
-            chat["mode"] = json!(Mode::of(&c["mode"]).name());
+            chat["mode"] = json!(mode.name());
             if self.chats.save(&chat).is_err() {
                 return emit(json!({"note":"Could not update chat storage"}));
             }
             self.chats.items.insert(id.into(), chat);
+        }
+        if mode == Mode::Free {
+            self.let_go(id)
         }
         Ok(())
     }
@@ -294,10 +304,10 @@ impl Owner {
             ask::written(&plan)
         );
         messages.push(json!({"id":token(),"role":"user","text":text,"files":[],"context":[],"at":millis(),"auto":true,"mode":"agent","plan":{"revision":plan["revision"],"digest":plan["digest"],"planId":plan["planId"],"scope":plan["scope"],"run":plan["run"],"files":plan["base"]}}));
-        // The approved transition is Agent, never a queued Autonomous draft.
+        // The approved transition is Agent, never a queued draft that goes by itself.
         for follow in list(&held) {
             let mut follow = follow.clone();
-            if follow["mode"] == "autonomous" {
+            if matches!(s(&follow["mode"]), "autonomous" | "free") {
                 follow["mode"] = json!("agent");
             }
             messages.push(follow);

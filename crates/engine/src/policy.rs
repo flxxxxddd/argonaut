@@ -10,6 +10,8 @@ pub enum Mode {
     #[default]
     Agent,
     Autonomous,
+    /// Nobody is asked, and nothing leaves the project.
+    Free,
 }
 impl Mode {
     pub fn of(v: &V) -> Self {
@@ -18,6 +20,7 @@ impl Mode {
             "ask" => Self::Ask,
             "plan" => Self::Plan,
             "autonomous" => Self::Autonomous,
+            "free" => Self::Free,
             _ => Self::Agent,
         }
     }
@@ -28,10 +31,11 @@ impl Mode {
             Self::Plan => "plan",
             Self::Agent => "agent",
             Self::Autonomous => "autonomous",
+            Self::Free => "free",
         }
     }
     pub fn acts(self) -> bool {
-        matches!(self, Self::Agent | Self::Autonomous)
+        matches!(self, Self::Agent | Self::Autonomous | Self::Free)
     }
     pub fn note(self) -> &'static str {
         match self {
@@ -41,6 +45,9 @@ impl Mode {
             }
             Self::Plan => {
                 "\n\nThis is plan mode: research with the reading tools, ask when a decision is really open, then call propose_plan once with a complete plan. Nothing can be changed and no command can run until the user approves the plan."
+            }
+            Self::Free => {
+                "\n\nThis is free mode: edits and commands in the project run without a question, so nobody looks at them first. Think before what can not be undone, and leave what the user has not asked for. Nothing outside the project can be reached with the file tools or with commands."
             }
             _ => "",
         }

@@ -40,7 +40,7 @@ impl Owner {
             );
             let fence = fence::Fence::of(&self.cfg);
             if fence.on && r.mode.acts() {
-                r.extra += &fence.note()
+                r.extra += &fence.note(r.mode == policy::Mode::Free)
             }
         }
         if self.typed {

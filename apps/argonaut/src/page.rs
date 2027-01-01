@@ -271,7 +271,7 @@ impl Page {
         if by > 0 && host.prefs().tab_plan && host.desk.typed {
             let id = host.desk.front;
             self.host.update(cx, |h, cx| {
-                h.with_talk(id, cx, |t, d, now| t.toggle_plan(d, now))
+                h.with_talk(id, cx, |t, d, now| t.toggle(Mode::Plan, d, now))
             });
         } else if by > 0 {
             window.focus_next(cx)
@@ -528,6 +528,9 @@ impl Page {
                 "there is no room for one more"
             }
             _ if is(&["close", "zoom"]) && d.talks.len() == 1 => "it is the only one",
+            _ if name == "free" && t.mode != Mode::Free && !t.may_be_free(d) => {
+                "free mode needs a project with a fence around it"
+            }
             _ if name == "resume" && !t.goes(d) => "nothing to go on with",
             _ => "",
         }
@@ -590,12 +593,20 @@ impl Page {
             "plan" => {
                 let on = self.host.read(cx).desk.front().mode == Mode::Plan;
                 if rest != "exit" || on {
-                    self.chat(cx, |t, d, now| t.toggle_plan(d, now))
+                    self.chat(cx, |t, d, now| t.toggle(Mode::Plan, d, now))
                 }
             }
-            "mode" => match Mode::read(rest).filter(|m| *m != Mode::Autonomous) {
-                Some(m) => self.chat(cx, |t, d, now| t.set_mode(m, d, now)),
-                None => self.show("mode", window, cx),
+            "free" => self.chat(cx, |t, d, now| t.toggle(Mode::Free, d, now)),
+            "mode" => match Mode::read(rest) {
+                Some(Mode::Free) => {
+                    if self.host.read(cx).desk.front().mode != Mode::Free {
+                        self.command("free", "", window, cx)
+                    }
+                }
+                Some(m) if m != Mode::Autonomous => {
+                    self.chat(cx, |t, d, now| t.set_mode(m, d, now))
+                }
+                _ => self.show("mode", window, cx),
             },
             "compact" => {
                 let keep = rest.to_owned();

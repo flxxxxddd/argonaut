@@ -51,6 +51,7 @@ pub struct Look {
     pub outline: Hsla,
     pub muted: Hsla,
     pub danger: Hsla,
+    pub danger_ink: Hsla,
     /// plan mode: warm in every palette, so it is not taken for the accent
     pub amber: Hsla,
     pub amber_ink: Hsla,
@@ -284,6 +285,7 @@ impl Look {
             outline: c("outline", "#6d6791", "#b6b0d2"),
             muted: if glass { lighter(muted, 1.12) } else { muted },
             danger: c("danger", "#ff6d66", "#c4231d"),
+            danger_ink: hex(if dark { "#2b0503" } else { "#ffffff" }).unwrap(),
             amber: hex(if dark { "#ffb547" } else { "#a85600" }).unwrap(),
             amber_ink: hex(if dark { "#2a1b00" } else { "#ffffff" }).unwrap(),
             panel: bg.alpha(match (glass, dark) {

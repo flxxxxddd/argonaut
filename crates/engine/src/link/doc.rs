@@ -5,7 +5,7 @@ use sha2::{Digest, Sha256};
 use std::path::Path;
 
 /// Stays here: rights, sound, a half written reply, and where the chat has come from.
-const LOCAL: [&str; 4] = ["trusted", "mute", "reply", "link"];
+const LOCAL: [&str; 5] = ["trusted", "free", "mute", "reply", "link"];
 const FILES: &str = "{files}/";
 
 /// The attachments of a message, also of what waits behind it.

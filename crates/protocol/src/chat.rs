@@ -18,6 +18,8 @@ word! {
         Plan = "plan",
         /// it goes on by itself inside of what is allowed
         Autonomous = "autonomous",
+        /// it asks nothing and stays behind the fence, until the login ends
+        Free = "free",
     }
     pub enum Role {
         #[default]

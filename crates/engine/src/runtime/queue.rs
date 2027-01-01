@@ -2,9 +2,20 @@ use super::turn::{Point, Update};
 use super::*;
 use std::collections::VecDeque;
 use tokio::sync::oneshot;
+pub(super) const FENCELESS: &str =
+    "Free mode needs a project and a fence that works here: see settings, agent";
+/// A step that waits for a yes.
+pub(super) struct Wait {
+    step: String,
+    /// a trusted chat does it without one
+    plain: bool,
+    /// free mode does
+    within: bool,
+    ack: oneshot::Sender<bool>,
+}
 pub(super) struct Active {
     task: tokio::task::JoinHandle<()>,
-    pub(super) wait: Option<(String, bool, oneshot::Sender<bool>)>,
+    pub(super) wait: Option<Wait>,
     pub(super) pause: bool,
     pub(super) question: Option<(String, oneshot::Sender<V>)>,
     pub(super) shown: V,
@@ -168,6 +179,23 @@ impl Owner {
         let l = run::Limits::of(&self.cfg, chat);
         chat["trusted"] == true && (l.minutes.is_some() || l.tokens.is_some())
     }
+    /// Nobody will look at what it does, so there has to be a fence around it.
+    pub(super) fn may_be_free(&self, id: &str) -> bool {
+        self.typed
+            && self.chats.items.get(id).is_some_and(|c| {
+                self.scope(c).root.is_some()
+                    && fence::Fence::of(&self.cfg).on
+                    && fence::missing().is_none()
+            })
+    }
+    /// The step that waits goes on when free mode would not have asked for it.
+    pub(super) fn let_go(&mut self, id: &str) {
+        if let Some(run) = self.queue.active.get_mut(id)
+            && let Some(w) = run.wait.take_if(|w| w.within)
+        {
+            let _ = w.ack.send(true);
+        }
+    }
     pub(super) fn busy(&self, id: &str) -> bool {
         self.queue.active.contains_key(id)
     }
@@ -236,7 +264,7 @@ impl Owner {
         {
             remove(chat, "reply");
         }
-        let trusted = chat["trusted"] == true;
+        let (trusted, free) = (chat["trusted"] == true, chats::Chats::free(chat));
         let current = last(chat);
         if let Some(q) = remove(current, "queued") {
             u.message["queued"] = q
@@ -260,7 +288,9 @@ impl Owner {
             let edit = p["change"].is_object() && p["change"]["outside"] == false;
             p["root"] != true && p["place"] != "outside" && (p.get("args").is_none() || edit)
         });
-        let passes = matches!(u.point, Point::Ask) && u.ack.is_some() && trusted && eligible;
+        let asks = matches!(u.point, Point::Ask(_));
+        let within = matches!(u.point, Point::Ask(true));
+        let passes = asks && u.ack.is_some() && (trusted && eligible || free && within);
         // What goes by itself does not flash its buttons first.
         if !(passes && self.typed) {
             run::show(id, &view, &mut run.shown, self.deltas)?;
@@ -273,11 +303,16 @@ impl Owner {
             return self.chats.rows();
         }
         if let Some(ack) = u.ack {
-            if matches!(u.point, Point::Ask) {
+            if asks {
                 self.chats.rows()?;
                 if !passes {
                     let p = list(&view["parts"]).last().unwrap();
-                    run.wait = Some((s(&p["id"]).into(), eligible, ack));
+                    run.wait = Some(Wait {
+                        step: s(&p["id"]).into(),
+                        plain: eligible,
+                        within,
+                        ack,
+                    });
                     let id = id.clone();
                     self.notice(&id, "waits");
                     return Ok(());
@@ -378,7 +413,13 @@ impl Owner {
                         c,
                         "Autonomous mode needs a trusted chat and a limit of time or tokens",
                     )?
+                } else if c["mode"] == "free" && !self.may_be_free(id) {
+                    restore(c, FENCELESS)?
                 } else {
+                    // The last message says how the chat works: another mode ends the free one.
+                    if c["mode"].is_string() {
+                        self.chats.set_free(id, c["mode"] == "free")?
+                    }
                     let generation = self.queue.generations.get(id).copied().unwrap_or_default();
                     self.queue.waiting.push_back((c.clone(), generation));
                     self.prepare_next()
@@ -410,19 +451,19 @@ impl Owner {
                     self.chats.command(c)?;
                 }
                 if let Some(run) = self.queue.active.get_mut(id)
-                    && let Some((step, eligible, _)) = &run.wait
-                    && ((op == "allow" && c["step"] == *step)
-                        || (op == "trust" && c["on"] == true && *eligible))
+                    && let Some(w) = run.wait.take_if(|w| {
+                        op == "allow" && c["step"] == w.step
+                            || op == "trust" && c["on"] == true && w.plain
+                    })
                 {
-                    let (step, eligible, ack) = run.wait.take().unwrap();
                     // An ordinary command only: root keeps the password window of the system.
                     let shell = list(&last(self.chats.items.get_mut(id).unwrap())["parts"])
                         .last()
                         .is_some_and(|p| p.get("args").is_none() && p["root"] != true);
-                    if op == "allow" && c["terminal"] == true && eligible && shell {
-                        self.board.want(&step)
+                    if op == "allow" && c["terminal"] == true && w.plain && shell {
+                        self.board.want(&w.step)
                     }
-                    let _ = ack.send(op == "trust" || c["allow"] == true);
+                    let _ = w.ack.send(op == "trust" || c["allow"] == true);
                 }
             }
             "stop" | "delete" => {

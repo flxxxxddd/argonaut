@@ -276,13 +276,13 @@ impl Rim {
     }
 }
 
-/// The outline of the composer. In plan mode it opens after the left corner, and the name of the mode stands in the
-/// gap; while an answer is written two lights run along it.
+/// The outline of the composer. A mode that matters has its own colour: the outline opens after the left corner, and the
+/// name of the mode stands in the gap. While an answer is written two lights run along it.
 #[derive(IntoElement)]
 pub struct Edge {
     id: ElementId,
     radius: f32,
-    plan: bool,
+    mark: (bool, Hsla),
     focused: bool,
     busy: bool,
     gap: (f32, f32),
@@ -291,22 +291,22 @@ pub fn edge(id: impl Into<ElementId>, radius: f32) -> Edge {
     Edge {
         id: id.into(),
         radius,
-        plan: false,
+        mark: (false, transparent_black()),
         focused: false,
         busy: false,
         gap: (0., 0.),
     }
 }
-/// how far the outline has got: to plan mode, to the focus
+/// how far the outline has got: to the colour of the mode, to the focus
 #[derive(Clone, Copy)]
 pub struct Lit {
-    pub plan: f32,
+    pub mark: f32,
     pub focus: f32,
 }
 impl Edge {
     /// `gap`: where the name stands on it, and how wide it is
-    pub fn plan(mut self, on: bool, gap: (f32, f32)) -> Self {
-        (self.plan, self.gap) = (on, gap);
+    pub fn mark(mut self, on: bool, dye: Hsla, gap: (f32, f32)) -> Self {
+        (self.mark, self.gap) = ((on, dye), gap);
         self
     }
     pub fn focused(mut self, on: bool) -> Self {
@@ -317,9 +317,9 @@ impl Edge {
         self.busy = on;
         self
     }
-    pub fn lit(k: u64, plan: bool, focused: bool) -> Lit {
+    pub fn lit(k: u64, mark: bool, focused: bool) -> Lit {
         Lit {
-            plan: motion::turn(key((k, "plan")), plan, 320., Ease::Out),
+            mark: motion::turn(key((k, "mark")), mark, 320., Ease::Out),
             focus: motion::turn(key((k, "focus")), focused, 240., Ease::Linear),
         }
     }
@@ -328,7 +328,7 @@ impl RenderOnce for Edge {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let l = crate::look(cx);
         let k = crate::own(&self.id, window);
-        let lit = Edge::lit(k, self.plan, self.focused);
+        let lit = Edge::lit(k, self.mark.0, self.focused);
         let flow = motion::turn(key((k, "flow")), self.busy, 500., Ease::InOut);
         if flow > 0. && motion::moves() {
             motion::steady()
@@ -340,13 +340,13 @@ impl RenderOnce for Edge {
             tint(l.bg, l.outline.alpha(0.7))
         };
         let ink = motion::dye(key((k, "ink")), still, 240.);
-        let ink = mix(ink, l.amber, lit.plan);
-        let hot = if self.plan {
-            l.amber
+        let ink = mix(ink, self.mark.1, lit.mark);
+        let hot = if self.mark.0 {
+            self.mark.1
         } else {
             lighter(l.accent, if l.dark { 1.15 } else { 1.5 })
         };
-        let gap = (self.gap.0, self.gap.1 * lit.plan);
+        let gap = (self.gap.0, self.gap.1 * lit.mark);
         let (id, radius) = (self.id, self.radius);
         canvas(
             move |b, window, cx| {
@@ -366,7 +366,7 @@ impl RenderOnce for Edge {
                     turn.to_bits(),
                     flow.to_bits(),
                     lit.focus.to_bits(),
-                    lit.plan.to_bits(),
+                    lit.mark.to_bits(),
                     (w as u32, h as u32),
                     rgb(ink).map(f32::to_bits),
                     rgb(hot).map(f32::to_bits),
@@ -392,7 +392,7 @@ impl RenderOnce for Edge {
                     f32::from(b.size.height) / one / 2.,
                 );
                 let r = radius.min(half.0).min(half.1);
-                let stroke = 1.1 + 0.5 * lit.plan + 0.2 * lit.focus;
+                let stroke = 1.1 + 0.5 * lit.mark + 0.2 * lit.focus;
                 let k = window.scale_factor();
                 // a line is whole pixels wide, so what is over is a second one that is not solid
                 let line = |part: Bounds<Pixels>, wide: f32, ink: Hsla, window: &mut Window| {

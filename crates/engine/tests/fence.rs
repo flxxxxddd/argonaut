@@ -240,3 +240,138 @@ fn a_worktree_finds_its_git_and_a_made_up_one_does_not() {
             .starts_with("exit code 1")
     );
 }
+/// One step of free mode, without a hand on a button. What the chat shows of it, and what the model hears.
+fn alone(server: &Server, h: &mut Hub, name: &str, input: V) -> (V, String) {
+    server.json(json!({"content":[{"type":"tool_use","id":"c1","name":name,"input":input}],"stop_reason":"tool_use"}));
+    server.json(answer("ok"));
+    h.send(json!({"do":"send","chat":"aa","text":"go","mode":"free"}));
+    server.sent();
+    let out = told(&server.sent());
+    while h.wait("message")["message"]["took"].is_null() {}
+    let chat = read_chat(server);
+    let message = list(&chat["messages"]).last().unwrap();
+    (message["parts"][0].clone(), out)
+}
+#[test]
+fn free_mode_asks_nothing_and_goes_nowhere() {
+    if fence::missing().is_some() {
+        return eprintln!("skipped: {:?}", fence::missing());
+    }
+    let (server, mut h, project) = place();
+    let free = |chat: &str| json!({"do":"send","chat":chat,"text":"go","mode":"free"});
+    // There has to be a project, and the fence around it.
+    h.send(free("bb"));
+    assert_eq!(h.wait("back")["text"], "go");
+    h.send(json!({"do":"fence","on":false}));
+    h.wait("fence");
+    h.send(free("aa"));
+    h.wait("back");
+    h.send(json!({"do":"mode","chat":"aa","mode":"free"}));
+    assert_eq!(h.wait("dialog")["mode"], V::Null);
+    h.send(json!({"do":"fence","on":true}));
+    h.wait("fence");
+
+    let (part, out) = alone(
+        &server,
+        &mut h,
+        "run_command",
+        json!({"command":"echo in > c.txt; cat c.txt","why":"w"}),
+    );
+    assert_eq!((s(&part["place"]), s(&part["state"])), ("inside", "done"));
+    assert_eq!(out, "exit code 0\nin");
+    let (part, _) = alone(
+        &server,
+        &mut h,
+        "write_file",
+        json!({"path":"d.txt","content":"new\n","why":"w"}),
+    );
+    assert_eq!(part["state"], "done");
+    assert_eq!(fs::read_to_string(project.join("d.txt")).unwrap(), "new\n");
+    // An address nobody has named. That nothing answers there is another matter.
+    let (part, _) = alone(
+        &server,
+        &mut h,
+        "read_page",
+        json!({"url":"http://127.0.0.1:1/x"}),
+    );
+    assert_eq!(part["state"], "done");
+    for (name, input) in [
+        (
+            "run_command",
+            json!({"command":"cat ../.ssh/id","why":"w","outside":true}),
+        ),
+        ("read_file", json!({"path":"../.ssh/id"})),
+        (
+            "write_file",
+            json!({"path":"../stray","content":"x","why":"w"}),
+        ),
+    ] {
+        let (part, out) = alone(&server, &mut h, name, input);
+        assert_eq!(part["state"], "refused", "{name}");
+        assert!(out.contains("free mode") && !out.contains("private-key"));
+    }
+    assert!(!server.root.path().join("stray").exists());
+
+    // Root has its question, and the window of the system after it.
+    call(
+        &server,
+        json!({"command":"id","why":"w","root":true,"outside":true}),
+    );
+    h.send(free("aa"));
+    let system = server.sent()["system"].to_string();
+    assert!(system.contains("free mode") && !system.contains("set outside to true"));
+    let part = ask(&h);
+    server.json(answer("ok"));
+    h.send(json!({"do":"allow","chat":"aa","step":part["id"],"allow":false}));
+    server.sent();
+    while h.wait("message")["message"]["took"].is_null() {}
+
+    // Another mode ends it at once, and the same switch lets a waiting step go.
+    let file = server.root.path().join("state/argonaut/chats/aa.json");
+    let kept: V = serde_json::from_str(&fs::read_to_string(file).unwrap()).unwrap();
+    assert_eq!(kept.get("free"), None);
+    call(&server, json!({"command":"echo later","why":"w"}));
+    h.send(json!({"do":"send","chat":"aa","text":"go","mode":"agent"}));
+    server.sent();
+    ask(&h);
+    server.json(answer("ok"));
+    h.send(json!({"do":"mode","chat":"aa","mode":"free"}));
+    assert_eq!(told(&server.sent()), "exit code 0\nlater");
+    while h.wait("message")["message"]["took"].is_null() {}
+
+    // It is not in the file of the chat: an engine that does not find the grant of this login asks again.
+    let open = |h: &mut Hub| {
+        h.send(json!({"do":"open","chat":"aa"}));
+        s(&h.wait("dialog")["mode"]).to_owned()
+    };
+    assert_eq!(open(&mut h), "free");
+    drop(h);
+    let mut h = server.hub();
+    h.send(json!({"do":"hello","tools":true}));
+    h.wait("hello");
+    assert_eq!(open(&mut h), "free");
+    drop(h);
+    let dir = walk(server.root.path(), "aa.free").expect("the grant");
+    fs::remove_file(dir).unwrap();
+    let mut h = server.hub();
+    h.send(json!({"do":"hello","tools":true}));
+    h.wait("hello");
+    assert_eq!(open(&mut h), "agent");
+    call(&server, json!({"command":"echo x","why":"w"}));
+    h.send(json!({"do":"retry","chat":"aa","id":list(&read_chat(&server)["messages"]).last().unwrap()["id"]}));
+    server.sent();
+    ask(&h);
+}
+fn read_chat(server: &Server) -> V {
+    let file = server.root.path().join("state/argonaut/chats/aa.json");
+    serde_json::from_str(&fs::read_to_string(file).unwrap()).unwrap()
+}
+fn walk(at: &std::path::Path, name: &str) -> Option<PathBuf> {
+    fs::read_dir(at).ok()?.flatten().find_map(|e| {
+        let p = e.path();
+        match p.is_dir() && !p.is_symlink() {
+            true => walk(&p, name),
+            false => p.ends_with(name).then_some(p),
+        }
+    })
+}

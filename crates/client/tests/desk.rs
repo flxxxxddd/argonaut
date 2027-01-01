@@ -258,9 +258,9 @@ fn plan_mode_goes_back_to_where_it_was() {
     let front = r.desk.front;
     r.desk
         .with(front, |t, d, now| t.set_mode(Mode::Autonomous, d, now));
-    r.desk.with(front, |t, d, now| t.toggle_plan(d, now));
+    r.desk.with(front, |t, d, now| t.toggle(Mode::Plan, d, now));
     assert_eq!(r.desk.front().mode, Mode::Plan);
-    r.desk.with(front, |t, d, now| t.toggle_plan(d, now));
+    r.desk.with(front, |t, d, now| t.toggle(Mode::Plan, d, now));
     assert_eq!(r.desk.front().mode, Mode::Autonomous);
 }
 #[test]

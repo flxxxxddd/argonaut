@@ -2,7 +2,7 @@
 use std::time::Instant;
 
 use argonaut_client::{
-    protocol::{Command, Mode},
+    protocol::{Command, Limits, Mode},
     words::tilde,
 };
 use argonaut_ui::{
@@ -12,24 +12,27 @@ use argonaut_ui::{
 use gpui::{prelude::*, *};
 
 use super::done;
-use crate::hands::Hands;
+use crate::{composer::way, hands::Hands};
 
 const HIGH: f32 = 54.;
-const WAYS: [(Mode, &str); 5] = [
-    (Mode::Chat, "message"),
-    (Mode::Ask, "eye"),
-    (Mode::Plan, "list-check"),
-    (Mode::Agent, "wand"),
-    (Mode::Autonomous, "rocket"),
+const WAYS: [Mode; 6] = [
+    Mode::Chat,
+    Mode::Ask,
+    Mode::Plan,
+    Mode::Agent,
+    Mode::Autonomous,
+    Mode::Free,
 ];
-fn about(m: Mode, alone: bool) -> &'static str {
+fn about(m: Mode, can: bool) -> &'static str {
     match m {
         Mode::Chat => "talks, uses no tools",
         Mode::Ask => "reads files and git, changes nothing",
         Mode::Plan => "looks around and proposes a plan first",
         Mode::Agent => "does the work, asks before edits and commands",
-        Mode::Autonomous if alone => "works by itself up to its limit",
+        Mode::Autonomous if can => "works by itself up to its limit",
         Mode::Autonomous => "needs a trusted chat with a time or token limit",
+        Mode::Free if can => "asks nothing and can not leave the project",
+        Mode::Free => "needs a project with a fence around it",
     }
 }
 
@@ -55,6 +58,7 @@ impl Modes {
             reset: false,
         };
         to.tell(ask, cx);
+        to.tell(Command::Fence(Default::default()), cx);
         Self {
             _sub: cx.observe(&to.host, |_, _, cx| cx.notify()),
             to,
@@ -62,47 +66,49 @@ impl Modes {
             born: motion::now(),
         }
     }
-    /// It is trusted and there is an end to what it does.
-    fn alone(&self, cx: &App) -> bool {
-        self.to.talk(cx).is_some_and(|t| {
-            let ends =
-                |l: &argonaut_client::protocol::Limits| l.minutes.is_some() || l.tokens.is_some();
-            t.trusted && t.limits.as_ref().is_some_and(|l| ends(&l.now))
+    fn can(&self, mode: Mode, cx: &App) -> bool {
+        self.to.talk(cx).is_some_and(|t| match mode {
+            // it is trusted and there is an end to what it does
+            Mode::Autonomous => {
+                let ends = |l: &Limits| l.minutes.is_some() || l.tokens.is_some();
+                t.trusted && t.limits.as_ref().is_some_and(|l| ends(&l.now))
+            }
+            Mode::Free => t.mode == mode || t.may_be_free(&self.to.host.read(cx).desk),
+            _ => true,
         })
     }
     fn at(&self, cx: &App) -> usize {
         let mode = self.to.talk(cx).map(|t| t.mode).unwrap_or_default();
-        WAYS.iter().position(|w| w.0 == mode).unwrap_or(0)
+        WAYS.iter().position(|w| *w == mode).unwrap_or(0)
     }
     fn pick(&self, i: usize, cx: &mut Context<Self>) {
-        self.to.act(cx, |t, d, now| t.set_mode(WAYS[i].0, d, now));
+        self.to.act(cx, |t, d, now| t.set_mode(WAYS[i], d, now));
     }
     fn key(&mut self, e: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         if !self.focus.is_focused(window) {
             return;
         }
-        let (at, last) = (self.at(cx), if self.alone(cx) { 4 } else { 3 });
+        let at = self.at(cx);
+        let can = |i: &usize| self.can(WAYS[*i], cx);
         match e.keystroke.key.as_str() {
-            "up" => self.pick(at.saturating_sub(1), cx),
-            "down" => self.pick((at + 1).min(last), cx),
+            "up" => {
+                let to = (0..at).rev().find(can);
+                self.pick(to.unwrap_or(at), cx)
+            }
+            "down" => {
+                let to = (at + 1..WAYS.len()).find(can);
+                self.pick(to.unwrap_or(at), cx)
+            }
             "enter" => done(&self.to, window, cx),
             _ => return,
         }
         cx.stop_propagation()
     }
-    fn way(
-        &self,
-        i: usize,
-        alone: bool,
-        l: &Look,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let (mode, sign) = WAYS[i];
+    fn way(&self, i: usize, l: &Look, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        let mode = WAYS[i];
         let chosen = self.at(cx) == i;
-        let can = mode != Mode::Autonomous || alone;
-        let plan = mode == Mode::Plan;
-        let dye = if plan { l.amber } else { l.accent };
+        let can = self.can(mode, cx);
+        let (sign, dye, face) = way(mode, l);
         let k = key(("way", i, cx.entity_id()));
         let back = match () {
             _ if chosen => dye,
@@ -111,8 +117,7 @@ impl Modes {
         };
         let ink = match () {
             _ if !chosen => l.fg,
-            _ if plan => l.amber_ink,
-            _ => l.accent_fg,
+            _ => face,
         };
         let size = motion::go(
             key((k, "sign")),
@@ -126,7 +131,7 @@ impl Modes {
                 .id(("way", i))
                 .debug_selector(move || format!("mode-{}", mode.word()))
                 .role(Role::RadioButton)
-                .aria_label(format!("{}, {}", mode.word(), about(mode, alone)))
+                .aria_label(format!("{}, {}", mode.word(), about(mode, can)))
                 .w_full()
                 .h(u(HIGH))
                 .pl(u(9.))
@@ -153,7 +158,7 @@ impl Modes {
                 .min_w_0()
                 .child(label(mode.word()).text_size(u(14.)))
                 .child(
-                    label(about(mode, alone))
+                    label(about(mode, can))
                         .text_size(u(12.))
                         .font_weight(FontWeight::MEDIUM)
                         .text_color(l.muted),
@@ -163,11 +168,25 @@ impl Modes {
             if can {
                 m.pick(i, cx);
                 window.focus(&m.focus, cx)
+            } else if mode == Mode::Free {
+                m.fence(window, cx)
             } else {
                 m.more(window, cx)
             }
         }));
         arrive(self.born).index(i).from(14.).step(30.).wrap(row)
+    }
+    /// What free mode still needs: a project, or the fence.
+    fn fence(&self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(t) = self.to.talk(cx) else { return };
+        if !t.project.is_empty() {
+            let page = self.to.page.clone();
+            window.defer(cx, move |w, cx| {
+                page.update(cx, |p, cx| p.settings("agent", w, cx)).ok();
+            })
+        } else if !t.current.is_empty() {
+            self.to.choose_project(cx)
+        }
     }
     fn more(&self, window: &mut Window, cx: &mut Context<Self>) {
         let page = self.to.page.clone();
@@ -180,15 +199,11 @@ impl Render for Modes {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let l = look(cx);
         let k = key(("modes", cx.entity_id()));
-        let (at, alone) = (self.at(cx), self.alone(cx));
+        let at = self.at(cx);
         let Some(t) = self.to.talk(cx) else {
             return div().into_any_element();
         };
-        let dye = if t.mode == Mode::Plan {
-            l.amber
-        } else {
-            l.accent
-        };
+        let dye = way(t.mode, &l).1;
         let (project, begun) = (t.project.to_string(), !t.current.is_empty());
         // one light for all of them: it runs to the chosen one
         let y = motion::go(key((k, "y")), at as f32 * HIGH, 360., Ease::Back(1.1));
@@ -204,7 +219,7 @@ impl Render for Modes {
                 d.border(px(1.5)).border_color(dye.alpha(0.7))
             });
         let rows: Vec<_> = (0..WAYS.len())
-            .map(|i| self.way(i, alone, &l, window, cx))
+            .map(|i| self.way(i, &l, window, cx))
             .collect();
         let choose = {
             let to = self.to.clone();

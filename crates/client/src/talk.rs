@@ -146,7 +146,7 @@ pub struct Talk {
     /// ordinary commands run without a question; root always asks
     pub trusted: bool,
     pub mode: Mode,
-    /// where plan mode goes back to
+    /// where plan mode and free mode go back to
     pub before: Mode,
     pub project: Text,
     pub workers: Text,
@@ -539,7 +539,8 @@ impl Talk {
         if !desk.typed || mode == self.mode {
             return;
         }
-        if mode == Mode::Plan {
+        let marked = |m| matches!(m, Mode::Plan | Mode::Free);
+        if marked(mode) && !(marked(self.mode) && self.before == mode) {
             self.before = self.mode
         }
         self.mode = mode;
@@ -551,13 +552,22 @@ impl Talk {
             })
         }
     }
-    pub fn toggle_plan(&mut self, desk: &mut Shared, now: Instant) {
-        let to = match (self.mode, self.before) {
-            (Mode::Plan, Mode::Plan) => Mode::Agent,
-            (Mode::Plan, before) => before,
-            _ => Mode::Plan,
+    /// Plan mode or free mode, and back.
+    pub fn toggle(&mut self, mode: Mode, desk: &mut Shared, now: Instant) {
+        let to = match self.mode == mode {
+            true if self.before == mode => Mode::Agent,
+            true => self.before,
+            false => mode,
         };
         self.set_mode(to, desk, now)
+    }
+    /// Nobody will look at what it does, so there has to be a project with a fence around it.
+    pub fn may_be_free(&self, desk: &Shared) -> bool {
+        desk.typed
+            && !self.current.is_empty()
+            && !self.project.is_empty()
+            && desk.config.agent.fence.on != Some(false)
+            && desk.fence.missing.is_empty()
     }
     pub fn set_effort(&mut self, scope: Scope, value: Text, desk: &mut Shared, now: Instant) {
         if scope == Scope::Message {

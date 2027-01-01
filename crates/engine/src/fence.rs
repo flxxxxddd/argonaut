@@ -49,6 +49,10 @@ pub struct Room {
     hide: Vec<PathBuf>,
 }
 impl Fence {
+    /// Commands may use the network.
+    pub fn open(&self) -> bool {
+        self.net
+    }
     pub fn of(cfg: &V) -> Self {
         let f = &cfg["agent"]["fence"];
         Self {
@@ -75,10 +79,10 @@ impl Fence {
             hide: vec![paths.config.clone(), paths.state.clone()],
         })
     }
-    /// What the model has to know about it.
-    pub fn note(&self) -> String {
+    /// What the model has to know about it. `free`: nobody is there to be asked for the way outside.
+    pub fn note(&self, free: bool) -> String {
         format!(
-            "\nCommands start in the project, behind a fence: they can change only the project{}. The system, the toolchains and the Git folder are there to read: a commit, a stash or a switch of the branch needs outside. The home folder is an empty one that is kept between commands: files, logins and caches of the user are not in it. Services, the desktop, docker and sessions of the user are out of reach{}. When a step really needs one of them, set outside to true and say in why what it is needed for: the user is asked each time. Do not look for ways around the fence.",
+            "\nCommands start in the project, behind a fence: they can change only the project{}. The system, the toolchains and the Git folder are there to read: a commit, a stash or a switch of the branch needs outside. The home folder is an empty one that is kept between commands: files, logins and caches of the user are not in it. Services, the desktop, docker and sessions of the user are out of reach{}. {} Do not look for ways around the fence.",
             if self.also.iter().any(|a| a.1) {
                 " and the folders the user has opened"
             } else {
@@ -88,6 +92,11 @@ impl Fence {
                 ""
             } else {
                 ", and so is the network"
+            },
+            if free {
+                "There is no way outside in this mode, do not set outside: when a step really needs one of them, go on without it and say at the end what is left for the user."
+            } else {
+                "When a step really needs one of them, set outside to true and say in why what it is needed for: the user is asked each time."
             }
         )
     }

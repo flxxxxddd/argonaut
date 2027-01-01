@@ -12,10 +12,16 @@ pub fn valid(id: &str) -> bool {
             .bytes()
             .all(|b| b.is_ascii_digit() || matches!(b, b'a'..=b'f'))
 }
-fn grant(id: &str) -> Option<PathBuf> {
+/// What is allowed to a chat until the user logs out: `trusted`, or `free`.
+fn grant(id: &str, what: &str) -> Option<PathBuf> {
     let dir = argonaut_platform::dirs::Dirs::discover().ok()?.run?;
     let session = argonaut_platform::user::session()?;
-    valid(id).then(|| dir.join("trust").join(session).join(id))
+    let name = if what == "trusted" {
+        id.to_owned()
+    } else {
+        format!("{id}.{what}")
+    };
+    valid(id).then(|| dir.join("trust").join(session).join(name))
 }
 pub(crate) fn unlink(p: &Path) -> io::Result<()> {
     match fs::remove_file(p) {
@@ -23,8 +29,9 @@ pub(crate) fn unlink(p: &Path) -> io::Result<()> {
         r => r,
     }
 }
-fn trust(id: &str, on: bool) -> io::Result<()> {
-    if let Some(path) = grant(id) {
+const GRANTS: [&str; 2] = ["trusted", "free"];
+fn allow(id: &str, what: &str, on: bool) -> io::Result<()> {
+    if let Some(path) = grant(id, what) {
         if on {
             store(&path, &json!(true))?
         } else {
@@ -200,7 +207,7 @@ impl serde::Serialize for Kept<'_> {
                 .as_object()
                 .into_iter()
                 .flatten()
-                .filter(|(k, _)| *k != "trusted"),
+                .filter(|(k, _)| !GRANTS.contains(&k.as_str())),
         )
     }
 }
@@ -236,7 +243,9 @@ impl Chats {
                 continue;
             }
             renamed::chat(&mut c);
-            c["trusted"] = json!(grant(&id).and_then(|g| read(g).ok()) == Some(json!(true)));
+            for what in GRANTS {
+                c[what] = json!(grant(&id, what).and_then(|g| read(g).ok()) == Some(json!(true)));
+            }
             let mut dirty = false;
             for m in c["messages"].as_array_mut().unwrap() {
                 if m["role"] == "assistant" && m.get("took").is_none() {
@@ -261,6 +270,20 @@ impl Chats {
             &self.state.join("chats").join(format!("{id}.json")),
             &Kept(c),
         )
+    }
+    /// Nobody is asked in this chat. Another mode ends it, and so does the login.
+    pub fn free(c: &V) -> bool {
+        c["free"] == true && c["mode"] == "free"
+    }
+    pub fn set_free(&mut self, id: &str, on: bool) -> io::Result<()> {
+        if let Some(c) = self.items.get_mut(id) {
+            allow(id, "free", on)?;
+            c["free"] = json!(on);
+            if on {
+                c["mode"] = json!("free")
+            }
+        }
+        Ok(())
     }
     pub fn rows(&self) -> io::Result<()> {
         let mut rows: Vec<_> = self
@@ -299,7 +322,11 @@ impl Chats {
             .find(|m| m["role"] == "user" && m["mode"].is_string())
             .map(|m| &m["mode"]);
         if let Some(mode) = c.get("mode").or(sent) {
-            out["mode"] = mode.clone()
+            out["mode"] = if *mode == "free" && !Self::free(c) {
+                json!("agent")
+            } else {
+                mode.clone()
+            }
         }
         for k in ["project", "view", "workers", "mute", "parent", "compact"] {
             if let Some(v) = c.get(k) {
@@ -333,7 +360,9 @@ impl Chats {
             return Ok(());
         }
         let _checkpoints = edits::checkpoint_lock(&self.state)?;
-        trust(id, false)?;
+        for what in GRANTS {
+            allow(id, what, false)?
+        }
         unlink(&self.state.join("chats").join(format!("{id}.json")))?;
         self.items.remove(id);
         self.touched.borrow_mut().insert(id.into());
@@ -376,7 +405,7 @@ impl Chats {
             "trust" => {
                 if let Some(c) = self.items.get_mut(id) {
                     let on = cmd["on"] == true;
-                    trust(id, on)?;
+                    allow(id, "trusted", on)?;
                     c["trusted"] = json!(on);
                     emit(json!({"trusted":{"chat":id,"on":on}}))?
                 }

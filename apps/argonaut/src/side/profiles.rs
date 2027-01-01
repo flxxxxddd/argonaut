@@ -423,7 +423,7 @@ impl Profiles {
     fn own(&self, name: &str, cx: &mut App) {
         let Some(t) = self.to.talk(cx) else { return };
         let mode = match t.mode {
-            Mode::Autonomous => Mode::Agent,
+            Mode::Autonomous | Mode::Free => Mode::Agent,
             m => m,
         };
         let sent = t.effort.as_ref().map(|e| e.next.sent.clone());

@@ -5,6 +5,12 @@ The format is that of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), 
 
 ## [Unreleased]
 
+### Added
+
+- Open chats can be put anywhere: dragged by their name, also from the list, beside one another or one under the other. What
+  lies between them is pulled, and a double click on a name gives one chat the whole window. All of it has keys.
+- Free mode: edits and commands go without a question, and nothing can leave the project. Root is still asked for.
+
 ## [0.1.1] - 2027-01-01
 
 ### Changed

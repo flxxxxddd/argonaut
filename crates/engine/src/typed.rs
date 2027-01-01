@@ -26,6 +26,8 @@ pub fn known(name: &str) -> bool {
 pub struct Job {
     pub part: V,
     pub free: bool,
+    /// Nothing outside the project is touched.
+    pub inside: bool,
     pub act: Act,
 }
 pub enum Act {
@@ -107,6 +109,7 @@ impl Job {
             return Ok(Self {
                 part,
                 free: true,
+                inside: true,
                 act,
             });
         }
@@ -132,6 +135,7 @@ impl Job {
             return Ok(Self {
                 part,
                 free: false,
+                inside: place.inside,
                 act: Act::Edit(Box::new(edit)),
             });
         }
@@ -150,6 +154,7 @@ impl Job {
         Ok(Self {
             part,
             free: place.inside && !guarded,
+            inside: place.inside,
             act: Act::Read(place.path),
         })
     }
