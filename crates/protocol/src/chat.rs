@@ -217,6 +217,10 @@ wire! {
         pub outside: bool,
         /// why it is not inside
         pub unfenced: Text,
+        /// why reading is asked for: `outside` of the project, or a file that may hold `keys`
+        pub reach: Text,
+        /// a trusted chat does it without a question
+        pub plain: bool,
         pub terminal: bool,
         pub change: Option<Change>,
         pub answer: Option<Answer>,

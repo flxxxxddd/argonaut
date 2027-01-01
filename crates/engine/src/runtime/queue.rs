@@ -266,6 +266,8 @@ impl Owner {
             remove(chat, "reply");
         }
         let (trusted, free) = (chat["trusted"] == true, chats::Chats::free(chat));
+        // Its commands have no fence around them: then they read any file, and so may the tools for reading.
+        let open = s(&chat["project"]).is_empty() || !fence::Fence::of(&self.cfg).on;
         let current = last(chat);
         if let Some(q) = remove(current, "queued") {
             u.message["queued"] = q
@@ -277,19 +279,27 @@ impl Owner {
             let end = Self::end_of(run, current);
             return self.finish(id, end);
         }
+        let asks = matches!(u.point, Point::Ask(_));
+        // A diff inside the project is as ordinary as a command. The rest is not. Behind the fence
+        // a command is ordinary, outside of it each one is asked for. Files with keys are always asked for.
+        let mut eligible = false;
+        if let Some(p) = current["parts"].as_array_mut().and_then(|p| p.last_mut()) {
+            let edit = p["change"].is_object() && p["change"]["outside"] == false;
+            let read = p["reach"] == "outside" && open;
+            eligible = p["root"] != true
+                && p["place"] != "outside"
+                && (p.get("args").is_none() || edit || read);
+            // Only there a window offers to trust the chat, so the button never does nothing.
+            if asks && eligible {
+                p["plain"] = json!(true)
+            }
+        }
         let queued = !list(&current["queued"]).is_empty();
         let view = chats::preview(current);
         if !matches!(u.point, Point::Live) && self.chats.save(&self.chats.items[id]).is_err() {
             run.task.abort();
             return self.finish(id, End::Stopped);
         }
-        // A diff inside the project is as ordinary as a command. The rest is not. Behind the fence
-        // a command is ordinary, outside of it each one is asked for.
-        let eligible = list(&view["parts"]).last().is_some_and(|p| {
-            let edit = p["change"].is_object() && p["change"]["outside"] == false;
-            p["root"] != true && p["place"] != "outside" && (p.get("args").is_none() || edit)
-        });
-        let asks = matches!(u.point, Point::Ask(_));
         let within = matches!(u.point, Point::Ask(true));
         let passes = asks && u.ack.is_some() && (trusted && eligible || free && within);
         // What goes by itself does not flash its buttons first.

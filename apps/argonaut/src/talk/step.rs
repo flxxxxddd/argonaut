@@ -68,6 +68,8 @@ fn side(p: &Part, f: &Face, span: &str) -> String {
             _ if f.outside => "without a fence",
             _ if &*p.place == "inside" => "in the project only",
             _ if change.is_some_and(|c| c.outside) => "outside the project",
+            _ if &*p.reach == "keys" => "there may be keys in it",
+            _ if !p.reach.is_empty() => "outside the project",
             _ => match &p.page {
                 Some(page) if page.near => "in your own network",
                 Some(_) => "nobody has named this address",
@@ -369,10 +371,9 @@ fn yes_or_no(p: &Arc<Part>, f: &Face, to: &Hands, cx: &App) -> impl IntoElement 
         _ if f.edit => "write it",
         _ if f.online => "open it",
         _ if f.outside => "run it outside",
+        _ if !p.reach.is_empty() => "read it",
         _ => "run",
     };
-    let inside = p.change.as_ref().is_some_and(|c| !c.outside);
-    let plain = !f.edit && !f.platform && !f.foreign && !f.online && &*p.name != "remember";
     div()
         .flex()
         .flex_wrap()
@@ -394,7 +395,7 @@ fn yes_or_no(p: &Arc<Part>, f: &Face, to: &Hands, cx: &App) -> impl IntoElement 
                     .on_click(allow(true, true)),
             )
         })
-        .when(!p.root && !f.outside && (inside || plain), |d| {
+        .when(p.plain, |d| {
             d.child(
                 btn("trust")
                     .high(36.)

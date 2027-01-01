@@ -66,6 +66,9 @@ A `tool` part has a `state`:
 | `done` | it is over, well or not. Its full output comes with `tool-detail` |
 | `refused`, `stopped` | nobody wanted it, or it was cut off |
 
+A part that asks says more about it: with `plain` a trusted chat does such a step without a question, so only there a window
+offers to trust it. `reach` is why reading is asked for: `outside` of the project, or a file that may hold `keys`.
+
 `send` while an answer is on its way waits for its turn. With `followup` it goes to the model at the next step.
 
 ### By hand

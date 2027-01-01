@@ -156,6 +156,12 @@ impl Job {
                 _ => "look at the repository",
             })
         }
+        // Why it is asked for, and whether a yes for the whole chat counts for it.
+        if guarded {
+            part["reach"] = json!("keys")
+        } else if !place.inside {
+            part["reach"] = json!("outside")
+        }
         Ok(Self {
             part,
             free: place.inside && !guarded,

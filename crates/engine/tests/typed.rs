@@ -155,6 +155,51 @@ fn what_is_trusted_does_not_flash_its_buttons() {
             .contains('x')
     );
 }
+/// The button for it was there once, and pressing it did nothing.
+#[test]
+fn trust_goes_on_with_the_step_it_was_given_for() {
+    let (t, mut h) = Stand::new();
+    let root = t.server.root.path();
+    let read = |h: &mut Hub, chat: &str, path: PathBuf| {
+        t.server.json(use_tool("read_file", json!({"path":path})));
+        h.send(json!({"do":"send","chat":chat,"text":"hi","mode":"agent"}));
+        ask(h)
+    };
+    // A fence stands around the commands of a project: what is outside is asked for each time.
+    let part = read(&mut h, "aa", root.join("outside.txt"));
+    assert_eq!(
+        (&part["reach"], &part["plain"]),
+        (&json!("outside"), &V::Null)
+    );
+    h.send(json!({"do":"trust","chat":"aa","on":true}));
+    h.wait("trusted");
+    t.server.json(answer("ok"));
+    h.send(json!({"do":"allow","chat":"aa","step":part["id"],"allow":true}));
+    h.wait("message");
+    t.server.sent();
+    t.server.sent();
+
+    // Without one the chat is trusted with its files as well, from this very step on.
+    let part = read(&mut h, "bb", root.join("outside.txt"));
+    assert_eq!(part["plain"], true);
+    t.server.json(answer("ok"));
+    h.send(json!({"do":"trust","chat":"bb","on":true}));
+    assert!(h.wait("message")["message"]["error"].is_null());
+    t.server.sent();
+    assert!(s(&t.told()["content"]).contains("outside"));
+    t.server.json(use_tool(
+        "read_file",
+        json!({"path":root.join("outside.txt")}),
+    ));
+    t.server.json(answer("ok"));
+    h.send(json!({"do":"send","chat":"bb","text":"again","mode":"agent"}));
+    while h.wait("message")["message"]["took"].is_null() {}
+    t.server.sent();
+    t.server.sent();
+    // Keys are not a thing of trust.
+    let part = read(&mut h, "bb", t.dir.join(".env"));
+    assert_eq!((&part["reach"], &part["plain"]), (&json!("keys"), &V::Null));
+}
 #[test]
 fn a_folder_is_private_for_where_it_is_and_not_for_its_name() {
     for (path, is) in [
