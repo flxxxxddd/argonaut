@@ -115,7 +115,7 @@ pub fn asks(shell: &str, state: &Path) -> Vec<(OsString, OsString)> {
             }
             out
         }
-        // what stands in the files of the user comes after this, and wins
+        // what stands in the files of the user comes after this, and wins. One before 4.4 knows no `PS0`, and says nothing.
         "bash" => vec![
             (
                 "PS0".into(),

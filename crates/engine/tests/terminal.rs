@@ -295,6 +295,13 @@ fn a_shell_tells_what_has_failed() {
         } else {
             continue;
         };
+        // the one of a Mac is from 2007 and can not say when a command begins
+        let new = std::process::Command::new(&shell)
+            .args(["-c", "[ \"$BASH_VERSINFO\" -ge 5 ]"])
+            .status();
+        if name == "bash" && !new.unwrap().success() {
+            continue;
+        }
         let server = Server::new("anthropic");
         let root = server.root.path();
         std::fs::write(root.join(".zshenv"), "OWN=kept\n").unwrap();

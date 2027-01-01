@@ -31,8 +31,8 @@ The format is that of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), 
   They are written in the settings or kept with one click from a question, are in the palette, and can have a shortcut.
   Those of Claude Code are found too, and those of a project, which you see before they are sent.
 - "Fix it", when a command of yours has failed: under one that began with `!`, and in a terminal of your own. The agent
-  gets the command with what it printed, and looks for the reason. fish, zsh and bash tell how a command has ended, none of
-  your files are changed for it, and one that you stopped yourself counts as no failure.
+  gets the command with what it printed, and looks for the reason. fish, zsh and a bash from 4.4 on tell how a command has ended,
+  none of your files are changed for it, and one that you stopped yourself counts as no failure.
 - A new chat can begin in a folder: the button under the greeting, or the palette. It used to take a first question.
 - An empty chat suggests what makes sense now: a service that has failed, a full disk, changes in the project you worked in
   last, an error or a picture in the clipboard, a chat that waits for you, what you ask often. All of that is looked up on
