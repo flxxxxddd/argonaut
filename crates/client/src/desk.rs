@@ -136,6 +136,8 @@ pub struct Desk {
     pub shells: Vec<Shell>,
     /// how they stand
     pub grid: Grid,
+    /// chats that were closed here, with the words that were not sent
+    closed: Vec<(Text, String)>,
     made: u32,
     serial: u64,
     client: String,
@@ -190,6 +192,7 @@ impl Desk {
             talks: vec![Talk::new(0, "".into())],
             shells: vec![],
             grid: Grid::one(Seat::Talk(TalkId(0))),
+            closed: vec![],
             made: 0,
             serial: 0,
             client: client.into(),
@@ -353,6 +356,12 @@ impl Desk {
         let Some(i) = self.place(id).filter(|_| self.talks.len() > 1) else {
             return;
         };
+        if let Some(t) = self.talk(id) {
+            let was = (t.current.clone(), t.draft.clone());
+            if !was.0.is_empty() || !was.1.trim().is_empty() {
+                self.closed.push(was)
+            }
+        }
         self.talks.retain(|t| t.id != id);
         self.grid.take(Seat::Talk(id));
         if self.shared.front == id {
@@ -360,6 +369,31 @@ impl Desk {
             self.shared.front = left[i.min(left.len() - 1)]
         }
         self.follow(Instant::now())
+    }
+    /// Something was closed that could come back.
+    pub fn may_go_back(&self) -> bool {
+        self.closed.iter().any(|(chat, _)| self.lost(chat))
+    }
+    /// It is not open again, and nobody has deleted it.
+    fn lost(&self, chat: &str) -> bool {
+        chat.is_empty() || self.at(chat).is_none() && self.chats.iter().any(|c| &*c.id == chat)
+    }
+    /// The last one that was closed stands beside the others again.
+    pub fn back(&mut self) -> Option<TalkId> {
+        if self.full() {
+            return None;
+        }
+        while let Some((chat, words)) = self.closed.pop() {
+            if !self.lost(&chat) {
+                continue;
+            }
+            let id = self.beside(&chat);
+            if !words.is_empty() {
+                self.with(id, |t, _, now| t.write(words, now));
+            }
+            return Some(id);
+        }
+        None
     }
     pub fn fresh(&mut self) {
         self.with(self.shared.front, |t, d, now| t.fresh(d, now));
@@ -372,9 +406,11 @@ impl Desk {
         });
     }
     pub fn delete(&mut self, chat: &str) {
+        self.closed.retain(|c| &*c.0 != chat);
         if let Some(id) = self.at(chat) {
             if self.talks.len() > 1 {
-                self.shut(id)
+                self.shut(id);
+                self.closed.retain(|c| &*c.0 != chat)
             } else {
                 self.with(id, |t, d, now| t.fresh(d, now));
             }

@@ -1,6 +1,32 @@
 //! Small pieces that several places of the window are made of.
-use argonaut_ui::at;
+use argonaut_client::keys;
+use argonaut_ui::{Look, at, row, said, u};
 use gpui::{prelude::*, *};
+
+/// One key as it looks on a keyboard.
+pub fn cap(text: impl Into<SharedString>, l: &Look) -> Div {
+    div()
+        .min_w(u(26.))
+        .h(u(24.))
+        .px(u(8.))
+        .rounded(u(8.))
+        .bg(l.control)
+        .border_b_2()
+        .border_color(l.line)
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .child(said(text).text_size(u(12.)))
+}
+/// All keys of a shortcut, `main-shift-t`.
+pub fn caps(chord: &str, mac: bool, l: &Look) -> Div {
+    row().flex_none().gap(u(4.)).children(
+        keys::caps(chord)
+            .into_iter()
+            .map(|k| cap(keys::cap(k, mac).to_owned(), l)),
+    )
+}
 
 /// How wide something was when it was drawn the last time, in the lengths of `u`.
 pub fn wide(id: &'static str, window: &mut Window, cx: &mut App) -> f32 {

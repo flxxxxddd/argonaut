@@ -20,7 +20,7 @@ mod unix {
 
     use crate::scenes;
 
-    const PAGES: [&str; 7] = [
+    const PAGES: [&str; 8] = [
         "models",
         "agent",
         "chats",
@@ -28,6 +28,7 @@ mod unix {
         "automation",
         "appearance",
         "window",
+        "shortcuts",
     ];
     struct Set {
         s: Shots,
@@ -729,6 +730,19 @@ mod unix {
             s.wait(1300).save("set-linked");
             s.s.keys("escape");
             s.wait(90).save("set-goes").wait(900).save("set-gone");
+        }
+        if wants("shortcuts") {
+            let mut s = Set::new(&dir, 1280., 1000.);
+            s.feed(scenes::begin()).feed([scenes::finished()]).wait(900);
+            s.settings("shortcuts").wait(1500).save("keys");
+            s.s.click(672., 205.);
+            s.wait(500).save("keys-takes");
+            s.s.keys("ctrl-n");
+            s.wait(500).save("keys-asks");
+            s.s.keys("ctrl-n");
+            s.wait(100).save("keys-comes").wait(600).save("keys-taken");
+            s.s.keys("escape");
+            s.command("help").wait(1500).save("keys-help");
         }
         if wants("settings-open") {
             let mut s = Set::new(&dir, 1280., 1100.);

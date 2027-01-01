@@ -5,6 +5,13 @@ The format is that of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), 
 
 ## [Unreleased]
 
+### Added
+
+- Every shortcut can be changed: settings, shortcuts. A press on one takes the next keys, and says whose they were. There
+  are many new ones: one more chat beside (ctrl or ⌘ and T), the last closed one back (shift and T), to a chat by its
+  number (1 to 9), a model (shift and M), into the field to write in (L), a yes or a no to what is asked for (enter and
+  backspace), stop (the dot), a terminal (J) and more. The help and the menu of a Mac always show the keys that count.
+
 ### Fixed
 
 - How hard a model thinks can be chosen when its server lists the model and says no more. The levels of 1400 models go

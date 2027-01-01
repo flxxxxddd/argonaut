@@ -1,5 +1,11 @@
-//! The menu at the top of a Mac. Every line of it is a key that is pressed, so a key and its line are never two things.
+//! The menu at the top of a Mac. What the page does is called by the same names as in its shortcuts, and the keys beside
+//! the lines are the ones that count now.
+use std::rc::Rc;
+
+use argonaut_client::keys::{Keys, caps};
 use gpui::*;
+
+use crate::page::Page;
 
 /// Presses a key in the window in front.
 #[derive(Clone, PartialEq, Action)]
@@ -7,33 +13,41 @@ use gpui::*;
 struct Press {
     keys: &'static str,
 }
+/// Something of the page. The keys are a part of it: with other ones it is another line of the menu.
+#[derive(Clone, PartialEq, Action)]
+#[action(namespace = argonaut, no_json)]
+struct Do {
+    id: &'static str,
+    keys: SharedString,
+}
 actions!(argonaut, [Quit, Hide, HideOthers, ShowAll, Minimize, Zoom]);
 
-fn press(name: &'static str, keys: &'static str) -> MenuItem {
-    MenuItem::action(name, Press { keys })
-}
 fn line() -> MenuItem {
     MenuItem::separator()
 }
+const MAC: bool = cfg!(target_os = "macos");
 /// `keys` of the lines that are only shown there: the window hears the keys themselves.
-const SHOWN: [&str; 14] = [
-    "cmd-,",
-    "cmd-n",
-    "cmd-shift-n",
-    "cmd-w",
-    "cmd-z",
-    "cmd-shift-z",
-    "cmd-x",
-    "cmd-c",
-    "cmd-v",
-    "cmd-a",
-    "cmd-b",
-    "cmd-f",
-    "ctrl-tab",
-    "alt-v",
+const TEXT: [(&str, &str); 6] = [
+    ("Undo", "cmd-z"),
+    ("Redo", "cmd-shift-z"),
+    ("Cut", "cmd-x"),
+    ("Copy", "cmd-c"),
+    ("Paste", "cmd-v"),
+    ("Select All", "cmd-a"),
 ];
+/// The way the system writes them.
+fn native(chord: &str) -> String {
+    let all: Vec<_> = caps(chord)
+        .into_iter()
+        .map(|k| if k == "main" { "cmd" } else { k })
+        .collect();
+    all.join("-")
+}
 
 pub fn begin(cx: &mut App) {
+    if !MAC {
+        return;
+    }
     let here = |cx: &mut App, f: fn(&mut Window)| {
         if let Some(w) = cx.active_window() {
             w.update(cx, |_, w, _| f(w)).ok();
@@ -45,13 +59,22 @@ pub fn begin(cx: &mut App) {
     cx.on_action(|_: &ShowAll, cx| cx.unhide_other_apps());
     cx.on_action(move |_: &Minimize, cx| here(cx, |w| w.minimize_window()));
     cx.on_action(move |_: &Zoom, cx| here(cx, |w| w.zoom_window()));
+    // the window is busy with the menu until this is over
     cx.on_action(|p: &Press, cx| {
         let keys = p.keys;
-        // the window is busy with the menu until this is over
         cx.defer(move |cx| {
             let key = Keystroke::parse(keys).ok();
             if let Some((w, k)) = cx.active_window().zip(key) {
                 w.update(cx, |_, w, cx| w.dispatch_keystroke(k, cx)).ok();
+            }
+        })
+    });
+    cx.on_action(|d: &Do, cx| {
+        let id = d.id;
+        cx.defer(move |cx| {
+            let page = cx.active_window().and_then(|w| w.downcast::<Page>());
+            if let Some(page) = page {
+                page.update(cx, |p, w, cx| p.does(id, "", w, cx)).ok();
             }
         })
     });
@@ -61,11 +84,42 @@ pub fn begin(cx: &mut App) {
         KeyBinding::new("cmd-alt-h", HideOthers, None),
         KeyBinding::new("cmd-m", Minimize, None),
     ]);
-    // a place that is nowhere: the menu writes the key beside its line, and nobody takes it from the window
-    cx.bind_keys(SHOWN.map(|k| KeyBinding::new(k, Press { keys: k }, Some("Menu"))));
-    cx.set_menus([
+    cx.bind_keys(TEXT.map(|(_, k)| KeyBinding::new(k, Press { keys: k }, Some("Menu"))));
+}
+/// The menu with these keys.
+pub fn show(keys: &Keys, cx: &mut App) {
+    if !MAC {
+        return;
+    }
+    let nowhere = KeyBindingContextPredicate::parse("Menu").ok().map(Rc::new);
+    let mut bound = vec![];
+    let mut does = |name: &'static str, id: &'static str| {
+        let chord: SharedString = keys
+            .of(id)
+            .first()
+            .map(|k| native(k))
+            .unwrap_or_default()
+            .into();
+        let it = Do {
+            id,
+            keys: chord.clone(),
+        };
+        // a place that is nowhere: the menu writes the key beside its line, and nobody takes it from the window
+        if let Ok(k) = KeyBinding::load(
+            &chord,
+            Box::new(it.clone()),
+            nowhere.clone(),
+            false,
+            None,
+            cx,
+        ) {
+            bound.push(k)
+        }
+        MenuItem::action(name, it)
+    };
+    let menus = [
         Menu::new("Argonaut").items([
-            press("Settings…", "cmd-,"),
+            does("Settings…", "settings"),
             line(),
             MenuItem::os_submenu("Services", SystemMenuType::Services),
             line(),
@@ -76,29 +130,39 @@ pub fn begin(cx: &mut App) {
             MenuItem::action("Quit Argonaut", Quit),
         ]),
         Menu::new("Chat").items([
-            press("New Chat", "cmd-n"),
-            press("One More Beside It", "cmd-shift-n"),
-            press("Next Chat That Is Open", "ctrl-tab"),
-            press("Close", "cmd-w"),
+            does("New Chat", "new"),
+            does("One More Beside It", "beside"),
+            does("One More Under It", "below"),
+            does("Bring Back the Last Closed", "back"),
+            does("Close", "close"),
             line(),
-            press("Speak", "alt-v"),
+            does("Pick a Model", "model"),
+            does("Speak", "speak"),
+            does("Stop the Answer", "stop"),
+            does("Write the Answer Anew", "retry"),
         ]),
-        Menu::new("Edit").items([
-            press("Undo", "cmd-z"),
-            press("Redo", "cmd-shift-z"),
-            line(),
-            press("Cut", "cmd-x"),
-            press("Copy", "cmd-c"),
-            press("Paste", "cmd-v"),
-            press("Select All", "cmd-a"),
-        ]),
+        Menu::new("Edit").items(
+            TEXT.map(|(name, keys)| MenuItem::action(name, Press { keys }))
+                .into_iter()
+                .enumerate()
+                .flat_map(|(i, it)| (i == 2).then(line).into_iter().chain([it])),
+        ),
         Menu::new("View").items([
-            press("List of Chats", "cmd-b"),
-            press("Find a Chat", "cmd-f"),
+            does("List of Chats", "list"),
+            does("Find a Chat", "find"),
+            does("Panel on the Side", "side"),
+            does("Terminal", "terminal"),
+            does("All of the Room", "zoom"),
+            line(),
+            does("Next Chat", "next"),
+            does("Chat Before", "before"),
         ]),
         Menu::new("Window").items([
             MenuItem::action("Minimize", Minimize),
             MenuItem::action("Zoom", Zoom),
         ]),
-    ]);
+        Menu::new("Help").items([does("Commands and Keys", "help")]),
+    ];
+    cx.bind_keys(bound);
+    cx.set_menus(menus);
 }

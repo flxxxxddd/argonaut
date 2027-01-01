@@ -54,6 +54,7 @@ pub fn run(words: String) -> Result<(), String> {
     app.on_reopen(|cx| show(cx, ""));
     app.run(move |cx| {
         argonaut_ui::begin(files(&dirs), cx);
+        menus::begin(cx);
         let kept = Kept::read(dirs.state.join("window.json"));
         let host = Host::start(kept, argonaut_client::engine(), cx);
         cx.on_app_quit({
@@ -74,9 +75,6 @@ pub fn run(words: String) -> Result<(), String> {
             window: None,
             comes: false,
         });
-        if cfg!(target_os = "macos") {
-            menus::begin(cx)
-        }
         show(cx, &words);
         if let Some(later) = later {
             cx.spawn(async move |cx| {

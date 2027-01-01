@@ -1,4 +1,6 @@
 //! Every row of the settings by its name and by other words for it.
+use argonaut_client::keys;
+
 use super::PAGES;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -79,7 +81,15 @@ pub fn hits(words: &str) -> Vec<Hit> {
             page: super::place(r.1),
             whole: false,
         });
-    pages.chain(rows).take(MOST).collect()
+    let keys = keys::ALL
+        .iter()
+        .filter(|a| format!("{} {}", a.title, a.words).contains(&words))
+        .map(|a| Hit {
+            title: a.title,
+            page: super::place("shortcuts"),
+            whole: false,
+        });
+    pages.chain(rows).chain(keys).take(MOST).collect()
 }
 
 #[cfg(test)]
@@ -92,6 +102,10 @@ mod tests {
         assert_eq!(one("sandbox"), Some("stay behind a fence"));
         assert_eq!(one("ШРИФТ"), Some("size of everything"));
         assert_eq!(one("models"), Some("models"));
+        assert_eq!(
+            one("вернуть закрытый"),
+            Some("bring the last closed one back")
+        );
         assert!(hits("  ").is_empty() && hits("nothing like it").is_empty());
         assert!(hits("a").len() == MOST);
     }

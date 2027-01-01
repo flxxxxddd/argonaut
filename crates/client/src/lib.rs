@@ -5,6 +5,7 @@
 //! [`Desk::said`]. [`Wire`] is the process on the other side.
 mod desk;
 pub mod grid;
+pub mod keys;
 pub mod names;
 pub mod slash;
 mod talk;

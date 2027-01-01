@@ -3,6 +3,7 @@
 use argonaut_client::{
     Said, Scope, TalkId,
     grid::{Seat, Side as To},
+    keys::{self, Keys},
     protocol::{Command, ExportPreview, MemoryAct, Mode, Text},
 };
 use argonaut_ui::{motion::Ease, motion::key, *};
@@ -428,57 +429,158 @@ impl Page {
     }
     fn key(&mut self, e: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let (k, m) = (&*e.keystroke.key, e.keystroke.modifiers);
-        let several = self.several(cx);
-        // a program that runs gets every key but those that are for the page
-        if window
-            .context_stack()
-            .iter()
-            .any(|c| c.contains("Terminal"))
-            && !passes(k, m, several, cx)
-        {
+        // these keys get a new meaning, and not the one they have
+        if window.context_stack().iter().any(|c| c.contains("Taking")) {
             return;
         }
-        let main = m.secondary(cx) && !m.alt;
+        let inside = window
+            .context_stack()
+            .iter()
+            .any(|c| c.contains("Terminal"));
+        let keys = &self.host.read(cx).keys;
+        let chord = pressed(&e.keystroke, keys.mac());
+        let id = match inside {
+            true => within(&chord, keys),
+            false => keys.find(&chord),
+        };
+        if let Some(a) = id.and_then(keys::named) {
+            // a chat that is opened by a key that is held would be six of them
+            if e.is_held && !a.walks() || self.does(a.id, k, window, cx) {
+                cx.stop_propagation()
+            }
+            return;
+        }
+        // a program that runs gets every other key
+        if inside {
+            return;
+        }
         // in the settings a key that is held walks on from field to field
-        if e.is_held && once(k, m, main) && (k != "tab" || m.control || self.settings.is_none()) {
+        if e.is_held && once(k, m) && (k != "tab" || self.settings.is_none()) {
             return cx.stop_propagation();
         }
-        let here = self.here(window, cx);
         match k {
-            "`" if m.control && !m.alt => self.cross(window, cx),
-            "n" if main && m.shift => self.more("", window, cx),
-            "n" if main => self.command("new", "", window, cx),
-            "w" if main && several => self.close(here, window, cx),
-            "w" if main && cfg!(target_os = "macos") => window.remove_window(),
-            "b" if main => self.toggle_list(window, cx),
-            "f" | "k" if main => self.find(window, cx),
-            "," if main => self.settings("models", window, cx),
-            "tab" if m.control => self.step(if m.shift { -1 } else { 1 }, window, cx),
             "escape" if self.holds() => self.let_go(cx),
-            "enter" if main && m.shift && several => self.whole(here, window, cx),
-            "d" if main && m.shift => self.under(window, cx),
-            "left" | "right" | "up" | "down" if several && aims(m, cx) => {
-                let side = match k {
+            "escape" if self.drawer => self.escape(window, cx),
+            _ => return,
+        }
+        cx.stop_propagation()
+    }
+    /// What a shortcut means, and the key for those that are on several. False when there is nothing to do, then the
+    /// key goes on to what is written in.
+    pub fn does(
+        &mut self,
+        id: &str,
+        key: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let several = self.several(cx);
+        let here = self.here(window, cx);
+        // what belongs to the chats is not behind the settings
+        if self.settings.is_some() && !matches!(id, "settings" | "list" | "close" | "stop") {
+            self.settings = None;
+            cx.notify()
+        }
+        match id {
+            "new" | "below" | "beside" | "free" | "retry" => self.command(id, "", window, cx),
+            "close" if self.settings.is_some() => self.shut_settings(window, cx),
+            "close" if several => self.close(here, window, cx),
+            "close" if cfg!(target_os = "macos") => window.remove_window(),
+            "back" => self.back(window, cx),
+            "number" => {
+                let n = key.parse::<usize>().unwrap_or(1);
+                let all: Vec<_> = self.host.read(cx).desk.grid.seats().collect();
+                // the last key is for the last one, as in a browser
+                let seat = if n == 9 { all.last() } else { all.get(n - 1) };
+                if let Some(seat) = seat {
+                    self.enter(*seat, window, cx)
+                }
+            }
+            "next" => self.step(1, window, cx),
+            "before" => self.step(-1, window, cx),
+            "zoom" if several => self.whole(here, window, cx),
+            "go" | "carry" if several => {
+                let side = match key {
                     "left" => To::Left,
                     "right" => To::Right,
                     "up" => To::Up,
                     _ => To::Down,
                 };
-                if m.shift {
+                if id == "carry" {
                     self.carry(side, window, cx)
                 } else {
                     self.go(side, window, cx)
                 }
             }
-            "v" if m.alt && !m.control => {
+            "write" => self.home(window, cx),
+            "model" | "effort" => {
+                let front = self.front(cx);
+                self.flip(
+                    front,
+                    if id == "model" { "model" } else { "effort" },
+                    window,
+                    cx,
+                )
+            }
+            "speak" => {
                 if let Some(c) = self.front_column(cx) {
                     c.update(cx, |c, cx| c.speak(window, cx))
                 }
             }
-            "escape" if self.drawer => self.escape(window, cx),
-            _ => return,
+            "allow" | "deny" => {
+                let d = &self.host.read(cx).desk;
+                let t = d.front();
+                // without a question it is a key like any other, and erasing a word is not a no
+                let Some(step) = t
+                    .waiting()
+                    .filter(|_| id == "allow" || t.draft.is_empty())
+                    .map(|p| p.id.clone())
+                else {
+                    return false;
+                };
+                self.chat(cx, |t, d, _| t.allow(&step, id == "allow", false, d))
+            }
+            "stop" => {
+                let d = &self.host.read(cx).desk;
+                if !d.front().busy(d) {
+                    return false;
+                }
+                self.command("stop", "", window, cx)
+            }
+            "list" => self.toggle_list(window, cx),
+            "find" => self.find(window, cx),
+            "side" => self.aside(window, cx),
+            "terminal" => self.cross(window, cx),
+            "diff" | "help" => {
+                let kind = Side::kind(id);
+                if self.side == Some(kind) {
+                    self.dismiss(window, cx)
+                } else {
+                    self.command(id, "", window, cx)
+                }
+            }
+            "settings" if self.settings.is_some() => self.shut_settings(window, cx),
+            "settings" => self.settings("models", window, cx),
+            _ => return false,
         }
-        cx.stop_propagation()
+        true
+    }
+    /// The chat that was closed last stands there again.
+    fn back(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let d = &self.host.read(cx).desk;
+        let why = match () {
+            _ if d.full() => "there is no room for one more",
+            _ if !d.may_go_back() => "nothing was closed here",
+            _ => "",
+        };
+        if !why.is_empty() {
+            return self.hint(why, cx);
+        }
+        self.drawer = false;
+        self.floor.whole = None;
+        self.host.update(cx, |h, cx| h.with_desk(cx, |d| d.back()));
+        self.follow(window, cx);
+        self.home(window, cx)
     }
     /// Nobody has the keyboard after a click on an answer. Who writes then means the chat in front.
     fn write(&mut self, e: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
@@ -1293,28 +1395,34 @@ impl Page {
         self.home(window, cx)
     }
 }
-/// The arrows are meant for the chats and not for the words.
-fn aims(m: Modifiers, cx: &App) -> bool {
-    // without a second key they walk over words on a Mac
-    m.alt && (m.secondary(cx) || cfg!(not(target_os = "macos")) && !m.control)
+/// The keys as the list of shortcuts writes them.
+pub fn pressed(k: &Keystroke, mac: bool) -> String {
+    let m = k.modifiers;
+    let held = keys::Held {
+        control: m.control,
+        alt: m.alt,
+        shift: m.shift,
+        logo: m.platform,
+    };
+    keys::chord(&k.key, held, mac)
 }
-/// The keys of the page that a program in a terminal does not get.
-fn passes(k: &str, m: Modifiers, several: bool, cx: &App) -> bool {
-    let mac = cfg!(target_os = "macos");
-    let arrow = ["left", "right", "up", "down"].contains(&k);
-    match k {
-        "`" | "tab" => m.control && !m.alt,
-        _ if arrow => several && aims(m, cx),
-        // on a Mac the key of the shortcuts means nothing to a program
-        "n" | "w" | "b" | "f" | "k" | "," | "d" | "enter" => {
-            if mac {
-                m.platform && !m.alt
-            } else {
-                m.control && m.shift && !m.alt
-            }
-        }
-        _ => false,
+/// The same in a terminal, where most keys are for the program that runs. On a Mac the key of the shortcuts means
+/// nothing to one. Elsewhere it is ctrl, and the shortcuts need shift with it.
+fn within<'a>(chord: &str, keys: &'a Keys) -> Option<&'a str> {
+    let all = keys::caps(chord);
+    let has = |k: &str| all[..all.len() - 1].contains(&k);
+    if keys.mac() {
+        return keys.find(chord).filter(|_| has("main") || has("ctrl"));
     }
+    if has("main") && has("shift") {
+        let bare = all.iter().filter(|k| **k != "shift").copied();
+        return keys
+            .find(chord)
+            .or_else(|| keys.find(&bare.collect::<Vec<_>>().join("-")));
+    }
+    let moves = |id: &&str| matches!(*id, "go" | "carry");
+    keys.find(chord)
+        .filter(|id| has("ctrl") || has("super") || has("main") && has("alt") || moves(id))
 }
 /// The letters of a key that only writes.
 fn written(k: &Keystroke) -> Option<&str> {
@@ -1328,12 +1436,10 @@ fn written(k: &Keystroke) -> Option<&str> {
 }
 /// Keys that do something once, however long they are held: the plan would go on and off, chats would open and
 /// close. The others write, erase, scroll and walk.
-fn once(k: &str, m: Modifiers, main: bool) -> bool {
+fn once(k: &str, m: Modifiers) -> bool {
     match k {
         "tab" | "escape" => true,
         "enter" => !m.shift,
-        "n" | "w" | "b" | "f" | "k" | "," | "`" => main,
-        "v" => m.alt && !m.control,
         _ => false,
     }
 }
@@ -1373,32 +1479,42 @@ mod tests {
     fn a_held_key_writes_and_walks_but_does_nothing_twice() {
         let is = |keys: &'static str| {
             let k = Keystroke::parse(keys).unwrap();
-            once(&k.key, k.modifiers, k.modifiers.control)
+            once(&k.key, k.modifiers)
         };
-        for k in [
-            "tab",
-            "shift-tab",
-            "ctrl-tab",
-            "enter",
-            "escape",
-            "ctrl-n",
-            "ctrl-w",
-            "alt-v",
-        ] {
+        for k in ["tab", "shift-tab", "enter", "escape"] {
             assert!(is(k), "{k}")
         }
-        for k in [
-            "shift-enter",
-            "backspace",
-            "up",
-            "left",
-            "n",
-            "v",
-            "space",
-            "ctrl-v",
-            "ctrl-z",
-        ] {
+        for k in ["shift-enter", "backspace", "up", "left", "n", "v", "space"] {
             assert!(!is(k), "{k}")
         }
+    }
+    #[test]
+    fn a_program_in_a_terminal_keeps_its_keys() {
+        let at = |mac: bool, chord: &str| {
+            within(chord, &Keys::new(&Default::default(), mac)).map(str::to_owned)
+        };
+        for k in [
+            "main-w",
+            "main-l",
+            "main-n",
+            "main-enter",
+            "alt-v",
+            "main-1",
+        ] {
+            assert_eq!(at(false, k), None, "{k}")
+        }
+        for (k, id) in [
+            ("main-shift-w", "close"),
+            ("main-shift-l", "write"),
+            ("main-shift-t", "back"),
+            ("ctrl-tab", "next"),
+            ("ctrl-`", "terminal"),
+            ("alt-left", "go"),
+            ("alt-shift-up", "carry"),
+        ] {
+            assert_eq!(at(false, k).as_deref(), Some(id), "{k}")
+        }
+        assert_eq!(at(true, "main-w").as_deref(), Some("close"));
+        assert_eq!(at(true, "ctrl-c"), None);
     }
 }

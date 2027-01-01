@@ -5,6 +5,7 @@ mod automation;
 mod chats;
 mod find;
 mod hooks;
+mod keys;
 mod link;
 mod memory;
 mod models;
@@ -51,13 +52,14 @@ const fn leaf(
     }
 }
 #[rustfmt::skip]
-static PAGES: [Leaf; 7] = [
+static PAGES: [Leaf; 8] = [
     leaf("ai", "models", "sparkles", "servers, their models and short names for them", "llm claude gpt openai anthropic api key provider модели нейросеть сервер ключ"),
     leaf("ai", "agent", "wand", "how it works, how hard it thinks and who helps", "limits effort reasoning subagents агент лимиты"),
     leaf("ai", "chats", "message", "what is kept, and the same chats on your other computers", "history undo sync link история чаты синхронизация"),
     leaf("ai", "memory", "database", "what goes along with every chat", "facts skills profiles память факты навыки профили"),
     leaf("ai", "automation", "clock", "questions by the clock, tool servers and own commands", "schedule cron mcp hooks расписание автоматизация хуки"),
     leaf("this window", "appearance", "palette", "glass or solid, colors and motion", "theme dark light accent zoom тема темная светлая цвет размер анимации"),
+    leaf("this window", "shortcuts", "keyboard", "every key, and a press on it takes another one", "keys hotkeys keybindings keyboard клавиши сочетания горячие хоткеи бинды"),
     leaf("this window", "window", "layout-sidebar", "the list, notices, speaking and what version it is", "version about окно версия уведомления"),
 ];
 
@@ -131,6 +133,7 @@ impl Settings {
                 .new(|cx| automation::Automation::new(to, window, cx))
                 .into(),
             "appearance" => cx.new(|_| appearance::Appearance::default()).into(),
+            "shortcuts" => cx.new(|cx| keys::Shortcuts::new(to, cx)).into(),
             "window" => cx.new(|cx| window::Own::new(to, cx)).into(),
             _ => cx.new(|cx| models::Servers::new(to, window, cx)).into(),
         }

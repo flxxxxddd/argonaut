@@ -7,12 +7,14 @@ use std::{
 
 use argonaut_client::{
     Desk, News, Said, Shared, Talk, TalkId, Wire,
+    keys::Keys,
     protocol::{Line, Text},
 };
 use argonaut_platform::service;
 use gpui::{App, AppContext, Context, Entity, EventEmitter, Task};
 
 use crate::{
+    menus,
     prefs::{Kept, Prefs},
     renew::{self, Renew},
 };
@@ -52,6 +54,8 @@ pub struct Host {
     pub stuck: String,
     pub renew: Entity<Renew>,
     kept: Kept,
+    /// which keys do what
+    pub keys: Keys,
     /// the engine has answered at least once
     pub met: bool,
     due: Option<(Instant, Task<()>)>,
@@ -76,6 +80,8 @@ impl Host {
         );
         let mut desk = Desk::new(client);
         desk.quiet = kept.now.quiet;
+        let keys = Keys::new(&kept.now.keys, cfg!(target_os = "macos"));
+        menus::show(&keys, cx);
         Host {
             desk,
             engine,
@@ -86,6 +92,7 @@ impl Host {
             stuck: String::new(),
             renew: cx.new(|_| Renew::default()),
             kept,
+            keys,
             met: false,
             due: None,
             saves: None,
@@ -281,6 +288,11 @@ impl Host {
     pub fn set(&mut self, cx: &mut Context<Self>, f: impl FnOnce(&mut Prefs)) {
         f(&mut self.kept.now);
         self.desk.quiet = self.kept.now.quiet;
+        let keys = Keys::new(&self.kept.now.keys, self.keys.mac());
+        if keys != self.keys {
+            menus::show(&keys, cx);
+            self.keys = keys
+        }
         self.save_soon(cx);
         cx.notify()
     }

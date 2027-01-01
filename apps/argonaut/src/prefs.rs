@@ -1,5 +1,5 @@
 //! What this window remembers for itself. How it looks is kept by the look, all the rest by the engine.
-use std::{fs, io, path::PathBuf};
+use std::{collections::BTreeMap, fs, io, path::PathBuf};
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -23,6 +23,8 @@ pub struct Prefs {
     pub size: Option<(f32, f32)>,
     /// the chats that were open
     pub opened: Value,
+    /// shortcuts that were changed, by the name of what they do
+    pub keys: BTreeMap<String, String>,
 }
 impl Default for Prefs {
     fn default() -> Self {
@@ -35,6 +37,7 @@ impl Default for Prefs {
             version: String::new(),
             size: None,
             opened: Value::Null,
+            keys: BTreeMap::new(),
         }
     }
 }
