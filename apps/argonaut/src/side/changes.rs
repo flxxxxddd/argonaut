@@ -30,10 +30,29 @@ fn says(state: &str) -> &'static str {
         _ => "",
     }
 }
+/// Who it was, when it was no step of the agent.
+fn whose(by: &str) -> &'static str {
+    match by {
+        "" => "",
+        "undo" => "you took something back",
+        "race" => "the best of several answers",
+        "helper" => "a helper",
+        _ => "a command",
+    }
+}
+/// The step to be shown in the chat, when there is one.
+fn step_of(r: &Edit) -> Option<&Text> {
+    match whose(&r.by) {
+        "" => Some(&r.step),
+        "a command" => Some(&r.by),
+        _ => None,
+    }
+}
 fn detail(r: &Edit, outcome: &str) -> String {
     let folder = r.path.rsplit_once('/').map_or("", |p| p.0);
     [
         &format!("+{} −{}", r.added, r.removed),
+        whose(&r.by),
         says(outcome),
         &time::when(r.at),
         folder,
@@ -302,16 +321,15 @@ impl Changes {
         let back = motion::go(key((k, "back")), back, 160., Ease::Linear);
         let name = r.path.rsplit('/').next().unwrap_or_default().to_owned();
         let step = r.step.clone();
-        let to = self.to.clone();
-        let show = {
-            let step = step.clone();
-            let to = to.clone();
+        let there = step_of(r).cloned();
+        let show = there.clone().map(|step| {
+            let to = self.to.clone();
             move |_: &ClickEvent, w: &mut Window, cx: &mut App| {
                 cx.stop_propagation();
                 let step = step.clone();
                 to.later(w, cx, move |p, w, cx| p.jump_step(&step, w, cx))
             }
-        };
+        });
         let head = reached(lively(div().id(id), k), 16., l)
             .role(Role::CheckBox)
             .aria_label(r.path.to_string())
@@ -339,14 +357,14 @@ impl Changes {
             .child(
                 row()
                     .flex_none()
-                    .child(
+                    .children(show.map(|show| {
                         btn("show")
                             .wide(32.)
                             .bare()
                             .icon("eye", 16.)
-                            .about("show the edit in the chat")
-                            .on_click(show),
-                    )
+                            .about("show it in the chat")
+                            .on_click(show)
+                    }))
                     .when(can, |d| {
                         let step = step.clone();
                         d.child(
@@ -366,8 +384,7 @@ impl Changes {
             .on_click(cx.listener(move |c, _, window, cx| {
                 if can || on {
                     c.flip(&step, cx)
-                } else {
-                    let step = step.clone();
+                } else if let Some(step) = there.clone() {
                     c.to.later(window, cx, move |p, w, cx| p.jump_step(&step, w, cx))
                 }
             }));
@@ -487,17 +504,10 @@ impl Render for Changes {
                         .rows(rows)
                         .rows(acts),
                 )
-                .child(
-                    quiet(
-                        if busy {
-                            "wait for the current answer to take something back"
-                        } else {
-                            "what commands have changed cannot be taken back here"
-                        },
-                        &l,
-                    )
-                    .px(u(6.)),
-                )
+                .when(busy, |d| {
+                    let text = "wait for the current answer to take something back";
+                    d.child(quiet(text, &l).px(u(6.)))
+                })
             })
     }
 }
@@ -520,5 +530,18 @@ mod tests {
         assert!(d.starts_with("+12 −3 · changed since then · today, "));
         assert!(d.ends_with(" · src/page"));
         assert!(!detail(&r, "applied").contains("changed"));
+        // what a command has done is to be found at the command
+        let of = |by: &str| {
+            let r = Edit {
+                step: "s".into(),
+                by: by.into(),
+                ..Default::default()
+            };
+            (step_of(&r).map(|s| s.to_string()), detail(&r, "applied"))
+        };
+        assert_eq!(of("").0.as_deref(), Some("s"));
+        assert_eq!(of("a1b2").0.as_deref(), Some("a1b2"));
+        assert!(of("a1b2").1.contains(" · a command · "));
+        assert!(of("undo").0.is_none() && of("undo").1.contains("you took something back"));
     }
 }

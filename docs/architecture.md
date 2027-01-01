@@ -70,6 +70,7 @@ A window that comes back says what it has seen last. It gets what it missed, or 
 | `import` | chats of Claude Code and Codex as chats of ours: `story` puts one together, `claude` and `codex` read their files |
 | `mcp` | tools of others |
 | `runtime::race`, `runtime::twin` | one question to several models, and the copies of a project they work in |
+| `runtime::traces` | what a command has changed |
 | `link` | sealing chats and joining changes of two computers |
 | `daemon`, `protocol` | the socket, the lines |
 
@@ -109,6 +110,15 @@ of the project.
 The one that is taken is joined with the project file by file, from three sides: as it was, as the model has left it and as
 it is there now. Either all of it is written or nothing. The steps keep their undo, and the chat takes the place, the name
 and the bills of the one it was asked in. The copies go with the last of the others, or with the next start.
+
+### What commands change
+
+An edit says what it does, a command does not. So the files of the project are looked at before one runs and after it, in an
+index of Git that is our own and lies beside the chats: the project needs no repository, and if it has one its index and
+branches are not touched. An index knows by size and time what it has to read, so a look at a project that was seen before
+takes some milliseconds. One that takes more than five seconds is not waited for, and such a project is left alone from
+then on. What came out becomes a copy for undo like that of an edit, with the step in `by`, up to 200 files of 2 MB. What
+another chat has written meanwhile is not taken for the work of this command.
 
 ## The window from inside
 
@@ -161,6 +171,7 @@ needs no screen. `scripts/film.sh` makes the moving picture of the README in the
 |:--|:--|:--|
 | settings and keys | `~/.config/argonaut` | `~/Library/Application Support/argonaut` |
 | chats, files, copies for undo | `~/.local/state/argonaut` | the same folder |
+| what the files of a project were before a command | `~/.local/state/argonaut-traces` | beside that folder |
 | what the window remembers | `window.json` there, and `look.json` with the settings | the same |
 | the model of speech | `~/.local/share/whisper` | `whisper` in the same folder |
 | the socket, what is trusted until the logout | `$XDG_RUNTIME_DIR/argonaut` | `run` in the same folder |

@@ -195,36 +195,39 @@ fn files(
     window: &mut Window,
     cx: &App,
 ) -> Option<impl IntoElement + use<>> {
-    let edits: Vec<_> = m
-        .parts
-        .iter()
-        .filter(|p| p.state == State::Done && p.code.is_none_or(|c| c == 0))
-        .filter_map(|p| p.change.as_ref())
-        .collect();
-    let mut names: Vec<_> = edits
-        .iter()
-        .map(|c| {
-            if c.shown.is_empty() {
+    let over = m.parts.iter().filter(|p| p.state == State::Done);
+    let (mut names, mut added, mut removed) = (vec![], 0, 0);
+    let mut more = 0;
+    for p in over {
+        if let Some(c) = p.change.as_ref().filter(|_| p.code.is_none_or(|c| c == 0)) {
+            names.push(if c.shown.is_empty() {
                 &c.path
             } else {
                 &c.shown
+            });
+            (added, removed) = (added + c.added, removed + c.removed)
+        }
+        // a command that fails can have written something before
+        for c in p.changed.iter() {
+            for f in &c.files {
+                names.push(&f.path);
+                (added, removed) = (added + f.added, removed + f.removed)
             }
-        })
-        .collect();
+            more += c.count.saturating_sub(c.files.len() as u64) as usize
+        }
+    }
     names.sort();
     names.dedup();
     let first = names.first()?;
-    let (added, removed) = edits
-        .iter()
-        .fold((0, 0), |(a, r), c| (a + c.added, r + c.removed));
-    let name = if names.len() == 1 {
+    let n = names.len() + more;
+    let name = if n == 1 {
         said(first.rsplit('/').next().unwrap_or_default().to_owned())
     } else {
-        label(format!("{} files changed", names.len()))
+        label(format!("{n} files changed"))
     };
     let open = to.page(|p, w, cx| p.show("diff", w, cx));
     Some(
-        row().child(
+        row().gap(u(8.)).child(
             tile(
                 "files",
                 Tile::new(l.card, l.round(15.)),

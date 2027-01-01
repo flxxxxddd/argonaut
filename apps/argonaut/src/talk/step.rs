@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use argonaut_client::{
-    protocol::{Command, MemoryAct, Part, State, Text, fault},
+    protocol::{Command, Left, MemoryAct, Part, State, Text, fault},
     words::span,
 };
 use argonaut_ui::{code, marks::Kind, motion::Ease, motion::key, prose::paper, *};
@@ -91,7 +91,15 @@ fn side(p: &Part, f: &Face, span: &str) -> String {
             let c = change.unwrap();
             format!("+{} −{}", c.added, c.removed)
         }
-        State::Done | State::Running => span.into(),
+        State::Done | State::Running => {
+            // what it has done to files is told like an edit
+            let left = p.changed.as_ref().filter(|c| c.count > 0);
+            let left = left.map(|c| plural(c.count as usize, "file"));
+            let all = left.into_iter().chain([span.to_owned()]);
+            all.filter(|t| !t.is_empty())
+                .collect::<Vec<_>>()
+                .join(" · ")
+        }
         State::Refused => "refused".into(),
         State::Stopped => "stopped".into(),
         State::Question => String::new(),
@@ -355,6 +363,7 @@ fn body(
             from.retain(|x| x.0.starts_with("http://") || x.0.starts_with("https://"));
             from.truncate(12);
             d.when(!from.is_empty(), |d| d.child(sources(from)))
+                .children(p.changed.as_ref().map(|c| left(c, &l)))
                 .when(waits, |d| {
                     d.child(
                         line()
@@ -404,6 +413,31 @@ fn body(
                     )
                 })
         })
+}
+/// The files that a command has changed.
+fn left(c: &Left, l: &Look) -> Div {
+    const MANY: usize = 6;
+    let rows = c.files.iter().take(MANY).map(|f| {
+        row()
+            .h(u(22.))
+            .gap(u(9.))
+            .child(
+                said(f.path.to_string())
+                    .font_family(l.mono.clone())
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_size(u(12.)),
+            )
+            .when(f.added > 0, |d| {
+                d.child(count(format!("+{}", f.added), l.accent))
+            })
+            .when(f.removed > 0, |d| {
+                d.child(count(format!("−{}", f.removed), l.danger))
+            })
+    });
+    let rest = c.count.saturating_sub(c.files.len().min(MANY) as u64);
+    col().w_full().children(rows).when(rest > 0, |d| {
+        d.child(count(format!("and {rest} more"), l.muted).h(u(22.)))
+    })
 }
 pub fn count(text: impl Into<SharedString>, ink: Hsla) -> Div {
     label(text).flex_none().text_size(u(12.)).text_color(ink)
@@ -529,6 +563,11 @@ mod tests {
         let f = Face::of(&p);
         assert!(f.shell && f.icon(&p) == "terminal-2");
         assert_eq!(side(&p, &f, "3s"), "failed, 2 · 3s");
+        let p = part(
+            r#"{"type":"tool","state":"done","code":0,"changed":{"files":[{"path":"a"}],"count":2}}"#,
+        );
+        assert_eq!(side(&p, &Face::of(&p), "3s"), "2 files · 3s");
+        assert_eq!(side(&p, &Face::of(&p), ""), "2 files");
         let p = part(r#"{"type":"tool","state":"ask","root":true,"place":"outside"}"#);
         let f = Face::of(&p);
         assert!(!f.shell && f.icon(&p) == "lock");

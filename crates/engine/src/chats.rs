@@ -157,7 +157,7 @@ pub fn preview(m: &V) -> V {
             let short = by_hand(m).is_some() && s(&p["output"]).len() < 8000;
             if p["type"]=="tool" && !short && !card(p) && p["state"]=="done" && !s(&p["id"]).is_empty(){
                 let mut v=json!({"type":"tool","id":p["id"],"state":"done","lazy":!s(&p["output"]).is_empty() || p.get("diff").is_some(),"command":s(&p["command"]),"args":p["args"].as_object().is_some_and(|a|!a.is_empty()),"why":s(&p["why"]),"code":p["code"],"root":p["root"]==true});
-                for key in ["name","change","fact","links","page","stepId","attempt","at","took","cwd"] {
+                for key in ["name","change","fact","links","page","stepId","attempt","at","took","cwd","changed"] {
                     if let Some(value)=p.get(key){v[key]=value.clone();}
                 }
                 v

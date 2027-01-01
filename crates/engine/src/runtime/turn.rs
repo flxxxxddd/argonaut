@@ -1409,6 +1409,11 @@ impl Turn {
         }
         self.parts()[i]["state"] = json!("running");
         self.save(Point::Save).await?;
+        // what it does to the files of the project is seen from outside
+        let trace = match &self.scope.root {
+            Some(root) => traces::follow(paths, root).await,
+            None => None,
+        };
         let done = if terminal {
             let (tx, mut screens) = mpsc::channel(4);
             let events = self.tx.clone();
@@ -1433,11 +1438,24 @@ impl Turn {
                 &text
             }
         );
+        let left = match trace {
+            Some(t) => t.end(paths, &self.chat, &id).await,
+            None => Default::default(),
+        };
         let p = &mut self.parts()[i];
         p["state"] = json!("done");
         p["output"] = json!(text);
         p["code"] = json!(code);
         p["told"] = json!(told);
+        if !left.files.is_empty() || left.more > 0 {
+            // the names of some are enough to say what it was
+            let some = left.files.iter().take(20);
+            let some: Vec<V> = some
+                .map(|(path, added, removed)| json!({"path":path,"added":added,"removed":removed}))
+                .collect();
+            p["changed"] =
+                json!({"files":some,"count":left.files.len() + left.more,"more":left.more})
+        }
         self.save(Point::Save).await?;
         let artifact = paths.state.join("runs").join(s(&job.part["id"]));
         let _ = tokio::fs::remove_file(artifact.with_extension("code")).await;

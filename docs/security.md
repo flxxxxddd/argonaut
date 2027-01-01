@@ -35,6 +35,12 @@ When several models answer the same and may change files, each works in a copy o
 fence is around the copy, and the project itself can not be written. Where there is no working fence, only edits of the copy go
 by themselves, and commands are asked for. Only the changes of the answer you take come into the project, never over a line you have changed since.
 
+## What commands have changed
+
+So that it can be taken back, the files of a project are looked at before and after a command of the agent, and copies of
+what has changed are kept beside the chats, only for you, like those of edits. Files that hold keys, files that Git ignores
+and large ones are left out. What was not used for two weeks goes. Nothing of it leaves this computer.
+
 ## What you run yourself
 
 A line that begins with `!`, and a terminal beside a chat, are yours: no model has a say in them, there is no fence around

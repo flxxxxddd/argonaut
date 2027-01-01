@@ -246,6 +246,8 @@ wire! {
         pub state: Text,
         /// `applied`, `conflict` or `undone`
         pub now: Text,
+        /// the command that has done it, when it was no step of its own, or `undo`, `race` and `helper`
+        pub by: Text,
         pub undone_at: Option<u64>,
     }
     pub struct Undone {

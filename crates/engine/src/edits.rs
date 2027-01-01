@@ -104,6 +104,18 @@ pub struct Edit {
     gone: bool,
     /// for a new file, when it is not an ordinary one
     mode: Option<u32>,
+    /// the step or the way back that it is a part of, when it is not the step itself
+    by: String,
+}
+/// What the steps of all chats have written just now: the file, what it has become, and when.
+static FRESH: std::sync::Mutex<std::collections::VecDeque<(PathBuf, String, u64)>> =
+    std::sync::Mutex::new(std::collections::VecDeque::new());
+/// A step has written exactly this since then.
+pub(crate) fn wrote(path: &Path, after: &str, since: u64) -> bool {
+    let fresh = FRESH.lock().unwrap_or_else(|e| e.into_inner());
+    fresh
+        .iter()
+        .any(|(p, h, at)| p == path && h == after && *at >= since)
 }
 pub(crate) fn content(path: &Path) -> Result<Option<Vec<u8>>, String> {
     match fs::symlink_metadata(path) {
@@ -284,6 +296,7 @@ impl Edit {
             before,
             gone: false,
             mode: None,
+            by: String::new(),
         })
     }
     /// From one state of a file to another, also when there is none before or after.
@@ -315,7 +328,12 @@ impl Edit {
             after,
             gone: false,
             mode: None,
+            by: String::new(),
         }
+    }
+    pub(crate) fn part_of(mut self, by: &str) -> Self {
+        self.by = by.into();
+        self
     }
     /// Only what was shown: a file that changed meanwhile is left alone.
     pub fn apply(&self, paths: &Paths, chat: &str, step: &str) -> Result<(), String> {
@@ -335,6 +353,45 @@ impl Edit {
             .ok()
             .map(|m| m.permissions().mode() & 0o7777)
             .or(self.mode);
+        let kept = self.copy(paths, chat, step, mode, self.after.len() as u64, dry)?;
+        if dry {
+            return Ok(());
+        }
+        if let Some(parent) = self.path.parent() {
+            fs::create_dir_all(parent).map_err(|_| "The folder could not be made.")?
+        }
+        unchanged()?;
+        if self.gone {
+            fs::remove_file(&self.path)
+        } else {
+            save(&self.path, &self.after, mode)
+        }
+        .map_err(|_| "The file could not be written.")?;
+        // The file is written either way; undo compares contents, not this word.
+        let _ = storage::store(&kept.0, &kept.1);
+        let mut fresh = FRESH.lock().unwrap_or_else(|e| e.into_inner());
+        fresh.push_back((self.path.clone(), hex(&self.after), millis()));
+        if fresh.len() > 512 {
+            fresh.pop_front();
+        }
+        Ok(())
+    }
+    /// The file is as it should be already, somebody else has written it. Only the copies are made, for the way back.
+    pub(crate) fn keep(&self, paths: &Paths, chat: &str, step: &str) -> Result<(), String> {
+        let _guard = checkpoint_lock(&paths.state).map_err(|_| UNAVAILABLE)?;
+        let (at, done) = self.copy(paths, chat, step, self.mode, 0, false)?;
+        storage::store(&at, &done).map_err(|e| e.to_string())
+    }
+    /// What it was and what it becomes, on the disk before anything is written. With it comes what stands there once it is.
+    fn copy(
+        &self,
+        paths: &Paths,
+        chat: &str,
+        step: &str,
+        mode: Option<u32>,
+        target: u64,
+        dry: bool,
+    ) -> Result<(PathBuf, V), String> {
         let dir = folder(paths, chat);
         let copy = "The copy for undo could not be saved. Nothing was written.";
         if !plain(chat) || !plain(step) {
@@ -358,6 +415,9 @@ impl Edit {
         if self.gone {
             prepared["gone"] = json!(true)
         }
+        if !self.by.is_empty() {
+            prepared["by"] = json!(self.by)
+        }
         let mut done = prepared.clone();
         done["state"] = json!("done");
         // Atomic replacement briefly keeps both compact JSON records on disk.
@@ -365,9 +425,9 @@ impl Edit {
             + self.after.len()
             + prepared.to_string().len()
             + done.to_string().len();
-        check_space(paths, peak as u64, self.after.len() as u64)?;
+        check_space(paths, peak as u64, target)?;
         if dry {
-            return Ok(());
+            return Ok((meta, done));
         }
         storage::private(&dir).map_err(|_| copy)?;
         if self.existed {
@@ -376,19 +436,7 @@ impl Edit {
         save(&after, &self.after, Some(0o600)).map_err(|_| copy)?;
         // store also syncs the directory containing both copies before the edit.
         storage::store(&meta, &prepared).map_err(|_| copy)?;
-        if let Some(parent) = self.path.parent() {
-            fs::create_dir_all(parent).map_err(|_| "The folder could not be made.")?
-        }
-        unchanged()?;
-        if self.gone {
-            fs::remove_file(&self.path)
-        } else {
-            save(&self.path, &self.after, mode)
-        }
-        .map_err(|_| "The file could not be written.")?;
-        // The file is written either way; undo compares contents, not this word.
-        let _ = storage::store(&meta, &done);
-        Ok(())
+        Ok((meta, done))
     }
 }
 /// The separate places of one edit, as its owner sees them.
@@ -479,7 +527,7 @@ pub fn undo_hunks(
     if n == 0 {
         return Err("Choose a place.".into());
     }
-    let edit = Edit::between(&path, now, text.into_bytes());
+    let edit = Edit::between(&path, now, text.into_bytes()).part_of("undo");
     // The way back is an edit too, with a copy of its own.
     edit.apply_locked(paths, chat, &token(), dry)?;
     Ok(json!({"step":step,"places":n,"diff":edit.diff}))
@@ -551,8 +599,8 @@ pub fn folder(paths: &Paths, chat: &str) -> PathBuf {
 fn plain(id: &str) -> bool {
     !id.is_empty() && id.bytes().all(|b| b.is_ascii_hexdigit())
 }
-/// Every recorded edit of a chat, the oldest first, with what is there now.
-pub fn changes(paths: &Paths, chat: &str) -> Vec<V> {
+/// Every recorded edit of a chat, the oldest first.
+pub(crate) fn records(paths: &Paths, chat: &str) -> Vec<V> {
     let mut out: Vec<V> = fs::read_dir(folder(paths, chat))
         .into_iter()
         .flatten()
@@ -560,7 +608,14 @@ pub fn changes(paths: &Paths, chat: &str) -> Vec<V> {
         .filter(|e| e.path().extension().is_some_and(|x| x == "json"))
         .filter_map(|e| storage::read(e.path()).ok())
         .collect();
-    out.sort_by_key(|r| r["at"].as_u64().unwrap_or_default());
+    // those of one command may have the same moment
+    let when = |r: &V| r["at"].as_u64().unwrap_or_default();
+    out.sort_by(|a, b| (when(a), s(&a["path"])).cmp(&(when(b), s(&b["path"]))));
+    out
+}
+/// The same with what is there now.
+pub fn changes(paths: &Paths, chat: &str) -> Vec<V> {
+    let mut out = records(paths, chat);
     for r in &mut out {
         r["now"] = json!(status(r))
     }

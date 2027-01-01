@@ -11,7 +11,7 @@ use std::{
 };
 
 /// A project with more than that is not copied for a question.
-const FILES: usize = 60_000;
+pub(super) const FILES: usize = 60_000;
 const BYTES: u64 = 4_000_000_000;
 /// This much stays free on the disk.
 const SPARE: u64 = 500_000_000;
@@ -30,7 +30,7 @@ pub(super) fn tree(dir: &Path, i: usize) -> PathBuf {
 }
 
 /// What belongs to a folder, by its path from there. Git says it, and where there is none its rules are followed.
-fn names(root: &Path) -> Vec<PathBuf> {
+pub(super) fn names(root: &Path) -> Vec<PathBuf> {
     use std::{ffi::OsStr, os::unix::ffi::OsStrExt};
     let args = [
         "ls-files",
@@ -64,7 +64,7 @@ fn names(root: &Path) -> Vec<PathBuf> {
     out.dedup();
     out
 }
-fn has_git(root: &Path) -> bool {
+pub(super) fn has_git(root: &Path) -> bool {
     root.join(".git").symlink_metadata().is_ok()
 }
 /// A file or a link that is there. A folder is none.
@@ -282,6 +282,9 @@ fn inside(root: &Path, at: &Path) -> bool {
     near.and_then(|p| p.canonicalize().ok())
         .is_some_and(|p| root.canonicalize().is_ok_and(|r| p.starts_with(r)))
 }
+fn whole(at: &Path, old: Option<Vec<u8>>, new: Option<Vec<u8>>, mode: Option<u32>) -> Edit {
+    Edit::turns(at, old, new, mode).part_of("race")
+}
 /// The changes of one model come into the project: all of them, or none. `chat` is the one that made them, and it goes
 /// on there.
 pub(super) fn take(
@@ -318,7 +321,7 @@ pub(super) fn take(
                 c.new.clone(),
             ) {
                 (Some(steps), Some(new)) => Way::Steps(ours, new, steps),
-                (_, new) => Way::Whole(Box::new(Edit::turns(&at, ours, new, c.mode))),
+                (_, new) => Way::Whole(Box::new(whole(&at, ours, new, c.mode))),
             }
         } else {
             let (Some(old), Some(ours), Some(new)) = (&c.old, ours, &c.new) else {
@@ -327,7 +330,7 @@ pub(super) fn take(
             };
             match joined(old, &ours, new).map_err(Not::Problem)? {
                 Some(all) if all == ours => continue,
-                Some(all) => Way::Whole(Box::new(Edit::turns(&at, Some(ours), Some(all), c.mode))),
+                Some(all) => Way::Whole(Box::new(whole(&at, Some(ours), Some(all), c.mode))),
                 None => {
                     conflicts.push(c.name);
                     continue;
@@ -412,8 +415,7 @@ fn back(paths: &Paths, chat: &str, done: Vec<Done>) {
         }
     }
 }
-/// The steps that lead from the one state of a file to the other without a gap. Commands change files as well, and
-/// nothing is kept of that.
+/// The steps that lead from the one state of a file to the other without a gap.
 fn steps(kept: &[V], at: &Path, old: &Option<Vec<u8>>, new: &Option<Vec<u8>>) -> Option<Vec<V>> {
     let hex = |d: &Option<Vec<u8>>| compact::hex(d.as_deref().unwrap_or_default());
     let all: Vec<_> = kept

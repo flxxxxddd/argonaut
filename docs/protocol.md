@@ -124,6 +124,11 @@ repository. Paths begin at its `root`, and `prefix` is where in it the project l
 Each but the first says what became of it with `gitSaid`: `act`, `ok`, and `text` or `url`. After a step that can change
 something a new `git` follows.
 
+### What a command has changed
+
+A step that has run a command says in `changed` what that has done: some `files`, their `count`, and how many of them have
+no copy in `more`. In the list of `changes` each of them has the step in `by`.
+
 ### Chats of other agents
 
 `{"do":"bring"}` is answered with `{"bring":{"rows":[…]}}`, for this window only: the chats of Claude Code and Codex on

@@ -20,6 +20,7 @@ mod search;
 mod servers;
 mod shell;
 mod short;
+mod traces;
 mod turn;
 mod twin;
 mod view;

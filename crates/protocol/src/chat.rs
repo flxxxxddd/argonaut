@@ -279,11 +279,25 @@ wire! {
         pub plain: bool,
         pub terminal: bool,
         pub change: Option<Change>,
+        /// what a command has done to files
+        pub changed: Option<Left>,
         pub answer: Option<Answer>,
         pub revisions: Vec<Plan>,
         pub workers: Vec<Worker>,
         pub links: Vec<Link>,
         pub page: Option<Page>,
+    }
+    pub struct Left {
+        /// some of them by their names
+        pub files: Vec<LeftFile>,
+        pub count: u64,
+        /// so many of these have no copy
+        pub more: u64,
+    }
+    pub struct LeftFile {
+        pub path: Text,
+        pub added: u64,
+        pub removed: u64,
     }
     /// What an edit does to a file.
     pub struct Change {

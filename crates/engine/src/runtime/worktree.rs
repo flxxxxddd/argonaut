@@ -36,6 +36,15 @@ pub(super) fn files(v: &V) -> Result<Vec<String>> {
     Ok(names)
 }
 pub(super) fn git(dir: &Path, args: &[&str], input: Option<&[u8]>) -> Result<Vec<u8>> {
+    git_for(LIMIT, dir, args, input)
+}
+/// The same with another limit for its time.
+pub(super) fn git_for(
+    limit: std::time::Duration,
+    dir: &Path,
+    args: &[&str],
+    input: Option<&[u8]>,
+) -> Result<Vec<u8>> {
     let mut cmd = Command::new("git");
     cmd.env_clear()
         .env("PATH", std::env::var_os("PATH").unwrap_or_default())
@@ -57,7 +66,7 @@ pub(super) fn git(dir: &Path, args: &[&str], input: Option<&[u8]>) -> Result<Vec
         ])
         .arg(dir)
         .args(args);
-    let got = argonaut_platform::limit::output(&mut cmd, input, LIMIT).map_err(|_| FAILED)?;
+    let got = argonaut_platform::limit::output(&mut cmd, input, limit).map_err(|_| FAILED)?;
     if !got.status.success() {
         return Err(FAILED.into());
     }
@@ -249,7 +258,7 @@ fn merge(root: &Path, head: &str, tree: &Path, names: &[String]) -> Result<Joine
         }
         match joined(&base, &ours, &theirs)? {
             Some(all) if all == ours => {}
-            Some(all) => ready.push(edits::Edit::between(&path, ours, all)),
+            Some(all) => ready.push(edits::Edit::between(&path, ours, all).part_of("helper")),
             None => conflicts.push(name.clone()),
         }
     }
