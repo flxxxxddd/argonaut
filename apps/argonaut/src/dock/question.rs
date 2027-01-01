@@ -86,6 +86,120 @@ fn bounds(q: &Question) -> String {
     }
 }
 
+/// Which of the choices somebody means: by its number, or by its words.
+fn meant(said: &str, options: &[Choice]) -> Option<usize> {
+    const NUMBERS: [&[&str]; 6] = [
+        &[
+            "1",
+            "one",
+            "first",
+            "один",
+            "первый",
+            "первая",
+            "первое",
+            "первую",
+        ],
+        &[
+            "2",
+            "two",
+            "second",
+            "два",
+            "второй",
+            "вторая",
+            "второе",
+            "вторую",
+        ],
+        &[
+            "3",
+            "three",
+            "third",
+            "три",
+            "третий",
+            "третья",
+            "третье",
+            "третью",
+        ],
+        &[
+            "4",
+            "four",
+            "fourth",
+            "четыре",
+            "четвертый",
+            "четвертая",
+            "четвертое",
+            "четвертую",
+        ],
+        &[
+            "5",
+            "five",
+            "fifth",
+            "пять",
+            "пятый",
+            "пятая",
+            "пятое",
+            "пятую",
+        ],
+        &[
+            "6",
+            "six",
+            "sixth",
+            "шесть",
+            "шестой",
+            "шестая",
+            "шестое",
+            "шестую",
+        ],
+    ];
+    const LITTLE: [&str; 12] = [
+        "the",
+        "option",
+        "number",
+        "a",
+        "вариант",
+        "номер",
+        "давай",
+        "пусть",
+        "будет",
+        "ну",
+        "let's",
+        "please",
+    ];
+    let bare = |t: &str| {
+        let t = t.to_lowercase().replace('ё', "е");
+        let words = t.split(|c: char| !c.is_alphanumeric() && c != '\'');
+        words
+            .filter(|w| !w.is_empty())
+            .map(str::to_owned)
+            .collect::<Vec<_>>()
+    };
+    let words = bare(said);
+    let labels: Vec<_> = options.iter().map(|o| bare(&o.label)).collect();
+    // all the words of one of them, and not of another one that is longer
+    let whole = labels
+        .iter()
+        .enumerate()
+        .filter(|(_, l)| !l.is_empty() && words.windows(l.len()).any(|w| w == **l))
+        .max_by_key(|(_, l)| l.len())
+        .map(|(i, _)| i);
+    if whole.is_some() {
+        return whole;
+    }
+    let mut rest: Vec<_> = words.iter().filter(|w| !LITTLE.contains(&&***w)).collect();
+    // the third one
+    if rest.len() > 1 {
+        rest.retain(|w| *w != "one")
+    }
+    let [one] = rest[..] else {
+        return None;
+    };
+    let number = NUMBERS.iter().position(|n| n.contains(&&**one));
+    number.filter(|i| *i < options.len()).or_else(|| {
+        let mut has = labels.iter().enumerate().filter(|(_, l)| l.contains(one));
+        // a word that only one of them has
+        has.next().filter(|_| has.next().is_none()).map(|(i, _)| i)
+    })
+}
+
 impl Ask {
     pub fn new(part: Arc<Part>, to: Hands, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let other = cx.new(|cx| Area::new(window, cx).line());
@@ -292,6 +406,41 @@ impl Ask {
         self.to
             .act(cx, |t, d, _| t.answer(&part, BTreeMap::new(), true, d));
         cx.notify()
+    }
+
+    // ── without hands ──
+    /// The question that is open, as it is read aloud, and by which name it is known.
+    pub fn aloud(&self) -> Option<(Text, Vec<String>)> {
+        let q = self.q().filter(|_| !self.sent)?;
+        let mut all = vec![one_line(&q.title)];
+        let named = |(i, o): (usize, &Choice)| format!("{}. {}", i + 1, one_line(&o.label));
+        all.extend(q.options.iter().enumerate().map(named));
+        Some((q.id.clone(), all))
+    }
+    /// What was said to it. False when it fits nothing here.
+    pub fn hear(&mut self, said: &str, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let Some(q) = self.q().cloned() else {
+            return false;
+        };
+        match meant(said, &q.options) {
+            Some(i) => {
+                // the one that is chosen stays it
+                if !self.mine(cx).selected.contains(&q.options[i].id) {
+                    self.pick(i, window, cx)
+                }
+            }
+            None if writes(&q) => {
+                self.other.update(cx, |a, cx| a.set(said, cx));
+                self.wrote(said, cx)
+            }
+            None => return false,
+        }
+        self.next(window, cx);
+        // all of it was said, and nobody looks at it once more
+        if self.review() {
+            self.next(window, cx)
+        }
+        true
     }
 
     // ── the keyboard ──
@@ -830,6 +979,26 @@ mod tests {
             selected: selected.iter().map(|s| (*s).into()).collect(),
             other: other.into(),
         }
+    }
+    #[test]
+    fn a_choice_is_known_by_its_number_or_its_words() {
+        let all: Vec<Choice> = ["SQLite", "Postgres in a container", "Оставить как есть"]
+            .iter()
+            .map(|l| Choice {
+                label: (*l).into(),
+                ..Default::default()
+            })
+            .collect();
+        let m = |t: &str| meant(t, &all);
+        assert_eq!(m("SQLite."), Some(0));
+        assert_eq!(m("давай второй вариант"), Some(1));
+        assert_eq!(m("The third one, please."), Some(2));
+        assert_eq!(m("Option one"), Some(0));
+        assert_eq!(m("Postgres"), Some(1));
+        assert_eq!(m("Оставить как есть"), Some(2));
+        assert_eq!(m("I want something else there"), None);
+        assert_eq!(m("six"), None);
+        assert_eq!(m(""), None);
     }
     #[test]
     fn an_answer_has_to_be_enough() {

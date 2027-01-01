@@ -58,6 +58,10 @@ const ROWS: &[(&str, &str, &str)] = &[
     ("version", "window", "update new release обновление версия"),
     ("goes on without the window", "window", "service daemon background systemd служба фон"),
     ("speech model", "window", "dictation voice whisper диктовка голос микрофон"),
+    ("the voice", "window", "read aloud speak tts supertonic озвучка читать вслух голос"),
+    ("who reads", "window", "voice man woman голос женский мужской"),
+    ("how fast", "window", "voice speed pace скорость голоса речи"),
+    ("every answer", "window", "read aloud by itself speak озвучивать ответы вслух"),
 ];
 const MOST: usize = 11;
 

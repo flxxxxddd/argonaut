@@ -448,6 +448,10 @@ impl Page {
         cx.notify()
     }
     pub fn escape(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let front = self.front_column(cx);
+        if let Some(c) = front.filter(|c| c.read(cx).call.is_some()) {
+            return c.update(cx, |c, cx| c.hang_up(window, cx));
+        }
         if self.ear.read(cx).on() {
             self.ear.update(cx, |e, cx| e.cancel(cx))
         } else if self.settings.is_some() {
@@ -607,6 +611,7 @@ impl Page {
             }
             "several" => self.command("several", "", window, cx),
             "small" => crate::run::quick(cx),
+            "read" | "talk" => self.command(id, "", window, cx),
             "speak" => {
                 if let Some(c) = self.front_column(cx) {
                     c.update(cx, |c, cx| c.speak(window, cx))
@@ -1093,7 +1098,9 @@ impl Page {
             _ if is(&["beside", "below", "terminal", "several"]) && d.full() => {
                 "there is no room for one more"
             }
-            _ if is(&["find", "seek"]) && t.messages.is_empty() => "nothing was said here yet",
+            _ if is(&["find", "seek", "read"]) && t.messages.is_empty() => {
+                "nothing was said here yet"
+            }
             _ if name == "back" && !d.may_go_back() => "nothing was closed here",
             _ if name == "close" && d.talks.len() == 1 => "it is the only chat",
             _ if name == "zoom" && d.grid.len() == 1 => "it is the only one",
@@ -1211,6 +1218,16 @@ impl Page {
                 let (c, words) = (front, rest.to_owned());
                 if let Some(c) = c {
                     c.update(cx, |c, cx| c.seek(&words, window, cx))
+                }
+            }
+            "read" => {
+                if let Some(c) = front {
+                    c.update(cx, |c, cx| c.read_aloud(None, window, cx))
+                }
+            }
+            "talk" => {
+                if let Some(c) = front {
+                    c.update(cx, |c, cx| c.talk_aloud(window, cx))
                 }
             }
             "several" => {

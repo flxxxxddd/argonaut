@@ -21,6 +21,7 @@ fn mark_of(name: &str) -> &'static str {
         "terminal" | "command" => "terminal-2",
         "updates" => "package",
         "left out" => "info-circle",
+        "spoken" => "microphone",
         _ => "paperclip",
     }
 }

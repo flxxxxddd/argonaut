@@ -157,6 +157,34 @@ mod unix {
             });
             self
         }
+        /// Nobody speaks any more.
+        fn quiet(&mut self) -> &mut Self {
+            let page = self.page.clone();
+            self.s.cx.update(|cx| {
+                let ear = page.read(cx).ear.clone();
+                ear.update(cx, |e, cx| e.cancel(cx))
+            });
+            self
+        }
+        fn reads(&mut self, at: usize, part: f32, paused: bool) -> &mut Self {
+            let page = self.page.clone();
+            self.s.cx.update(|cx| {
+                let c = page.read(cx).front_column(cx).expect("a chat");
+                c.update(cx, |c, cx| c.pretend_read(at, part, paused, cx))
+            });
+            self
+        }
+        fn talks(&mut self, said: &str) -> &mut Self {
+            let (page, w) = (self.page.clone(), self.s.window());
+            self.s
+                .cx
+                .update_window(w, |_, w, cx| {
+                    let c = page.read(cx).front_column(cx).expect("a chat");
+                    c.update(cx, |c, cx| c.pretend_call(said, w, cx))
+                })
+                .expect("no window");
+            self
+        }
         fn renews(&mut self, stage: renew::Stage, fresh: bool) -> &mut Self {
             self.s.cx.update(|cx| {
                 let renew = self.host.read(cx).renew.clone();
@@ -1382,6 +1410,69 @@ mod unix {
             s.speaks(Stage::Writes, &wave)
                 .wait(700)
                 .save("voice-writes");
+        }
+        for (name, dark, wide) in [
+            ("aloud", false, 1100.),
+            ("aloud-dark", true, 1100.),
+            ("aloud-slim", false, 400.),
+        ] {
+            if !wants(name) {
+                continue;
+            }
+            let mut s = Set::new(&dir, wide, 760.);
+            s.feed(scenes::begin()).feed([scenes::finished()]).wait(900);
+            if dark {
+                s.dark().wait(300);
+            }
+            s.reads(0, 0.45, false).wait(200);
+            s.save(&format!("{name}-comes")).wait(900);
+            s.save(name).reads(2, 0.7, false).wait(900);
+            s.save(&format!("{name}-far")).reads(2, 0.7, true).wait(500);
+            s.save(&format!("{name}-held"));
+        }
+        if wants("aloud-long") {
+            let mut s = Set::new(&dir, 900., 640.);
+            let one = "It reads this part, and there is a lot of it. The next sentence says a little more, so that \
+                       all of them together do not fit into the window.\n\n";
+            s.feed(scenes::begin())
+                .feed([scenes::says("tell me", &one.repeat(14))]);
+            s.wait(900).reads(0, 0.5, false).wait(700);
+            s.save("aloud-long").reads(19, 0.5, false).wait(120);
+            s.save("aloud-long-goes").wait(600);
+            s.save("aloud-long-there").s.scroll(500., 300., -900.);
+            // who reads somewhere else is not called back
+            s.wait(300).save("aloud-long-away");
+            s.reads(27, 0.5, false).wait(900).save("aloud-long-end");
+        }
+        for (name, dark, wide) in [
+            ("call", false, 1100.),
+            ("call-dark", true, 1100.),
+            ("call-slim", false, 400.),
+        ] {
+            if !wants(name) {
+                continue;
+            }
+            let mut s = Set::new(&dir, wide, 760.);
+            s.feed(scenes::begin()).feed([scenes::finished()]).wait(900);
+            if dark {
+                s.dark().wait(300);
+            }
+            let mut wave = vec![];
+            s.speaks(Stage::Listens, &wave).talks("");
+            for i in 0..26 {
+                let n = i as f32;
+                wave.push(((n * 0.7).sin() * (n * 0.23).cos()).abs() * 0.9);
+                s.speaks(Stage::Listens, &wave).wait(60);
+                if i == 2 {
+                    s.save(&format!("{name}-comes"));
+                }
+            }
+            s.save(name).speaks(Stage::Writes, &wave).wait(900);
+            s.save(&format!("{name}-writes"));
+            s.reads(1, 0.4, false)
+                .quiet()
+                .talks("run the tests once more");
+            s.wait(900).save(&format!("{name}-speaks"));
         }
         if wants("settings") {
             let mut s = Set::new(&dir, 1280., 1100.);

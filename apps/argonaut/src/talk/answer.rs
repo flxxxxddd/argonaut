@@ -279,11 +279,12 @@ fn acts(
     let m = &r.message;
     let host = to.host.read(cx);
     let (typed, cfg) = (host.desk.typed, host.desk.config.clone());
+    let reads = host.mouth.read(cx).reads(&m.id);
     // one of several answers is taken first
     let races = to.talk(cx).is_some_and(|t| t.race.is_some());
     let k = own(&"acts".into(), window);
     let shown = motion::turn(key((k, "shown")), r.last || near, 150., Ease::Linear);
-    let (id, from) = (m.id.clone(), m.id.clone());
+    let (id, from, aloud) = (m.id.clone(), m.id.clone(), m.id.clone());
     let small = |id: &'static str, sign: &'static str, size: f32, about: &'static str| {
         btn(id)
             .high(30.)
@@ -298,7 +299,15 @@ fn acts(
         .flex_none()
         .ml(u(-6.))
         .opacity(shown)
-        .when(!whole.is_empty(), |d| d.child(copy("copy", whole)))
+        .when(!whole.is_empty(), |d| {
+            d.child(copy("copy", whole)).child(
+                match reads {
+                    true => small("read", "player-stop", 13., "read no more").selected(true),
+                    false => small("read", "volume", 16., "read it aloud"),
+                }
+                .on_click(to.column(move |c, w, cx| c.read_aloud(Some(aloud.clone()), w, cx))),
+            )
+        })
         .child(
             small("retry", "refresh", 15., "write it anew")
                 .enabled(!e.busy)

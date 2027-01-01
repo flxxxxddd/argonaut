@@ -211,13 +211,19 @@ impl Column {
         }
     }
     pub fn focus_in(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let focus = self.foot.area.focus_handle(cx);
+        let focus = match &self.call {
+            Some(c) => c.focus.clone(),
+            None => self.foot.area.focus_handle(cx),
+        };
         window.focus(&focus, cx)
     }
     /// Letters that were meant for it while nobody had the keyboard.
     pub fn write(&mut self, letters: &str, window: &mut Window, cx: &mut Context<Self>) {
         self.focus_in(window, cx);
-        self.foot.area.update(cx, |a, cx| a.insert(letters, cx))
+        // nobody sees them there
+        if self.call.is_none() {
+            self.foot.area.update(cx, |a, cx| a.insert(letters, cx))
+        }
     }
     /// ↑ brings back what was asked before. False when the key means something else.
     fn recall(&mut self, by: isize, cx: &mut Context<Self>) -> bool {

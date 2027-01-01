@@ -241,6 +241,10 @@ impl Small {
             "new" | "beside" | "below" => self.fresh(window, cx),
             "model" => self.flip(window, cx),
             "speak" => self.column.update(cx, |c, cx| c.speak(window, cx)),
+            "read" => self
+                .column
+                .update(cx, |c, cx| c.read_aloud(None, window, cx)),
+            "talk" => run::over(cx, |p, w, cx| p.command("talk", "", w, cx)),
             "allow" | "deny" => {
                 let free = id == "allow" || t.draft.is_empty();
                 let Some(step) = t.waiting().filter(|_| free).map(|p| p.id.clone()) else {
@@ -462,6 +466,17 @@ impl Small {
                 false => list.pause_following_tail(),
             }
         }
+        // a sentence that is read aloud is somewhere else
+        let spot = self.column.update(cx, |c, _| c.spot.take());
+        if let Some(at) = spot {
+            let seen = self.roll.handle.bounds();
+            let (top, low) = (seen.top() + px(8. * one), seen.bottom() - px(20. * one));
+            if (at.top() < top || at.bottom() > low) && seen.size.height > px(0.) {
+                list.pause_following_tail();
+                let by = f32::from(at.top() - top) - 12. * one;
+                self.roll.to((now + by).clamp(0., end))
+            }
+        }
         // it goes on from where the wheel has left it
         let to = if list.is_following_tail() { end } else { now };
         let ms = if list.is_following_tail() { 240. } else { 0. };
@@ -473,6 +488,7 @@ impl Small {
             .size_full()
             .on_scroll(cx.listener(|s, _, _, cx| {
                 s.wheel = true;
+                s.column.update(cx, |c, cx| c.wheeled(cx));
                 cx.notify()
             }))
             .child(scroller(

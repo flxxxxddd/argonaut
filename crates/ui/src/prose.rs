@@ -379,6 +379,93 @@ pub fn plain(source: &str) -> Vec<String> {
         .collect()
 }
 
+/// A text of an answer that can be read aloud, and which one it is when they are drawn.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Spoken {
+    pub order: usize,
+    pub text: String,
+    /// its number in a list
+    pub number: Option<u64>,
+    pub head: bool,
+    /// what is said of it, when that is more than what stands there: the first cell of a table speaks for its line
+    pub row: Option<String>,
+}
+/// So many cells of a table can be listened to.
+const CELLS: usize = 24;
+/// What of it can be read aloud. Code, pictures, large tables and formulas are to be looked at. A formula in a line is
+/// blank, but for the name of a variable, so places in the text are the same.
+pub fn aloud(source: &str) -> Vec<Spoken> {
+    let words = |l: &Line| {
+        let mut text = l.text.clone();
+        for (r, tex) in &l.sums {
+            let name = tex.trim();
+            let simple = name.len() <= 3 && name.chars().all(char::is_alphanumeric);
+            let mut blank = " ".repeat(r.len());
+            if simple && let Some(at) = l.text[r.clone()].find(name) {
+                blank.replace_range(at..at + name.len(), name)
+            }
+            text.replace_range(r.clone(), &blank)
+        }
+        text
+    };
+    let mut out = vec![];
+    for (i, b) in parsed(source).iter().enumerate() {
+        match b {
+            Block::Text {
+                line, head, sign, ..
+            } => out.push(Spoken {
+                order: i * 4096,
+                text: words(line),
+                number: match sign {
+                    Some(Sign::Number(n)) => Some(*n),
+                    _ => None,
+                },
+                head: *head > 0,
+                row: None,
+            }),
+            Block::Table { rows, sides } if rows.len() * sides.len() <= CELLS => {
+                let names: Vec<_> = rows.iter().take(1).flatten().map(words).collect();
+                for (r, row) in rows.iter().enumerate().skip(1) {
+                    let cells: Vec<_> = row.iter().take(sides.len()).map(words).collect();
+                    let text = cells.first().cloned().unwrap_or_default();
+                    out.push(Spoken {
+                        order: i * 4096 + 1 + r * sides.len(),
+                        row: Some(told(&names, &cells)),
+                        text,
+                        number: None,
+                        head: false,
+                    })
+                }
+            }
+            _ => {}
+        }
+    }
+    out
+}
+/// A line of a table the way one would say it: `build. before: an error, now: 12 s`
+fn told(names: &[String], cells: &[String]) -> String {
+    let says = |t: &String| t.contains(char::is_alphanumeric);
+    let first = cells.first().filter(|t| says(t));
+    let rest: Vec<_> = (1..cells.len())
+        .filter(|c| says(&cells[*c]))
+        .map(|c| match names.get(c).filter(|n| says(n)) {
+            Some(n) => format!("{}: {}", n.trim(), cells[c].trim()),
+            None => cells[c].trim().into(),
+        })
+        .collect();
+    let first = first.map(|f| f.trim().to_owned());
+    let all: Vec<_> = first
+        .into_iter()
+        .chain((!rest.is_empty()).then(|| rest.join(", ")))
+        .collect();
+    all.join(". ")
+}
+/// What comes last in it: another text, or something that is not read.
+pub fn ends_aloud(source: &str) -> bool {
+    let all = parsed(source);
+    matches!(all.last(), Some(Block::Text { .. } | Block::Table { .. }))
+}
+
 // ── how it looks ──
 
 /// links that may be opened, and nothing else
@@ -1502,5 +1589,35 @@ mod tests {
                 assert_eq!(n, line.text.len(), "{s}");
             }
         }
+    }
+    #[test]
+    fn what_is_read_aloud_is_where_it_is_drawn() {
+        let a = aloud(
+            "# Done\n\nIt is $x$ and $\\frac{a}{b}$, **so**.\n\n```rs\nlet a;\n```\n1. one\n2. two\n\n| a | b |\n|--|--|\n| c | d |",
+        );
+        let all: Vec<_> = a
+            .iter()
+            .map(|s| (s.order, s.text.trim(), s.number))
+            .collect();
+        assert_eq!(all[0], (0, "Done", None));
+        assert!(a[0].head && !a[1].head);
+        // the places stay, whatever is left out
+        assert_eq!(a[1].order, 4096);
+        assert_eq!(
+            a[1].text.split_whitespace().collect::<Vec<_>>(),
+            ["It", "is", "x", "and", ",", "so."]
+        );
+        assert_eq!(
+            a[1].text.len(),
+            super::plain("It is $x$ and $\\frac{a}{b}$, **so**.")[0].len()
+        );
+        assert_eq!(
+            all[2..4],
+            [(3 * 4096, "one", Some(1)), (4 * 4096, "two", Some(2))]
+        );
+        // the first cell of each line, without the one with the names
+        let cells: Vec<_> = all[4..].iter().map(|c| (c.0 - 5 * 4096, c.1)).collect();
+        assert_eq!(cells, [(3, "c")]);
+        assert!(ends_aloud("so") && !ends_aloud("so\n```\nx"));
     }
 }

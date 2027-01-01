@@ -149,6 +149,8 @@ pub fn show(keys: &Keys, cx: &mut App) {
             line(),
             does("Pick a Model", "model"),
             does("Speak", "speak"),
+            does("Talk Without Hands", "talk"),
+            does("Read the Answer Aloud", "read"),
             does("Stop the Answer", "stop"),
             does("Write the Answer Anew", "retry"),
         ]),

@@ -17,6 +17,7 @@ use crate::{
     menus,
     prefs::{Kept, Prefs},
     renew::{self, Renew},
+    voice::{How, Mouth},
 };
 
 /// Whose the engine is that we talk to.
@@ -53,6 +54,8 @@ pub struct Host {
     /// why the engine is not where it should be
     pub stuck: String,
     pub renew: Entity<Renew>,
+    /// one voice for all windows
+    pub mouth: Entity<Mouth>,
     kept: Kept,
     /// a question that is to be kept, until the page for that takes it
     pub keeps: Option<Text>,
@@ -95,6 +98,7 @@ impl Host {
             renewed: false,
             stuck: String::new(),
             renew: cx.new(|_| Renew::default()),
+            mouth: cx.new(|_| Mouth::default()),
             kept,
             keys,
             deaf: String::new(),
@@ -288,6 +292,15 @@ impl Host {
     }
 
     // ── what the window remembers ──
+    /// How answers are read aloud.
+    pub fn how(&self) -> How {
+        let p = self.prefs();
+        How {
+            voice: p.voice.clone(),
+            speed: p.pace,
+            lang: p.speech.clone(),
+        }
+    }
     pub fn prefs(&self) -> &Prefs {
         &self.kept.now
     }

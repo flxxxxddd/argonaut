@@ -18,6 +18,7 @@ pub mod scroll;
 pub mod sets;
 #[cfg(all(feature = "shots", unix))]
 pub mod shots;
+pub mod waves;
 pub mod words;
 
 pub use folds::{Fold, Unfold, Work, fold, todo, unfold, work};

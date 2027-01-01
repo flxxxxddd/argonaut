@@ -155,7 +155,7 @@ pub fn unselect(cx: &mut App) {
 
 // ── what is looked for ──
 pub type Places = Rc<dyn Fn(&str) -> Rc<Vec<Range<usize>>>>;
-type Seen = Rc<dyn Fn(Spot, &mut Window, &mut App)>;
+pub type Seen = Rc<dyn Fn(Spot, &mut Window, &mut App)>;
 /// Places that are lit in all the texts of an element.
 #[derive(Clone)]
 pub struct Sought {
@@ -174,19 +174,45 @@ pub struct Spot {
     /// what it can be scrolled in, besides the talk
     pub inside: Option<ScrollHandle>,
 }
+/// A sentence that is read aloud right now, in one of the texts of an element.
+#[derive(Clone)]
+pub struct Aloud {
+    /// which text it is, as `prose::aloud` counts them, and where in it
+    pub order: usize,
+    pub at: Range<usize>,
+    /// how far the voice is in it, and how much of the light there is, 0 to 1
+    pub part: f32,
+    pub shown: f32,
+    /// it is told where it was drawn
+    pub seen: Option<Seen>,
+}
 thread_local! {
     /// what is lit while an element is painted, and how many places there were before
     static LIT: RefCell<Option<(Sought, usize)>> = const { RefCell::new(None) };
+    static ALOUD: RefCell<Vec<Aloud>> = const { RefCell::new(vec![]) };
 }
 /// Every text in it shows what is looked for.
 pub fn sought(s: Option<Sought>, inside: AnyElement) -> AnyElement {
     match s {
-        Some(s) => Lit { s, inside }.into_any_element(),
+        Some(s) => lit(Some(s), vec![], inside),
         None => inside,
     }
 }
+/// The same with what is read aloud in it: the sentence that goes, and the one that comes.
+pub fn lit(sought: Option<Sought>, aloud: Vec<Aloud>, inside: AnyElement) -> AnyElement {
+    if sought.is_none() && aloud.is_empty() {
+        return inside;
+    }
+    Lit {
+        sought,
+        aloud,
+        inside,
+    }
+    .into_any_element()
+}
 struct Lit {
-    s: Sought,
+    sought: Option<Sought>,
+    aloud: Vec<Aloud>,
     inside: AnyElement,
 }
 impl Element for Lit {
@@ -228,8 +254,10 @@ impl Element for Lit {
         window: &mut Window,
         cx: &mut App,
     ) {
-        LIT.set(Some((self.s.clone(), 0)));
+        LIT.set(self.sought.clone().map(|s| (s, 0)));
+        ALOUD.set(self.aloud.clone());
         self.inside.paint(window, cx);
+        ALOUD.set(vec![]);
         LIT.set(None)
     }
 }
@@ -487,6 +515,39 @@ impl Words {
 }
 
 impl Words {
+    /// The sentence that is heard has a light under it, and the voice moves through it.
+    fn voiced(&self, all: &Letters, window: &mut Window, cx: &mut App) {
+        let now = ALOUD.with_borrow(|a| a.iter().find(|a| a.order == self.order).cloned());
+        let Some(a) = now else { return };
+        let accent = cx.global::<Look>().accent;
+        let one = window.rem_size() / 16.;
+        let lines = all.lines(&self.told.drawn(&a.at));
+        let whole: Pixels = lines.iter().map(|l| l.size.width).sum();
+        let mut left = whole * a.part;
+        for (n, line) in lines.into_iter().enumerate() {
+            if n == 0
+                && let Some(seen) = &a.seen
+            {
+                let inside = self.scroll.clone();
+                seen(Spot { at: line, inside }, window, cx)
+            }
+            let done = left.clamp(px(0.), line.size.width);
+            left -= done;
+            // the lines stand close, so a little air is between them
+            let mut line = line;
+            line.origin.x -= one * 3.;
+            line.origin.y += one * 1.;
+            line.size.width += one * 6.;
+            line.size.height -= one * 2.;
+            let round = one * 6.;
+            window.paint_quad(fill(line, accent.alpha(0.13 * a.shown)).corner_radii(round));
+            if done > px(0.) {
+                let mut line = line;
+                line.size.width = (done + one * 6.).min(line.size.width);
+                window.paint_quad(fill(line, accent.alpha(0.19 * a.shown)).corner_radii(round))
+            }
+        }
+    }
     fn formulas(&self, all: &Letters, window: &mut Window, cx: &mut App) {
         let layout = &all.layout;
         for i in &self.inlays {
@@ -599,6 +660,7 @@ impl Element for Words {
                 window.paint_quad(fill(line, accent.alpha(0.3)).corner_radii(px(3.)))
             }
         }
+        self.voiced(&layout, window, cx);
         self.light(&layout, window, cx);
         self.styled.paint(id, i, b, s, &mut (), window, cx);
         self.formulas(&layout, window, cx);

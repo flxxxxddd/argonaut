@@ -28,6 +28,16 @@ pub struct Dock {
     pub run_open: bool,
 }
 
+impl Dock {
+    /// The question that waits, when it can be answered with words. A plan is a permission, and that is given by hand.
+    pub fn asks(&self) -> Option<Entity<Ask>> {
+        match &self.card {
+            Some(Card::Ask(a)) if self.asked.is_some() => Some(a.clone()),
+            _ => None,
+        }
+    }
+}
+
 impl Column {
     pub fn follow_dock(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let asked = self.talk(cx).and_then(|t| t.question().cloned());

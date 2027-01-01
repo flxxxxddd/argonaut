@@ -70,6 +70,14 @@ The format is that of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), 
 - "Fix it", when a command of yours has failed: under one that began with `!`, and in a terminal of your own. The agent
   gets the command with what it printed, and looks for the reason. fish, zsh and a bash from 4.4 on tell how a command
   has ended, none of your files are changed for it, and one that you stopped yourself counts as no failure.
+- Answers are read aloud: the loudspeaker under an answer, alt and R, or `/read`. A light goes along with the voice, the
+  chat follows it, and a pill holds it, goes a sentence back or ahead and makes it faster. Numbers, versions, paths and
+  names of code are said the way one says them, in Russian and English; 31 languages are spoken by ten voices. The voice is
+  made on your computer: 401 MB are loaded when you ask for them in the settings, window. Every answer can be read, too.
+- A talk without hands: alt, shift and V, `/talk`, or the headphones beside the microphone. It listens, hears by itself when
+  you have ended, sends it, reads the answer while it is written, and listens again. Space sends at once or lets you speak in
+  between, a question of the agent is read with its choices and answered by "the second one", and "that's all" ends it. A
+  command, an edit or a plan never goes by voice: that yes is given by hand.
 - A new chat can begin in a folder: the button under the greeting, or the palette. It used to take a first question.
 - An empty chat suggests what makes sense now: a service that has failed, a full disk, changes in the project you worked in
   last, an error or a picture in the clipboard, a chat that waits for you, what you ask often. All of that is looked up on

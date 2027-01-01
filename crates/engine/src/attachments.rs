@@ -296,6 +296,11 @@ async fn context(paths: &Paths, name: &str, window: &V) -> String {
                 "none".into()
             }
         ),
+        // a talk without hands
+        "spoken" => "The user has said this aloud, and hears your answer read aloud by a voice instead of reading it. \
+Words may have been heard wrongly: take what fits. Answer like one speaks: short, in plain sentences, the result first. \
+No tables, lists, headings, links or blocks of code unless they are asked for; what has to be seen goes into a file."
+            .into(),
         "logs" => format!(
             "Warnings and errors of the last hour:\n{}",
             out(tools::logs(), 15, 14000).await

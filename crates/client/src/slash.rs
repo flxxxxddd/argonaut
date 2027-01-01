@@ -67,6 +67,8 @@ pub static ALL: &[Slash] = &[
     slash("resume", "player-play", "go on from where it stopped").paid().rare(),
     slash("pause", "player-pause", "stop at the next safe point").rare(),
     slash("stop", "player-stop", "cancel now").rare(),
+    slash("read", "volume", "read the last answer aloud, or be silent").or(&["aloud", "listen"]),
+    slash("talk", "headphones", "a talk without hands: you speak, it answers aloud").or(&["voice", "call"]),
     slash("find", "search", "find words in this chat, also in what was printed").or(&["search"]).takes("[words]"),
     slash("overview", "apps", "all chats at once: who works, who waits for you").or(&["tiles"]),
     slash("spent", "gauge", "what all answers have used: days, models, money").or(&["stats", "cost"]),

@@ -86,6 +86,8 @@ same way. `ended` says that it is gone. `shell-close` ends it with all that runs
 along with `"with":["shell:ID"]`. `over` in a screen is the last command that has ended, when the shell tells so with the
 marks of OSC 133: `bad` when it has failed. `"with":["failed:ID"]` takes only that one along, with what it has printed.
 
+`"with":["spoken"]` says that the user has spoken and hears the answer: the model then writes what can be listened to.
+
 ### Words in a chat
 
 A window has all that was said, but not what the steps have printed. `{"do":"seek","chat":…,"q":"words"}` is answered with

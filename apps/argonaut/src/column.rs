@@ -27,7 +27,7 @@ use crate::{
         seek::{Glide, Seek},
     },
     terminal::{Terminal, Whose},
-    voice::Ear,
+    voice::{self, Call, Ear},
 };
 
 pub struct Column {
@@ -66,6 +66,18 @@ pub struct Column {
     clock: Option<Task<()>>,
     _subs: Vec<Subscription>,
 
+    // ── what is read aloud ──
+    /// the talk without hands
+    pub call: Option<Call>,
+    /// the newest answer that was seen, and when it was written
+    pub(crate) newest: Option<(Text, u64)>,
+    /// the sentence that was drawn last, and where, in the small window
+    pub(crate) voice_at: Option<usize>,
+    pub(crate) spot: Option<Bounds<Pixels>>,
+    pub(crate) reads: bool,
+    /// how far the one who holds it is out, over the end of the talk
+    pub(crate) over: f32,
+
     // ── what the page has decided ──
     pub stand: Stand,
     /// the panel that is open over it
@@ -100,15 +112,29 @@ impl Column {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
+        let mouth = host.read(cx).mouth.clone();
         let subs = vec![
             cx.observe_in(&host, window, |c, _, window, cx| {
                 c.follow(window, cx);
                 cx.notify()
             }),
-            cx.observe(&ear, |_, _, cx| cx.notify()),
+            cx.observe(&ear, |c, _, cx| {
+                c.follow_call(cx);
+                cx.notify()
+            }),
             cx.subscribe_in(&ear, window, |c, _, e, window, cx| c.heard(e, window, cx)),
+            cx.observe(&mouth, |c, _, cx| {
+                c.voice_moved(cx);
+                c.follow_call(cx)
+            }),
+            cx.subscribe(&mouth, |c, _, e, cx| c.read(e, cx)),
+            cx.on_release(move |c, cx| voice::hush(c.id, c.call.is_some(), &c.ear, &mouth, cx)),
         ];
         let list = ListState::new(0, ListAlignment::Bottom, px(400.));
+        let me = cx.weak_entity();
+        list.set_scroll_handler(move |_, _, cx| {
+            me.update(cx, |c, cx| c.wheeled(cx)).ok();
+        });
         list.set_follow_mode(FollowMode::Tail);
         let mut c = Self {
             id,
@@ -137,6 +163,12 @@ impl Column {
             editing: None,
             clock: None,
             _subs: subs,
+            call: None,
+            newest: None,
+            voice_at: None,
+            spot: None,
+            reads: false,
+            over: 0.,
             stand: Stand::default(),
             shown: "",
             spots,
@@ -180,6 +212,8 @@ impl Column {
         self.follow_seek(was != now, cx);
         self.follow_dock(window, cx);
         self.follow_terminals(window, cx);
+        self.follow_voice(cx);
+        self.follow_call(cx);
         self.tick(cx)
     }
     fn follow_rows(&mut self, cx: &mut Context<Self>) {
@@ -241,7 +275,8 @@ impl Column {
         self.flash = None;
         self.editing = None;
         self.foot.forget_history();
-        cx.notify()
+        self.newest = None;
+        self.silence(cx)
     }
     fn follow_terminals(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(t) = self.talk(cx) else { return };
@@ -594,6 +629,7 @@ impl Column {
             } else {
                 4.
             };
+        let voiced = self.voiced(&r, cx);
         let inside = match r.is {
             Is::Nothing => None,
             Is::Text => {
@@ -673,6 +709,8 @@ impl Column {
             .relative()
             .px(u(8.))
             .pb(u(gap))
+            // what lies over the end of the talk may not hide its last line
+            .when(i + 1 == self.rows.len(), |d| d.pb(u(gap + 50. * self.over)))
             .when(i == 0, |d| d.pt(u(above)))
             .when(lit > 0., |d| {
                 d.child(
@@ -686,7 +724,7 @@ impl Column {
                         .bg(l.accent.alpha(lit)),
                 )
             })
-            .child(words::sought(self.lights(i, cx), body))
+            .child(words::lit(self.lights(i, cx), voiced, body))
             .into_any_element()
     }
 
@@ -725,7 +763,8 @@ impl Column {
         let low = motion::turn(key((k, "low")), !end, 160., Ease::Linear);
         fade(26. * top, 26. * low, l.under(l.panel))
     }
-    /// Where one writes, or what one of several answers has come to. From one to the other it grows.
+    /// Where one writes, what one of several answers has come to, or a talk without hands. From one to the other it
+    /// grows.
     fn foot_of(
         &mut self,
         to: &Hands,
@@ -736,10 +775,12 @@ impl Column {
     ) -> AnyElement {
         let races = self.talk(cx).is_some_and(|t| t.race.is_some());
         let k = own(&"foot-of".into(), window);
-        let since = motion::since(key((k, "kind")), races).filter(|t| *t < 420.);
-        let foot = match races {
-            true => self.rival(to, wide, window, cx),
-            false => self.composer(self.shown, to, spots, wide, window, cx),
+        let kind = (races, self.call.is_some());
+        let since = motion::since(key((k, "kind")), kind).filter(|t| *t < 420.);
+        let foot = match kind {
+            (true, _) => self.rival(to, wide, window, cx),
+            (_, true) => self.called(to, wide, window, cx),
+            _ => self.composer(self.shown, to, spots, wide, window, cx),
         };
         let (high, foot) = crate::parts::tall("foot-high", foot, window, cx);
         let ms = if since.is_some() { 380. } else { 0. };
@@ -760,7 +801,8 @@ impl Column {
             )
             .into_any_element()
     }
-    fn floats(&self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+    fn floats(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let player = self.player(window, cx);
         let l = look(cx);
         let some = !self.rows.is_empty();
         let end = self.list.is_following_tail() || self.list.is_scrolled_to_end().unwrap_or(true);
@@ -813,7 +855,10 @@ impl Column {
             .left_0()
             .right_0()
             .justify_center()
+            // the buttons go over the one who holds the voice, where they have no room beside it
+            .flex_wrap_reverse()
             .gap(u(8.))
+            .children(player)
             .children(float("back", some && !end && self.origin.is_some(), back))
             .children(float("down", some && !end, down))
     }
@@ -855,7 +900,7 @@ impl Render for Column {
         let most = (stand.high - foot_high - 150.).max(160.);
         let dock = self.docked(most, wide, &to, window, cx);
         let races = self.talk(cx).is_some_and(|t| t.race.is_some());
-        let menu = match races {
+        let menu = match races || self.call.is_some() {
             false => self.slash_menu(&to, window, cx),
             true => None,
         };

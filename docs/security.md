@@ -108,6 +108,14 @@ question, and the small window is not on the picture.
 The microphone is open only while you hold or have pressed the button, five minutes at most. It is written down by whisper
 on this computer. The sound is kept in a file only you can read, until that is done, and goes nowhere.
 
+In a talk without hands the microphone opens by itself when it is your turn. That begins only when you ask for it, the card
+with the waves is there for as long as it lasts, and it ends with one press, with the chat, or when nobody has spoken for 75
+seconds. What is heard before somebody speaks is dropped at once. A yes to a command, an edit or a plan can not be said, so
+nobody else in the room can say it.
+
+The voice that reads aloud is made on this computer as well. Its model is loaded once from Hugging Face, when you ask for it,
+always the same version, and each file has to match its sum.
+
 ## New versions
 
 The list of versions is signed with a key that is on no server and that the program knows the open half of. An archive has

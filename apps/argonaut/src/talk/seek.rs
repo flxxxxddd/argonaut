@@ -75,6 +75,15 @@ pub struct Glide {
     by: f32,
     gone: f32,
 }
+impl Glide {
+    pub fn by(by: Pixels) -> Self {
+        Self {
+            at: motion::now(),
+            by: by.into(),
+            gone: 0.,
+        }
+    }
+}
 
 fn strings(v: &Value, out: &mut Vec<Text>) {
     match v {
@@ -422,11 +431,7 @@ impl Column {
         let old = motion::now().duration_since(since).as_millis();
         if out && old < 1500 {
             let by = b.center().y - (top + (low - top) * 0.4);
-            self.glide = Some(Glide {
-                at: motion::now(),
-                by: by.into(),
-                gone: 0.,
-            });
+            self.glide = Some(Glide::by(by));
             cx.notify()
         } else if old > 450 {
             // what was opened for it is as tall as it gets

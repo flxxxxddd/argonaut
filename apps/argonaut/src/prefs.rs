@@ -15,6 +15,11 @@ pub struct Prefs {
     pub quiet: bool,
     /// the language that is spoken, empty to find out by itself
     pub speech: String,
+    /// whose voice reads aloud, and how fast
+    pub voice: String,
+    pub pace: f32,
+    /// every answer is read aloud as it comes
+    pub aloud: bool,
     /// new versions are looked for, and come by themselves
     pub updates: bool,
     /// the version that was here the last time
@@ -33,6 +38,9 @@ impl Default for Prefs {
             tab_plan: true,
             quiet: false,
             speech: String::new(),
+            voice: "F1".into(),
+            pace: 1.,
+            aloud: false,
             updates: true,
             version: String::new(),
             size: None,

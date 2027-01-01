@@ -7,13 +7,14 @@ use gpui::{prelude::*, *};
 
 use super::parts::two;
 use argonaut_update::Why;
+use argonaut_voice::voices;
 
 use crate::{
     hands::Hands,
     host::{Home, Move},
     prefs::Prefs,
     renew::{Stage, VERSION, page},
-    voice::{Ear, Model},
+    voice::{Ear, How, Model, Mouth, PACES, times},
 };
 
 /// What whisper is told, and how it is said. It hears by itself which one it is, most of the time.
@@ -27,16 +28,39 @@ const LANGUAGES: [(&str, &str); 7] = [
     ("fr", "french"),
 ];
 
+/// What a voice says when it is chosen, in the language that is spoken.
+const SAMPLES: [(&str, &str); 7] = [
+    ("ru", "Привет! Вот так я буду читать ответы вслух."),
+    ("uk", "Привіт! Ось так я буду читати відповіді вголос."),
+    ("de", "Hallo! So lese ich die Antworten vor."),
+    ("es", "¡Hola! Así voy a leer las respuestas en voz alta."),
+    (
+        "fr",
+        "Bonjour ! Voilà comment je lis les réponses à voix haute.",
+    ),
+    ("en", "Hello! This is how I read the answers aloud."),
+    ("", "Hello! This is how I read the answers aloud."),
+];
+fn sample(lang: &str) -> &'static str {
+    let here = std::env::var("LANG").unwrap_or_default();
+    let lang = if lang.is_empty() { &*here } else { lang };
+    let fits = |s: &&(&str, &'static str)| lang.starts_with(s.0);
+    SAMPLES.iter().find(fits).map_or("", |s| s.1)
+}
+
 pub struct Own {
     to: Hands,
     ear: Option<Entity<Ear>>,
+    mouth: Entity<Mouth>,
     _subs: Vec<Subscription>,
 }
 impl Own {
     pub fn new(to: Hands, cx: &mut Context<Self>) -> Self {
         let ear = to.column.upgrade().map(|c| c.read(cx).ear.clone());
-        let renew = to.host.read(cx).renew.clone();
+        let host = to.host.read(cx);
+        let (renew, mouth) = (host.renew.clone(), host.mouth.clone());
         let mut subs = vec![
+            cx.observe(&mouth, |_, _, cx| cx.notify()),
             cx.observe(&to.host, |_, _, cx| cx.notify()),
             cx.observe(&renew, |_, _, cx| cx.notify()),
         ];
@@ -44,6 +68,7 @@ impl Own {
         Self {
             _subs: subs,
             ear,
+            mouth,
             to,
         }
     }
@@ -51,24 +76,8 @@ impl Own {
         let model = ear.read(cx).model.clone();
         let host = self.to.host.clone();
         let mb = argonaut_voice::model::MB;
-        let end = match &model {
-            Model::Here => div()
-                .px(u(8.))
-                .child(icon("check", 18., l.accent))
-                .into_any_element(),
-            Model::Comes(p) => div()
-                .px(u(8.))
-                .child(ring("comes", *p, 18.).ink(l.accent))
-                .into_any_element(),
-            _ => {
-                let ear = ear.clone();
-                btn("get")
-                    .icon("download", 15.)
-                    .text("get it")
-                    .on_click(move |_, _, cx| ear.update(cx, |e, cx| e.get(cx)))
-                    .into_any_element()
-            }
-        };
+        let gets = ear.clone();
+        let end = loads(&model, l, move |cx| gets.update(cx, |e, cx| e.get(cx)));
         set("speaking")
             .index(1)
             .row(entry("language you speak").icon("microphone").choice(
@@ -82,14 +91,77 @@ impl Own {
             .row(
                 entry("speech model")
                     .icon("database")
-                    .detail(match &model {
-                        Model::Here => "is here, nothing you say leaves this computer".into(),
-                        Model::Comes(p) => format!("{} of {mb} mb", (p * mb as f32) as u64),
-                        Model::None => format!("{mb} mb, works without the internet then"),
-                        Model::Failed(why) => why.clone(),
-                    })
+                    .detail(far(
+                        &model,
+                        mb,
+                        "is here, nothing you say leaves this computer",
+                    ))
                     .danger(matches!(model, Model::Failed(_)))
                     .end(end),
+            )
+    }
+    fn aloud(&self, l: &Look, cx: &App) -> impl IntoElement + use<> {
+        let model = self.mouth.read(cx).model();
+        let host = self.to.host.read(cx);
+        let p = host.prefs();
+        let (voice, pace) = (p.voice.clone(), p.pace);
+        let gets = self.mouth.clone();
+        let end = loads(&model, l, move |cx| gets.update(cx, |m, cx| m.get(cx)));
+        // whoever changes it wants to hear it at once
+        let here = model == Model::Here;
+        let (host, mouth) = (self.to.host.clone(), self.mouth.clone());
+        let tries = move |cx: &mut App, f: &dyn Fn(&mut Prefs)| {
+            host.update(cx, |h, cx| h.set(cx, |p| f(p)));
+            let how: How = host.read(cx).how();
+            if here {
+                let said = mouth.update(cx, |m, cx| m.sample(sample(&how.lang), &how, cx));
+                if let Err(why) = said {
+                    host.update(cx, |h, cx| h.hint(why, cx))
+                }
+            }
+        };
+        let faster = tries.clone();
+        let paces = PACES.map(|p| (p, format!("{p}"), times(p)));
+        let mut paces: Vec<_> = paces.into();
+        paces.sort_by(|a, b| a.0.total_cmp(&b.0));
+        set("reading aloud")
+            .index(1)
+            .row(
+                entry("the voice")
+                    .icon("volume")
+                    .detail(far(
+                        &model,
+                        voices::MB,
+                        "is here, made by supertone, and reads on this computer",
+                    ))
+                    .danger(matches!(model, Model::Failed(_)))
+                    .end(
+                        btn("license")
+                            .bare()
+                            .text("license")
+                            .about("what it may be used for")
+                            .on_click(|_, _, cx| cx.open_url(voices::LICENSE)),
+                    )
+                    .end(end),
+            )
+            .row(entry("who reads").icon("user").choice(
+                voices::WHO,
+                voice,
+                move |v: &str, _, cx| tries(cx, &|p| p.voice = v.to_owned()),
+            ))
+            .row(entry("how fast").icon("gauge").choice(
+                paces.into_iter().map(|(_, v, t)| (v, t)),
+                format!("{pace}"),
+                move |v: &str, _, cx| {
+                    let pace = v.parse().unwrap_or(1.);
+                    faster(cx, &|p| p.pace = pace)
+                },
+            ))
+            .row(
+                entry("every answer")
+                    .icon("headphones")
+                    .detail("read as it is written, in the chat in front")
+                    .switch(p.aloud, self.sets(|p, on| p.aloud = on)),
             )
     }
     fn version(&self, l: &Look, cx: &App) -> impl IntoElement + use<> {
@@ -193,6 +265,28 @@ impl Own {
         move |on, _, cx| host.update(cx, |h, cx| h.set(cx, |p| f(p, on)))
     }
 }
+/// Where a large file is, in words.
+fn far(model: &Model, mb: u64, here: &str) -> String {
+    match model {
+        Model::Here => here.into(),
+        Model::Comes(p) => format!("{} of {mb} mb", (p * mb as f32) as u64),
+        Model::None => format!("{mb} mb, works without the internet then"),
+        Model::Failed(why) => why.clone(),
+    }
+}
+/// How far it is, or the button that gets it.
+fn loads(model: &Model, l: &Look, get: impl Fn(&mut App) + 'static) -> AnyElement {
+    let sign = |d: Div| d.px(u(8.)).into_any_element();
+    match model {
+        Model::Here => sign(div().child(icon("check", 18., l.accent))),
+        Model::Comes(p) => sign(div().child(ring("comes", *p, 18.).ink(l.accent))),
+        _ => btn("get")
+            .icon("download", 15.)
+            .text("get it")
+            .on_click(move |_, _, cx| get(cx))
+            .into_any_element(),
+    }
+}
 impl Render for Own {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let l = look(cx);
@@ -216,7 +310,7 @@ impl Render for Own {
                     ),
             )
             .children(speaking);
-        let right = self.version(&l, cx);
+        let right = col().child(self.version(&l, cx)).child(self.aloud(&l, cx));
         two(window, left, right)
     }
 }

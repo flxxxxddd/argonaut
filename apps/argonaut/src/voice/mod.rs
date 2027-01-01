@@ -1,5 +1,12 @@
-//! Speaking instead of typing: hold the microphone and speak, or click it and it listens until the next click.
+//! Speaking instead of typing: hold the microphone and speak, or click it and it listens until the next click. And the
+//! other way round: an answer that is read aloud, and a talk without hands.
+mod call;
 mod ear;
+mod hark;
+mod lines;
+mod model;
+mod mouth;
+mod read;
 
 use std::time::Duration;
 
@@ -11,12 +18,20 @@ use argonaut_ui::{
 use gpui::{prelude::*, *};
 
 use crate::{column::Column, hands::Hands};
+pub use call::{Call, hush};
 use ear::BARS;
-pub use ear::{Ear, Model, Said, Stage};
+pub use ear::{Ear, Said, Stage};
+pub use model::Model;
+pub use mouth::{How, Mouth};
+pub use read::{PACES, times};
 
 /// Who holds it longer than this has spoken when it is let go.
 const HELD: Duration = Duration::from_millis(350);
 
+/// How loud a voice looks. A whisper is seen as well.
+fn high(level: f32) -> f32 {
+    (level.powf(0.55) * 1.25).min(1.)
+}
 /// The finger on the button.
 #[derive(Clone, Copy, Default)]
 struct Finger {
@@ -32,11 +47,24 @@ impl Column {
     }
     pub fn heard(&mut self, e: &Said, window: &mut Window, cx: &mut Context<Self>) {
         match e {
+            Said::Words { who, text } if *who == self.id && self.call.is_some() => {
+                self.answers(text, window, cx)
+            }
             Said::Words { who, text } if *who == self.id => {
                 self.foot.area.update(cx, |a, cx| a.append(text, cx));
                 self.focus_in(window, cx)
             }
+            Said::Nobody(who) if *who == self.id => {
+                self.hang_up(window, cx);
+                self.act(cx, |t, _, now| {
+                    t.hint("nobody has spoken, so it does not listen any more", now)
+                });
+            }
             Said::Failed { who, what } if *who == self.id => {
+                // without a microphone there is no talk
+                if self.call.is_some() {
+                    self.hang_up(window, cx)
+                }
                 let what = what.clone();
                 self.act(cx, |t, _, now| t.hint(what, now));
             }
@@ -45,22 +73,27 @@ impl Column {
     }
     /// Starts to listen, or ends it.
     pub fn speak(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.call.is_some() {
+            return self.tap(cx);
+        }
         if self.voice_on(cx).is_some() {
             return self.ear.update(cx, |e, cx| e.finish(cx));
         }
-        if self.ear.read(cx).model != Model::Here {
-            self.act(cx, |t, _, now| {
-                t.hint("get the speech model first, it stays on this computer", now)
-            });
-            return self.page(window, cx, |p, w, cx| {
-                p.setting("window", "speech model", w, cx)
-            });
+        if self.wants_ear(window, cx) {
+            return;
         }
-        // names that it would spell by ear otherwise
+        let (lang, names) = self.likely(cx);
+        let id = self.id;
+        self.ear
+            .update(cx, |e, cx| e.start(id, &lang, names, false, cx))
+    }
+    /// The language that is spoken, and names that it would spell by ear otherwise.
+    fn likely(&self, cx: &App) -> (String, String) {
+        let host = self.host.read(cx);
         let names: Vec<String> = match self.talk(cx) {
             Some(t) => {
                 let project = t.project.rsplit('/').next().unwrap_or_default().to_owned();
-                let title = t.here(&self.host.read(cx).desk).map(|r| one_line(&r.title));
+                let title = t.here(&host.desk).map(|r| one_line(&r.title));
                 let title = title.unwrap_or_default();
                 ["Argonaut, Rust, commit, push".into(), project, title]
                     .into_iter()
@@ -69,10 +102,7 @@ impl Column {
             }
             None => vec![],
         };
-        let lang = self.host.read(cx).prefs().speech.clone();
-        let id = self.id;
-        self.ear
-            .update(cx, |e, cx| e.start(id, &lang, names.join(", "), cx))
+        (host.prefs().speech.clone(), names.join(", "))
     }
     /// The button. It stays under the finger, whatever else there is no room for.
     pub fn mic(
@@ -230,6 +260,16 @@ impl Column {
                         .text_size(u(12.))
                         .text_color(l.muted),
                 )
+                .when(!self.small, |d| {
+                    d.child(
+                        btn("aloud")
+                            .square(38.)
+                            .bare()
+                            .icon("headphones", 17.)
+                            .about("talk without hands, it answers aloud")
+                            .on_click(cx.listener(|c, _, w, cx| c.talk_aloud(w, cx))),
+                    )
+                })
                 .child(
                     btn("done")
                         .square(38.)
@@ -240,5 +280,16 @@ impl Column {
                 )
             })
             .into_any_element()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::high;
+    #[test]
+    fn a_whisper_is_seen() {
+        assert_eq!(high(0.), 0.);
+        assert!(high(0.02) > 0.1 && high(0.02) < 0.4);
+        assert_eq!(high(1.), 1.)
     }
 }

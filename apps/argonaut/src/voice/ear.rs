@@ -1,10 +1,7 @@
 //! Who listens: one at a time for all chats, and the one that has started it gets the words.
 use std::{
     collections::VecDeque,
-    sync::{
-        Arc,
-        atomic::{AtomicU32, Ordering},
-    },
+    sync::Arc,
     time::{Duration, Instant},
 };
 
@@ -12,30 +9,37 @@ use argonaut_client::TalkId;
 use argonaut_voice::{Mic, Stop, hear, model};
 use gpui::{AppContext, Context, EventEmitter, Task};
 
+use super::{
+    hark::{Hark, Hears},
+    high,
+    model::{Model, comes},
+};
+
 /// How often it is asked how loud it is, and how many of the answers are drawn.
 const TICK: Duration = Duration::from_millis(60);
 pub const BARS: usize = 56;
 /// A forgotten one must not listen on.
 const LONGEST: Duration = Duration::from_secs(300);
+/// A word has begun a little before it is known to be one.
+const BEFORE: Duration = Duration::from_millis(700);
 
 /// What it tells the chats.
 pub enum Said {
-    Words { who: TalkId, text: String },
-    Failed { who: TalkId, what: String },
+    Words {
+        who: TalkId,
+        text: String,
+    },
+    Failed {
+        who: TalkId,
+        what: String,
+    },
+    /// it has listened by itself, and nobody has spoken for a long time
+    Nobody(TalkId),
 }
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Stage {
     Listens,
     Writes,
-}
-/// The file that whisper knows everything from.
-#[derive(Clone, Debug, PartialEq)]
-pub enum Model {
-    None,
-    /// so much of it is here, from 0 to 1
-    Comes(f32),
-    Here,
-    Failed(String),
 }
 struct Run {
     who: TalkId,
@@ -46,6 +50,8 @@ struct Run {
     hasty: bool,
     lang: String,
     names: String,
+    /// it finds out by itself when somebody has ended
+    hark: Option<Hark>,
     stop: Arc<Stop>,
     /// opens the microphone, and writes down later
     works: Task<()>,
@@ -64,18 +70,10 @@ impl Default for Ear {
         Self {
             run: None,
             wave: VecDeque::new(),
-            model: if model::find().is_some() {
-                Model::Here
-            } else {
-                Model::None
-            },
+            model: Model::of(model::find().is_some()),
             loads: None,
         }
     }
-}
-/// Quiet sounds are drawn higher than they are.
-fn high(level: f32) -> f32 {
-    (level.powf(0.55) * 1.25).min(1.)
 }
 impl Ear {
     pub fn on(&self) -> bool {
@@ -89,8 +87,15 @@ impl Ear {
         let s = self.run.as_ref().map_or(0, |r| r.since.elapsed().as_secs());
         format!("{}:{:02}", s / 60, s % 60)
     }
-    /// `names` are words that are likely, it spells them right then.
-    pub fn start(&mut self, who: TalkId, lang: &str, names: String, cx: &mut Context<Self>) {
+    /// `names` are words that are likely, it spells them right then. `alone`: nobody presses a button at the end.
+    pub fn start(
+        &mut self,
+        who: TalkId,
+        lang: &str,
+        names: String,
+        alone: bool,
+        cx: &mut Context<Self>,
+    ) {
         if self.on() {
             return;
         }
@@ -108,6 +113,7 @@ impl Ear {
             hasty: false,
             lang: lang.into(),
             names,
+            hark: alone.then(|| Hark::new(Instant::now())),
             stop: Arc::default(),
             works,
             ticks: None,
@@ -135,18 +141,41 @@ impl Ear {
     }
     /// False when it is over.
     fn tick(&mut self, cx: &mut Context<Self>) -> bool {
-        let Some(run) = &self.run else { return false };
+        let Some(run) = &mut self.run else {
+            return false;
+        };
         let Some(mic) = &run.mic else { return false };
         if mic.broken() {
             self.fail("dictation stopped, the microphone is gone".into(), cx);
             return false;
         }
-        self.wave.push_back(high(mic.level()));
+        let level = mic.level();
+        self.wave.push_back(high(level));
         if self.wave.len() > BARS {
             self.wave.pop_front();
         }
         cx.notify();
-        if run.since.elapsed() >= LONGEST {
+        match run.hark.as_mut().map(|h| h.hear(level, Instant::now())) {
+            None => {}
+            // what is said in a room before it is for us is not kept
+            Some(Hears::Nothing) => {
+                mic.forget(BEFORE);
+                run.since = Instant::now()
+            }
+            Some(Hears::Speech) => {}
+            Some(Hears::End) => {
+                self.finish(cx);
+                return false;
+            }
+            Some(Hears::Nobody) => {
+                let who = run.who;
+                self.cancel(cx);
+                cx.emit(Said::Nobody(who));
+                return false;
+            }
+        }
+        let long = |r: &Run| r.since.elapsed() >= LONGEST;
+        if self.run.as_ref().is_some_and(long) {
             self.finish(cx);
             return false;
         }
@@ -216,6 +245,7 @@ impl Ear {
             hasty: false,
             lang: String::new(),
             names: String::new(),
+            hark: None,
             stop: Arc::default(),
             works: Task::ready(()),
             ticks: None,
@@ -229,59 +259,7 @@ impl Ear {
             return;
         }
         self.model = Model::Comes(0.);
-        let far = Arc::new(AtomicU32::new(0));
-        let loads = cx.background_spawn({
-            let far = far.clone();
-            async move {
-                model::get(|p| {
-                    far.store(p.to_bits(), Ordering::Relaxed);
-                    // nobody waits for it any more
-                    Arc::strong_count(&far) > 1
-                })
-            }
-        });
-        let shows = cx.spawn(async move |this, cx| {
-            let tells = async {
-                loop {
-                    cx.background_executor()
-                        .timer(Duration::from_millis(200))
-                        .await;
-                    let p = f32::from_bits(far.load(Ordering::Relaxed));
-                    let still = this.update(cx, |e: &mut Self, cx| {
-                        e.model = Model::Comes(p);
-                        cx.notify()
-                    });
-                    if still.is_err() {
-                        break;
-                    }
-                }
-            };
-            let done = futures_lite::future::or(async { Some(loads.await) }, async {
-                tells.await;
-                None
-            })
-            .await;
-            this.update(cx, |e, cx| {
-                e.model = match done {
-                    Some(Err(why)) => Model::Failed(why),
-                    _ => Model::Here,
-                };
-                cx.notify()
-            })
-            .ok();
-        });
-        self.loads = Some(shows);
+        self.loads = Some(comes(|on| model::get(on), |e, m| e.model = m, cx));
         cx.notify()
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn a_whisper_is_seen() {
-        assert_eq!(high(0.), 0.);
-        assert!(high(0.01) > 0.09 && high(0.1) > 0.3);
-        assert_eq!(high(0.9), 1.);
     }
 }

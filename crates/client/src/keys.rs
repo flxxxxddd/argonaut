@@ -80,11 +80,13 @@ pub static ALL: &[Action] = &[
     on("writing", "effort", "bulb", "main-shift-e", "how hard it thinks", "reasoning effort усилие думает"),
     on("writing", "free", "flame", "main-shift-f", "free mode, and back", "yolo skip permissions свободный режим"),
     on("writing", "speak", "microphone", "alt-v", "speak, and again to write it down", "dictate voice голос диктовка"),
+    on("writing", "talk", "headphones", "alt-shift-v", "talk without hands, it answers aloud", "voice conversation hands free call разговор без рук голосом звонок"),
 
     on("answers", "allow", "check", "main-enter", "allow what it asks for", "approve yes разрешить"),
     on("answers", "deny", "x", "main-backspace", "deny it", "refuse no отклонить запретить"),
     on("answers", "stop", "player-stop", "main-.", "stop the answer", "cancel стоп остановить"),
     on("answers", "retry", "refresh", "main-shift-r", "write the last answer anew", "regenerate заново"),
+    on("answers", "read", "volume", "alt-r", "read the last answer aloud, and be silent", "speak listen voice tts озвучить вслух читать голосом"),
 
     on("window", "tiles", "apps", "main-o main-shift-o", "all chats at once", "overview mission control tiles обзор плитки все чаты"),
     on("window", "usage", "gauge", "main-u main-shift-u", "what was used: tokens, money, days", "usage cost spending statistics расходы статистика токены деньги лимит"),
