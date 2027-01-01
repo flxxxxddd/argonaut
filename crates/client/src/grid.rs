@@ -411,9 +411,8 @@ impl Grid {
             })
             .collect()
     }
-    /// The same ones, as they stood before. Nothing changes when it is not about them.
-    pub fn resize(&mut self, was: &Value) {
-        let all: Vec<Seat> = self.seats().collect();
+    /// The same ones in this order, as they stood before. Nothing changes when it is not about them.
+    pub fn resize(&mut self, was: &Value, all: &[Seat]) {
         let mut seats = all.iter();
         let fine = |v: &Value| {
             v.as_f64()
@@ -570,7 +569,8 @@ mod tests {
         g.pull(0, None, 300., 700.);
         let kept = g.sizes();
         let mut new = three();
-        new.resize(&kept);
+        let all: Vec<_> = new.seats().collect();
+        new.resize(&kept, &all);
         assert_eq!(said(&new), "1 | 2/3");
         assert_eq!(new.sizes(), kept);
         for bad in [
@@ -579,7 +579,7 @@ mod tests {
             json!([[1, [1, 1, 1, 1]]]),
             json!([[-1, [1, 1, 1]]]),
         ] {
-            new.resize(&bad);
+            new.resize(&bad, &all);
             assert_eq!(new.sizes(), kept, "{bad}")
         }
     }

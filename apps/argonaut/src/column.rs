@@ -7,7 +7,7 @@ use std::{
 
 use argonaut_client::{
     Shared, Talk, TalkId,
-    protocol::{Command, Text},
+    protocol::{Command, Role, Text},
     slash::Slash,
 };
 use argonaut_ui::{area::Area, area::AreaEvent, motion::Ease, motion::key, prose::prose, *};
@@ -26,7 +26,7 @@ use crate::{
         lag::{Lag, MOST, lagging},
         rows::{Is, Row, RowKey},
     },
-    terminal::Terminal,
+    terminal::{Terminal, Whose},
     voice::Ear,
 };
 
@@ -208,7 +208,7 @@ impl Column {
         let want: Vec<_> = self
             .rows
             .iter()
-            .filter(|r| r.is == Is::Step && self.opened.contains(&(r.key(), "step")))
+            .filter(|r| r.is == Is::Step && self.opens(r))
             .map(Row::key)
             .collect();
         for k in want {
@@ -229,20 +229,23 @@ impl Column {
     }
     fn follow_terminals(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(t) = self.talk(cx) else { return };
+        // what the user has started themselves may run on further up
         let live: Vec<_> = t
             .messages
             .iter()
             .rev()
-            .take(2)
-            .flat_map(|m| &m.parts)
+            .enumerate()
+            .filter(|(i, m)| *i < 2 || m.role == Role::User)
+            .flat_map(|(_, m)| &m.parts)
             .filter(|p| p.terminal && p.state == argonaut_client::protocol::State::Running)
             .map(|p| p.id.clone())
             .collect();
         self.terminals.retain(|id, _| live.contains(id));
         for id in live {
             if !self.terminals.contains_key(&id) {
-                let to = self.hands(cx);
-                let term = cx.new(|cx| Terminal::new(id.clone(), to, window, cx));
+                let (whose, host) = (Whose::Step(self.id), self.host.clone());
+                let (step, page) = (id.clone(), self.page.clone());
+                let term = cx.new(|cx| Terminal::new(whose, step, host, page, window, cx));
                 self.terminals.insert(id, term);
             }
         }
@@ -254,7 +257,7 @@ impl Column {
     fn tick(&mut self, cx: &mut Context<Self>) {
         let host = self.host.read(cx);
         let busy = host.desk.talk(self.id).is_some_and(|t| t.busy(&host.desk));
-        if !busy {
+        if !busy && self.terminals.is_empty() {
             self.clock = None
         } else if self.clock.is_none() {
             self.clock = Some(cx.spawn(async move |this, cx| {
@@ -291,6 +294,15 @@ impl Column {
             let name = c.name;
             return self.page(window, cx, move |p, w, cx| p.command(name, &rest, w, cx));
         }
+        if let Some(command) = self.by_hand(&text, cx) {
+            if self.act(cx, |t, d, now| t.by_hand(&command, d, now)) == Some(true) {
+                self.foot.forget_history();
+                self.foot.flown = Some(motion::now());
+                self.follow_draft(cx);
+                self.stick()
+            }
+            return cx.notify();
+        }
         // two of them are one that is meant
         let words = if text.starts_with("//") {
             text[1..].to_owned()
@@ -304,6 +316,12 @@ impl Column {
             self.stick()
         }
         cx.notify()
+    }
+    /// A line that is run as it is: an exclamation mark, and the command.
+    pub fn by_hand(&self, text: &str, cx: &App) -> Option<String> {
+        let desk = &self.host.read(cx).desk;
+        let command = text.strip_prefix('!').filter(|_| desk.shells_too)?;
+        Some(command.trim().to_owned())
     }
     pub fn retry(&mut self, id: &Text, cx: &mut Context<Self>) {
         self.stick();
@@ -392,6 +410,10 @@ impl Column {
             self.want(&k.0, cx)
         }
         cx.notify()
+    }
+    /// What the user has run is there to be read, what the agent does is not.
+    fn opens(&self, r: &Row) -> bool {
+        self.opened.contains(&(r.key(), "step")) != r.mine()
     }
     fn want(&mut self, k: &RowKey, cx: &mut Context<Self>) {
         let Some(p) = self
@@ -543,7 +565,7 @@ impl Column {
             Is::Step => {
                 let id = r.part.as_ref().map(|p| p.id.clone()).unwrap_or_default();
                 let v = talk::step::StepView {
-                    opened: is_open("step"),
+                    opened: self.opens(&r),
                     whole: t.details.get(&id).cloned(),
                     terminal: self.terminals.get(&id).cloned(),
                 };

@@ -155,6 +155,10 @@ impl Area {
     pub fn text(&self) -> &str {
         &self.text
     }
+    /// It is written as in a terminal from now on.
+    pub fn types(&mut self, mono: bool) {
+        self.mono = mono
+    }
     pub fn hint(&mut self, hint: impl Into<SharedString>) {
         self.hint = hint.into()
     }

@@ -8,6 +8,7 @@ pub mod composer;
 pub mod dock;
 mod floor;
 mod frame;
+mod glass;
 pub mod hands;
 mod head;
 pub mod host;

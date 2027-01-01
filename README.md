@@ -22,6 +22,8 @@ brings the hands, and keeps them on a leash you hold.
   more is a question of its own, each time.
 - **Asks nothing, if you want so.** In free mode the edits and commands of a chat just go, and nothing gets out of the
   project.
+- **Has a terminal for you too.** `!` before a line runs it at once, and a shell stands under or beside the chat. The agent
+  sees what came out when you want it to.
 - **Plans and asks.** In plan mode nothing changes until you have approved the plan. Questions come as cards, one at a time.
 - **Shares the work.** Helpers read side by side, or change a copy of the project. You take their changes or throw them away.
 - **Reads the web**, through the server of the model or a SearXNG of your own.

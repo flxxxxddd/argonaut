@@ -87,6 +87,14 @@ fn digest(messages: &[V], keep: &str, user: usize, reply: usize) -> String {
     let mut out = HEAD.to_owned() + &firm(messages, keep);
     for m in messages {
         let id = s(&m["id"]);
+        if let Some(p) = chats::by_hand(m) {
+            out += &format!(
+                "\n\n## The user ran by hand, message {id}\n`{}`: exit code {}",
+                cut(s(&p["command"]), user / 4, 40, ""),
+                p["code"]
+            );
+            continue;
+        }
         if m["role"] == "user" {
             out += &format!(
                 "\n\n## User, message {id}\n{}",

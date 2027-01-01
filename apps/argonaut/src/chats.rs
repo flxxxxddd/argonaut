@@ -528,7 +528,7 @@ impl Chats {
 impl Render for Chats {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let l = look(cx);
-        let beside = self.host.read(cx).desk.talks.len() < argonaut_client::MOST;
+        let beside = !self.host.read(cx).desk.full();
         let searching = !self.was.1.is_empty();
         let nothing = self.list.lines.is_empty() && (searching || self.host.read(cx).met);
         // the list is drawn with what all of this knows

@@ -1,4 +1,4 @@
-//! One command in a real terminal, chosen by the user for this one step.
+//! Commands in real terminals: one step of the agent the user has chosen it for, and what the user runs by hand.
 //! The screen is kept as cells: control sequences change it and reach nothing else.
 use crate::*;
 use nix::{
@@ -9,10 +9,12 @@ use nix::{
 };
 use std::{
     collections::{HashMap, HashSet},
+    ffi::OsString,
     fs::File,
     io::{Read, Seek, Write},
     num::NonZero,
     os::fd::{AsFd, AsRawFd},
+    path::Path,
     process::Stdio,
     sync::{Arc, Mutex},
     time::{Duration, Instant},
@@ -33,9 +35,45 @@ struct History {
     pending: String,
     bytes: usize,
     cut: bool,
+    /// what the program calls itself
+    title: String,
+    /// what it has asked its terminal, and gets with the keys
+    answers: Vec<u8>,
 }
 const SPOOL_LIMIT: usize = 4 * 1024 * 1024;
 impl vt100::Callbacks for History {
+    fn set_window_title(&mut self, _: &mut vt100::Screen, title: &[u8]) {
+        let title = String::from_utf8_lossy(title);
+        self.title = title
+            .chars()
+            .filter(|c| !c.is_control())
+            .take(120)
+            .collect()
+    }
+    /// Who is there, and where the cursor stands. A shell waits for that before its first line.
+    fn unhandled_csi(
+        &mut self,
+        screen: &mut vt100::Screen,
+        i: Option<u8>,
+        _: Option<u8>,
+        params: &[&[u16]],
+        c: char,
+    ) {
+        let n = params.first().and_then(|p| p.first()).copied().unwrap_or(0);
+        let text = match (i, c, n) {
+            (None, 'c', 0) => "\x1b[?62;22c".into(),
+            (Some(b'>'), 'c', 0) => "\x1b[>0;0;0c".into(),
+            (None, 'n', 5) => "\x1b[0n".into(),
+            (None, 'n', 6) => {
+                let (r, c) = screen.cursor_position();
+                format!("\x1b[{};{}R", r + 1, c + 1)
+            }
+            _ => return,
+        };
+        if self.answers.len() < 1000 {
+            self.answers.extend(text.bytes())
+        }
+    }
     fn on_scroll(&mut self, row: vt100::capture::RowContents<'_>, alternate: bool) {
         if alternate {
             return;
@@ -64,6 +102,22 @@ struct Live {
     keys: mpsc::Sender<Vec<u8>>,
     parser: Parser,
     seq: u64,
+    /// of a shell of the user: it goes from folder to folder
+    walks: Option<u32>,
+    shut: Arc<tokio::sync::Notify>,
+}
+/// What runs in a terminal, and how.
+pub struct Start<'a> {
+    pub chat: &'a str,
+    pub step: &'a str,
+    pub words: Vec<OsString>,
+    pub at: &'a Path,
+    pub fenced: bool,
+    /// Started by the user: with all of their environment, and for as long as they like.
+    pub own: bool,
+    /// Its text is wanted when it is over.
+    pub told: bool,
+    pub size: (u16, u16),
 }
 /// The running terminals, shared by the owner loop and the runs.
 #[derive(Clone, Default)]
@@ -157,6 +211,9 @@ fn lines(screen: &vt100::Screen) -> Vec<V> {
 impl Live {
     fn show(&mut self, step: &str, requested: Option<u64>) -> V {
         self.seq += 1;
+        if let Some(at) = self.walks.and_then(argonaut_platform::user::folder) {
+            self.cwd = at.to_string_lossy().into_owned()
+        }
         let (screen, history) = self.parser.screen_and_callbacks_mut();
         let (rows, cols) = area(screen);
         let first = history.first;
@@ -181,7 +238,8 @@ impl Live {
             "chat":self.chat,"step":step,"seq":self.seq,"cols":cols,"rows":rows,
             "cwd":self.cwd,"elapsed":self.started.elapsed().as_secs(),
             "first":first,"bottom":bottom,"end":end,"top":top,"requested":requested,
-            "alternate":screen.alternate_screen(),"cursor":cursor,"lines":page
+            "alternate":screen.alternate_screen(),"cursor":cursor,"lines":page,
+            "title":history.title,"arrows":screen.application_cursor(),"pastes":screen.bracketed_paste()
         }})
     }
 }
@@ -203,6 +261,36 @@ impl Board {
             .live
             .get_mut(step)
             .map(|l| l.show(step, top))
+    }
+    /// The last rows as text, for the model. Keys in it are hidden.
+    pub fn text(&self, step: &str, most: u64) -> Option<String> {
+        self.0
+            .lock()
+            .unwrap()
+            .live
+            .get_mut(step)
+            .map(|l| recent(&mut l.parser, most))
+    }
+    pub fn there(&self, step: &str) -> bool {
+        self.0.lock().unwrap().live.contains_key(step)
+    }
+    /// How many of them belong to this chat; those of no chat have an empty name.
+    pub fn count(&self, chat: &str) -> usize {
+        let inner = self.0.lock().unwrap();
+        inner.live.values().filter(|l| l.chat == chat).count()
+    }
+    /// It is told to end, and is not asked twice.
+    pub fn shut(&self, step: &str) {
+        if let Some(l) = self.0.lock().unwrap().live.get(step) {
+            l.shut.notify_one()
+        }
+    }
+    /// What the user still runs in a chat that goes.
+    pub fn leave(&self, chat: &str) {
+        let inner = self.0.lock().unwrap();
+        for l in inner.live.values().filter(|l| l.chat == chat) {
+            l.shut.notify_one()
+        }
     }
     /// Keys of the user. They go to the command and nowhere else.
     pub fn input(&self, step: &str, data: &str) -> Result<(), String> {
@@ -256,20 +344,42 @@ impl Board {
         live.parser.set_size(cells(rows), cells(cols));
         Some(live.show(step, None))
     }
-    /// Run it. The text for the model is what the screen has shown, without styles.
+    /// A step of the agent.
     pub async fn run(
         &self,
         chat: &str,
         job: &tools::Job,
-        at: &std::path::Path,
+        at: &Path,
         events: mpsc::Sender<V>,
     ) -> std::io::Result<(i32, String)> {
-        let step = s(&job.part["id"]);
-        let fenced = job.room.is_some();
+        let mut words = match &job.room {
+            Some(room) => room.argv(true)?,
+            None => vec![],
+        };
+        words.extend(["bash".into(), "-c".into(), s(&job.part["command"]).into()]);
+        let start = Start {
+            chat,
+            step: s(&job.part["id"]),
+            words,
+            at,
+            fenced: job.room.is_some(),
+            own: false,
+            told: true,
+            size: (90, 24),
+        };
+        self.start(start, events).await
+    }
+    /// Until it is over. The text for the model is what the screen has shown, without styles.
+    pub async fn start(
+        &self,
+        how: Start<'_>,
+        events: mpsc::Sender<V>,
+    ) -> std::io::Result<(i32, String)> {
+        let (step, at, fenced, own) = (how.step, how.at, how.fenced, how.own);
         let around = fenced && argonaut_platform::fence::AROUND;
         let size = Winsize {
-            ws_row: 24,
-            ws_col: 90,
+            ws_row: how.size.1.clamp(5, 200),
+            ws_col: how.size.0.clamp(20, 400),
             ws_xpixel: 0,
             ws_ypixel: 0,
         };
@@ -280,14 +390,14 @@ impl Board {
                 nix::fcntl::FcntlArg::F_SETFD(nix::fcntl::FdFlag::FD_CLOEXEC),
             )?;
         }
-        let mut words = match &job.room {
-            Some(room) => room.argv(true)?,
-            None => vec![],
-        };
-        words.extend(["bash".into(), "-c".into(), s(&job.part["command"]).into()]);
-        let mut cmd = tokio::process::Command::new(&words[0]);
-        tools::clean(&mut cmd);
-        cmd.args(&words[1..])
+        let mut cmd = tokio::process::Command::new(&how.words[0]);
+        if own {
+            cmd.env("COLORTERM", "truecolor")
+                .env("TERM_PROGRAM", "argonaut");
+        } else {
+            tools::clean(&mut cmd)
+        }
+        cmd.args(&how.words[1..])
             .env("TERM", "xterm-256color")
             .current_dir(at)
             .stdin(Stdio::from(pty.slave.try_clone()?))
@@ -328,16 +438,22 @@ impl Board {
         };
         let master = File::from(pty.master);
         let mut reader = master.try_clone()?;
+        let shut = Arc::new(tokio::sync::Notify::new());
+        let mut parser = parser(size.ws_row, size.ws_col);
+        // what nobody will read is not kept
+        parser.callbacks_mut().cut = !how.told;
         self.0.lock().unwrap().live.insert(
             step.into(),
             Live {
-                chat: chat.into(),
+                chat: how.chat.into(),
                 cwd: at.to_string_lossy().into_owned(),
                 started: Instant::now(),
                 keys: Self::writer(master.try_clone()?),
                 master,
-                parser: parser(size.ws_row, size.ws_col),
+                parser,
                 seq: 0,
+                walks: child.id().filter(|_| own),
+                shut: shut.clone(),
             },
         );
         let (tx, mut rx) = mpsc::channel::<Vec<u8>>(64);
@@ -358,15 +474,19 @@ impl Board {
                 }
             }
         });
-        let deadline = tokio::time::Instant::now() + Duration::from_secs(HOUR);
+        let now = tokio::time::Instant::now();
+        let deadline = now + Duration::from_secs(HOUR);
         // Anonymous, private and automatically removed even on cancellation.
         let mut spool = tempfile::spooled_tempfile(64 * 1024);
         let mut code = None;
-        let mut fresh = true;
-        let mut tick = tokio::time::interval(Duration::from_millis(60));
+        // The first letter after a pause is there at once, a flood comes sixteen times a second.
+        const PACE: Duration = Duration::from_millis(60);
+        let mut due = Some(now);
+        let mut shown = now;
+        let mut tick = tokio::time::interval(PACE);
         tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         let mut closed = false;
-        let mut last = tokio::time::Instant::now();
+        let mut last = now;
         while !closed || code.is_none() {
             tokio::select! {
                 got = rx.recv(), if !closed => match got {
@@ -375,11 +495,16 @@ impl Board {
                             let mut inner = self.0.lock().unwrap();
                             let Some(live) = inner.live.get_mut(step) else { break };
                             live.parser.process(&data);
-                            std::mem::take(&mut live.parser.callbacks_mut().pending)
+                            let history = live.parser.callbacks_mut();
+                            let answers = std::mem::take(&mut history.answers);
+                            if !answers.is_empty() {
+                                let _ = live.keys.try_send(answers);
+                            }
+                            std::mem::take(&mut history.pending)
                         };
                         spool.write_all(pending.as_bytes())?;
-                        fresh = true;
                         last = tokio::time::Instant::now();
+                        due = due.or(Some((shown + PACE).max(last + Duration::from_millis(3))));
                     }
                     None => closed = true,
                 },
@@ -387,15 +512,31 @@ impl Board {
                     code = Some(status?.code().unwrap_or(-1));
                     last = tokio::time::Instant::now();
                 }
-                _ = tick.tick() => {
-                    if std::mem::take(&mut fresh) && let Some(v) = self.show(step) {
+                _ = tokio::time::sleep_until(due.unwrap_or(deadline)), if due.is_some() => {
+                    shown = tokio::time::Instant::now();
+                    due = None;
+                    if let Some(v) = self.show(step)
                         // A slow window gets the next screen, not a queue of old ones.
-                        fresh = matches!(events.try_send(v), Err(mpsc::error::TrySendError::Full(_)));
+                        && matches!(events.try_send(v), Err(mpsc::error::TrySendError::Full(_)))
+                    {
+                        due = Some(shown + PACE)
                     }
+                }
+                _ = shut.notified() => {
+                    // What it has started hears of it from the shell, and from the terminal that goes.
+                    if let Some(id) = guard.group {
+                        let _ = killpg(Pid::from_raw(id as i32), Signal::SIGHUP);
+                        let _ = killpg(Pid::from_raw(id as i32), Signal::SIGCONT);
+                    }
+                    let end = tokio::time::timeout(Duration::from_millis(700), child.wait()).await;
+                    code = Some(end.ok().and_then(Result::ok).and_then(|s| s.code()).unwrap_or(-1));
+                    break
+                }
+                _ = tick.tick() => {
                     // The command is over; something it left behind may keep the terminal open.
                     if code.is_some() && last.elapsed() > Duration::from_millis(300) { break }
                 }
-                _ = tokio::time::sleep_until(deadline) => {
+                _ = tokio::time::sleep_until(deadline), if !own => {
                     code = Some(124);
                     break
                 }
@@ -406,7 +547,7 @@ impl Board {
         }
         let live = self.0.lock().unwrap().live.remove(step);
         drop(guard);
-        let mut text = if let Some(mut live) = live {
+        let mut text = if let Some(mut live) = live.filter(|_| how.told) {
             tokio::task::spawn_blocking(move || {
                 spool.rewind()?;
                 let mut prefix = String::new();
@@ -449,6 +590,36 @@ fn plain(parser: &mut Parser, mut capture: String) -> String {
     let tail: String = text.chars().skip(n - 8000).collect();
     format!("{head}\n[... {n} characters in all, the middle is left out ...]\n{tail}")
 }
+/// The end of what is there, for a look at it while it goes on. Of a program that has the whole screen, the screen.
+fn recent(parser: &mut Parser, most: u64) -> String {
+    let screen = parser.screen_mut();
+    let (rows, cols) = area(screen);
+    let all = screen.scrollback_len();
+    let mut out = String::new();
+    let mut left = all.min((most as usize).saturating_sub(rows.into()));
+    loop {
+        screen.set_scrollback(left);
+        // the last page is the screen itself, those above it stop where the next one begins
+        let page = if left == 0 {
+            rows
+        } else {
+            rows.min(left as u16)
+        };
+        for (i, row) in screen.rows(0, cols).take(page.into()).enumerate() {
+            out += &row;
+            if !screen.row_wrapped(i as u16) {
+                out.push('\n')
+            }
+        }
+        if left == 0 {
+            break;
+        }
+        left -= usize::from(page);
+    }
+    screen.set_scrollback(0);
+    let lines: Vec<_> = out.trim().lines().map(str::trim_end).collect();
+    export::redact(&lines.join("\n"))
+}
 struct Guard {
     board: Board,
     step: String,
@@ -484,6 +655,8 @@ mod tests {
                 keys: mpsc::channel(1).0,
                 parser: p,
                 seq: 0,
+                walks: None,
+                shut: Default::default(),
             },
         );
         let page = |top| board.viewport("s", top).unwrap()["terminal"].clone();

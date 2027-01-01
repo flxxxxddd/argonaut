@@ -86,6 +86,47 @@ fn path_of(shell: &str, wait: Duration) -> Option<String> {
         .filter(|p| !p.is_empty())
         .map(str::to_owned)
 }
+/// The shell the user has chosen.
+pub fn shell() -> String {
+    std::env::var("SHELL")
+        .ok()
+        .filter(|s| s.starts_with('/'))
+        .or_else(|| {
+            let own = nix::unistd::User::from_uid(nix::unistd::getuid()).ok()??;
+            Some(own.shell.to_str()?.to_owned())
+        })
+        .filter(|s| std::path::Path::new(s).exists())
+        .unwrap_or("/bin/sh".into())
+}
+/// Where a program of the user stands now.
+pub fn folder(pid: u32) -> Option<std::path::PathBuf> {
+    #[cfg(target_os = "linux")]
+    return std::fs::read_link(format!("/proc/{pid}/cwd")).ok();
+    #[cfg(target_os = "macos")]
+    {
+        use nix::libc;
+        let mut all: libc::proc_vnodepathinfo = unsafe { std::mem::zeroed() };
+        let size = std::mem::size_of::<libc::proc_vnodepathinfo>() as i32;
+        // SAFETY: the place is as large as its size says, and nothing but zeros is a right value of it too.
+        let got = unsafe {
+            libc::proc_pidinfo(
+                pid as i32,
+                libc::PROC_PIDVNODEPATHINFO,
+                0,
+                (&raw mut all).cast(),
+                size,
+            )
+        };
+        if got != size {
+            return None;
+        }
+        let path = all.pvi_cdir.vip_path.as_ptr().cast::<std::ffi::c_char>();
+        // SAFETY: the system ends it with a zero.
+        let path = unsafe { std::ffi::CStr::from_ptr(path) };
+        use std::os::unix::ffi::OsStrExt;
+        (!path.is_empty()).then(|| std::ffi::OsStr::from_bytes(path.to_bytes()).into())
+    }
+}
 /// What to put before a command that needs root. The system asks for the password.
 pub fn root() -> Vec<&'static str> {
     if cfg!(target_os = "macos") {

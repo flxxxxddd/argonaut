@@ -11,7 +11,10 @@ fn short(text: &str, n: usize) -> String {
 }
 pub fn draft(chat: &V) -> String {
     let messages = list(&chat["messages"]);
-    let users: Vec<_> = messages.iter().filter(|m| m["role"] == "user").collect();
+    let users: Vec<_> = messages
+        .iter()
+        .filter(|m| m["role"] == "user" && chats::by_hand(m).is_none())
+        .collect();
     let steps: Vec<_> = messages
         .iter()
         .flat_map(|m| list(&m["parts"]).iter().map(move |p| (s(&m["id"]), p)))

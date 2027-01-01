@@ -198,6 +198,8 @@ impl Owner {
                     }
                 }
                 for name in &with {
+                    let shell = s(name).starts_with("shell:");
+                    let name = if shell { "terminal" } else { s(name) };
                     sources.push(json!({"name":name,"kind":"capture","status":"omitted","reason":"captured only when sent","draft":true}))
                 }
                 before.push(json!({"role":"user","text":text,"files":kept}))

@@ -68,12 +68,27 @@ A `tool` part has a `state`:
 
 `send` while an answer is on its way waits for its turn. With `followup` it goes to the model at the next step.
 
+### By hand
+
+The user can run something without the model. An engine that knows it says `"shells":true` in its `hello`.
+
+`{"do":"shell","chat":…,"command":…}` runs a command in the folder of the chat, and an empty `chat` makes a new one. It is
+a message of the user with a `tool` part of its own, and the model is told what came of it with the next question. While
+an answer is on its way it is not taken.
+
+`{"do":"shell-open","id":…,"at":…,"cols":…,"rows":…}` opens a shell of the user beside the chats; the window gives it a
+hexadecimal `id`. One that is there already is only shown, so a window that comes back says the same again. Its screens
+come as `terminal` with an empty `chat` and the `id` as `step`, and it takes `terminal-input` and `terminal-size` in the
+same way. `ended` says that it is gone. `shell-close` ends it with all that runs in it. A question takes its last screens
+along with `"with":["shell:ID"]`.
+
 ## Everything else
 
 | | Commands |
 |:--|:--|
 | chats | `open` `rename` `pin` `mute` `delete` `wipe` `find` `fork` `project` `trust` `mode` |
 | while it works | `stop` `pause` `resume` `limits` `terminal` `terminal-input` `terminal-size` |
+| by hand | `shell` `shell-open` `shell-close` |
 | what was changed | `changes` `undo` `copies` `export` `handoff` |
 | how much fits | `inspect` `compact` `compact-apply` `compact-undo` `compact-mode` `context-limit` |
 | what it knows | `instructions` `skills` `memory` `profiles` |

@@ -10,7 +10,7 @@ pub fn begin() -> Vec<Value> {
     let model = |id: &str| json!({"id": id});
     vec![
         json!({"engine": 1, "compact": "auto"}),
-        json!({"hello": {"deltas": true, "tools": true, "v": 1}}),
+        json!({"hello": {"deltas": true, "tools": true, "shells": true, "v": 1}}),
         json!({"config": {
             "model": "alias:smart",
             "stars": ["xvii/claude-sonnet-5-6"],
@@ -612,4 +612,71 @@ pub fn busy(tick: usize) -> Vec<Value> {
         shown("b", tick, bars.collect()),
         shown("c", tick, load.collect()),
     ]
+}
+
+/// What the user has run in the chat themselves: it goes on, or it is over.
+pub fn by_hand(runs: bool) -> Vec<Value> {
+    let mut chat = finished();
+    let mut step = tool("h1", "", json!({}), json!({}));
+    step["command"] = "cargo test -p engine".into();
+    step["cwd"] = "/home/me/projects/engine".into();
+    step["terminal"] = true.into();
+    step["began"] = (now() - 3000).into();
+    step["state"] = if runs { "running" } else { "done" }.into();
+    if !runs {
+        step["code"] = 0.into();
+        step["took"] = 4.2.into();
+        step["output"] = "running 3 tests\ntest clock::it_wakes_up ... ok\ntest queue::the_first_is_first ... ok\ntest queue::nothing_is_lost ... ok\n\ntest result: ok. 3 passed; 0 failed".into()
+    }
+    let said = json!({"id": "h0", "role": "user", "at": now(), "text": "", "parts": [step]});
+    chat["dialog"]["messages"]
+        .as_array_mut()
+        .unwrap()
+        .push(said);
+    let mut out = vec![chat];
+    if runs {
+        let green = |name: &str| json!([{"t": format!("test {name} ... ")}, {"t": "ok", "f": 2}]);
+        out.push(json!({"terminal": {"chat": "a", "step": "h1", "seq": 1, "cols": 90, "rows": 24, "elapsed": 3, "cwd": "/home/me/projects/engine",
+            "cursor": [4, 0], "lines": [[{"t": "   Compiling", "f": 10, "s": 1}, {"t": " engine v0.4.0"}], [], [{"t": "running 3 tests"}], green("clock::it_wakes_up")]}}))
+    }
+    out
+}
+/// A shell beside the chats that waits for a line.
+pub fn prompt(id: &str) -> Value {
+    json!({"terminal": {"chat": "", "step": id, "seq": 1, "cols": 90, "rows": 14, "title": "~/projects/engine", "cwd": "/home/me/projects/engine", "pastes": true,
+        "first": 0, "bottom": 40, "top": 40, "end": 54, "cursor": [7, 11], "lines": [
+            [{"t": "engine", "f": 12, "s": 1}, {"t": " on "}, {"t": " main", "f": 13}, {"t": " ❯ ", "f": 2}, {"t": "git status"}],
+            [{"t": "On branch main"}],
+            [{"t": "Changes not staged for commit:"}],
+            [{"t": "\tmodified:   src/queue.rs".replace('\t', "        "), "f": 1}],
+            [{"t": "no changes added to commit (use "}, {"t": "\"git add\"", "s": 2}, {"t": ")"}],
+            [],
+            [{"t": "engine", "f": 12, "s": 1}, {"t": " on "}, {"t": " main", "f": 13}],
+            [{"t": "❯ ", "f": 2}, {"t": "cargo", "f": 4}, {"t": " run"}, {"t": " --release", "f": 8}]]}})
+}
+/// A program that draws all of it: frames, wide letters, the other way round.
+pub fn drawn(id: &str) -> Value {
+    let wide = 46;
+    let edge = |a: &str, z: &str| json!([{"t": format!("{a}{}{z}", "─".repeat(wide)), "f": 6}]);
+    let row = |text: &str, more: Value| {
+        let long = text
+            .chars()
+            .map(|c| if c > '\u{2fff}' { 2 } else { 1 })
+            .sum::<usize>();
+        let mut inside = json!({"t": format!(" {text}{}", " ".repeat(wide - 1 - long))});
+        for (k, v) in more.as_object().unwrap() {
+            inside[k] = v.clone()
+        }
+        json!([{"t": "│", "f": 6}, inside, {"t": "│", "f": 6}])
+    };
+    json!({"terminal": {"chat": "", "step": id, "seq": 2, "cols": 90, "rows": 14, "title": "htop", "cwd": "/home/me/projects/engine", "alternate": true, "arrows": true,
+        "lines": [
+            edge("┌", "┐"),
+            row("PID  CPU  MEM  COMMAND", json!({"s": 1})),
+            edge("├", "┤"),
+            row("412  31%  2.1  engine serve", json!({"s": 4})),
+            row("977   4%  0.8  日本語の名前", json!({})),
+            row("1204  1%  0.2  кириллица", json!({"b": "#3b4261"})),
+            edge("└", "┘"),
+            [{"t": "F1", "s": 1}, {"t": "Help ", "f": 0, "b": 6}, {"t": "F9", "s": 1}, {"t": "Kill ", "f": 0, "b": 6}]]}})
 }

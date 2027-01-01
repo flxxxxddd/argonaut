@@ -33,8 +33,8 @@ pub struct Foot {
     pub dismissed: bool,
     /// when something was sent, for the arrow that flies away
     pub flown: Option<std::time::Instant>,
-    /// the last mode with a colour of its own
-    marked: Mode,
+    /// the last way with a colour of its own
+    marked: Way,
     _hears: Subscription,
 }
 impl Foot {
@@ -52,7 +52,7 @@ impl Foot {
             at: 0,
             dismissed: false,
             flown: None,
-            marked: Mode::Plan,
+            marked: Way::Mode(Mode::Plan),
             _hears: hears,
         }
     }
@@ -72,6 +72,27 @@ pub fn mode_icon(m: Mode) -> &'static str {
     }
 }
 
+/// What becomes of what is written.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Way {
+    Mode(Mode),
+    /// a command that is run as it is
+    Shell,
+}
+impl Way {
+    fn about(self) -> String {
+        match self {
+            Way::Mode(m) => format!("{} mode", m.word()),
+            Way::Shell => "terminal · it runs at once".into(),
+        }
+    }
+    fn look(self, l: &Look) -> (&'static str, Hsla, Hsla) {
+        match self {
+            Way::Mode(m) => way(m, l),
+            Way::Shell => ("terminal-2", l.fg, l.bg.alpha(1.)),
+        }
+    }
+}
 /// The sign of a mode, its colour, and what is written on that colour.
 pub fn way(m: Mode, l: &Look) -> (&'static str, Hsla, Hsla) {
     let (dye, ink) = match m {
@@ -99,6 +120,11 @@ impl Column {
             AreaEvent::Escape => self.page(window, cx, |p, w, cx| p.escape(w, cx)),
             AreaEvent::Turn(by) => {
                 let by = *by;
+                let text = self.foot.area.read(cx).text().to_owned();
+                // no plan is made for a command
+                if by > 0 && self.by_hand(&text, cx).is_some() {
+                    return;
+                }
                 self.page(window, cx, move |p, w, cx| p.tab(by, w, cx))
             }
             AreaEvent::Paste => {
@@ -155,10 +181,15 @@ impl Column {
             return vec![];
         };
         let mut out = vec![];
+        let by_hand = self.host.read(cx).desk.shells_too;
         let queued = t.messages.last().map(|m| m.queued.clone());
         for m in t.messages.iter().chain(queued.iter().flatten()) {
-            if m.role == argonaut_client::protocol::Role::User && !m.text.is_empty() {
-                out.push(m.text.to_string())
+            if m.role == argonaut_client::protocol::Role::User {
+                if !m.text.is_empty() {
+                    out.push(m.text.to_string())
+                }
+                let ran = m.parts.iter().filter(|_| by_hand);
+                out.extend(ran.map(|p| format!("!{}", p.command)))
             }
             out.extend(
                 m.unsent
@@ -209,11 +240,12 @@ impl Column {
         let (busy, mode) = (t.busy(desk), t.mode);
         let planning = typed && mode == Mode::Plan;
         let free = typed && mode == Mode::Free;
-        let marked = planning || free;
-        if marked {
-            self.foot.marked = mode
-        }
         let text = self.foot.area.read(cx).text().to_owned();
+        let shell = self.by_hand(&text, cx).is_some();
+        let marked = planning || free || shell;
+        if marked {
+            self.foot.marked = if shell { Way::Shell } else { Way::Mode(mode) }
+        }
         let focused = self.foot.area.read(cx).focused(window);
         let full = !text.trim().is_empty() || !t.extra.is_empty() || !t.files.is_empty();
         let empty = t.messages.is_empty();
@@ -252,7 +284,7 @@ impl Column {
         let k = own(&"foot".into(), window);
         let lit = Edge::lit(k, marked, focused);
         // it keeps the colour of the mode that goes until it is gone, and the next one begins with its own
-        let (sign, dye, face) = way(self.foot.marked, &l);
+        let (sign, dye, face) = self.foot.marked.look(&l);
         let mark = match lit.mark > 0. {
             true => motion::dye(key((k, "mode")), dye, 320.),
             false => dye,
@@ -274,6 +306,7 @@ impl Column {
         };
         let most = (crate::frame::room(window).1 * 0.32).clamp(60., 220.);
         self.foot.area.update(cx, |a, _| {
+            a.types(shell);
             a.hint(hint);
             a.most(most)
         });
@@ -303,7 +336,7 @@ impl Column {
                     .text(if broad { mode.word() } else { "" })
                     .base(if shown == "mode" {
                         l.control
-                    } else if marked {
+                    } else if marked && !shell {
                         mark.alpha(0.16)
                     } else {
                         transparent_black()
@@ -409,7 +442,7 @@ impl Column {
         let dye = mix(l.accent, mark, lit.mark);
         let face = if marked { face } else { l.accent_fg };
         let go = send::send(full, busy, dye, face, self.foot.flown, to, window, cx);
-        let name = format!("{} mode", self.foot.marked.word());
+        let name = self.foot.marked.about();
         let gap = 16. + measure(&name, 12., FontWeight::SEMIBOLD, window);
         let gap = motion::go(key((k, "gap")), gap, 260., Ease::Out);
         let round = l.round(24.);

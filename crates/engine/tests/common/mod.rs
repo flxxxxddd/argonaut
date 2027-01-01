@@ -32,6 +32,7 @@ impl Hub {
         let mut child = command
             .env_clear()
             .env("HOME", root)
+            .env("SHELL", "/bin/bash")
             .env("PATH", root.join("bin"))
             .env("XDG_CONFIG_HOME", root.join("cfg"))
             .env("XDG_STATE_HOME", root.join("state"))

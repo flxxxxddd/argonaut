@@ -118,7 +118,18 @@ pub fn render(chat: &V, format: &str, output: bool) -> io::Result<String> {
         serde_json::to_string_pretty(&data)?
     } else {
         let mut out = format!("# {}\n", s(&chat["title"]));
+        let ran = |p: &V| {
+            let mut out = format!("\n````sh\n{}\n````\n{}\n", s(&p["command"]), s(&p["state"]));
+            if output && !s(&p["output"]).is_empty() {
+                out += &format!("\n````\n{}\n````\n", s(&p["output"]))
+            }
+            out
+        };
         for m in list(&chat["messages"]) {
+            if let Some(p) = chats::by_hand(m) {
+                out += &format!("\n## Run by hand\n{}", ran(p));
+                continue;
+            }
             if m["role"] == "user" {
                 out += &format!("\n## Question\n\n{}\n", s(&m["text"]));
                 for f in list(&m["files"]) {
@@ -130,13 +141,7 @@ pub fn render(chat: &V, format: &str, output: bool) -> io::Result<String> {
             for p in list(&m["parts"]) {
                 match s(&p["type"]) {
                     "text" => out += &format!("\n{}\n", s(&p["text"])),
-                    "tool" => {
-                        out +=
-                            &format!("\n````sh\n{}\n````\n{}\n", s(&p["command"]), s(&p["state"]));
-                        if output && !s(&p["output"]).is_empty() {
-                            out += &format!("\n````\n{}\n````\n", s(&p["output"]))
-                        }
-                    }
+                    "tool" => out += &ran(p),
                     _ => {}
                 }
             }

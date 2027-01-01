@@ -118,6 +118,10 @@ fn interrupted(m: &mut V, runs: &Path) {
         }
     }
 }
+/// The command of a message that is one the user has run by hand.
+pub fn by_hand(m: &V) -> Option<&V> {
+    (m["role"] == "user").then(|| list(&m["parts"]).first())?
+}
 pub fn preview(m: &V) -> V {
     let mut view = V::Object(
         m.as_object()
@@ -149,9 +153,11 @@ pub fn preview(m: &V) -> V {
     };
     if m.get("parts").is_some() {
         let parts=list(&m["parts"]).iter().map(|p| {
-            if p["type"]=="tool" && !card(p) && p["state"]=="done" && !s(&p["id"]).is_empty(){
+            // what the user has run is there to be read
+            let short = by_hand(m).is_some() && s(&p["output"]).len() < 8000;
+            if p["type"]=="tool" && !short && !card(p) && p["state"]=="done" && !s(&p["id"]).is_empty(){
                 let mut v=json!({"type":"tool","id":p["id"],"state":"done","lazy":!s(&p["output"]).is_empty() || p.get("diff").is_some(),"command":s(&p["command"]),"args":p["args"].as_object().is_some_and(|a|!a.is_empty()),"why":s(&p["why"]),"code":p["code"],"root":p["root"]==true});
-                for key in ["name","change","fact","links","page","stepId","attempt","at","took"] {
+                for key in ["name","change","fact","links","page","stepId","attempt","at","took","cwd"] {
                     if let Some(value)=p.get(key){v[key]=value.clone();}
                 }
                 v
@@ -250,6 +256,16 @@ impl Chats {
             for m in c["messages"].as_array_mut().unwrap() {
                 if m["role"] == "assistant" && m.get("took").is_none() {
                     interrupted(m, &state.join("runs"));
+                    dirty = true
+                } else if let Some(p) = by_hand(m).filter(|p| p["state"] == "running") {
+                    let text = format!(
+                        "The user has run `{}` by hand. It was stopped: argonaut has started anew.",
+                        s(&p["command"])
+                    );
+                    if list(&m["context"]).is_empty() {
+                        m["context"] = json!([{"name":"command","text":text}])
+                    }
+                    m["parts"][0]["state"] = json!("stopped");
                     dirty = true
                 }
             }

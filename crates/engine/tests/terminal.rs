@@ -154,3 +154,130 @@ fn ordinary_output_is_seen_while_it_grows() {
         .unwrap();
     assert_eq!(done["took"], 1);
 }
+/// The last message of the file of the chat.
+fn last(server: &Server) -> V {
+    let file = server.root.path().join("state/argonaut/chats/aa.json");
+    let chat: V = serde_json::from_str(&std::fs::read_to_string(file).unwrap()).unwrap();
+    list(&chat["messages"]).last().unwrap().clone()
+}
+#[test]
+fn a_command_by_hand_is_run_at_once_and_told_with_the_next_question() {
+    let server = Server::new("anthropic");
+    real(&server);
+    let mut h = server.hub();
+    h.send(json!({"do":"hello","tools":true}));
+    h.wait("hello");
+    h.send(json!({"do":"shell","chat":"aa","command":"echo tok''en=private-value; echo hand made; exit 3"}));
+    let part = loop {
+        let m = h.wait("sync")["messages"][0].clone();
+        assert_eq!(m["role"], "user");
+        if m["parts"][0]["state"] == "done" {
+            break m["parts"][0].clone();
+        }
+    };
+    assert_eq!(part["code"], 3);
+    assert!(s(&part["output"]).ends_with("hand made"));
+    // nobody has asked a model
+    assert!(server.rx.try_recv().is_err());
+    assert!(
+        !last(&server)["parts"][0]["output"]
+            .to_string()
+            .contains("private-value")
+    );
+    assert!(
+        !last(&server)["context"]
+            .to_string()
+            .contains("output=private")
+    );
+    server.json(answer("ok"));
+    h.send(json!({"do":"send","chat":"aa","text":"and now?"}));
+    let body = server.sent();
+    let first = list(&body["messages"])[0].to_string();
+    assert!(first.contains("by hand") && !first.contains("exit code 3\\nexit code"));
+    assert!(first.contains("exit code 3") && first.contains("hand made"));
+    while h.wait("message")["message"]["took"].is_null() {}
+
+    // What still runs is told as far as it has come, and that stays so.
+    h.send(json!({"do":"shell","chat":"aa","command":"echo half; read x; echo who''le"}));
+    let step = h.wait("sync")["messages"][3]["parts"][0]["id"].clone();
+    until(&h, "half");
+    server.json(answer("ok"));
+    h.send(json!({"do":"send","chat":"aa","text":"see it?"}));
+    let body = server.sent()["messages"].to_string();
+    assert!(body.contains("It still runs") && body.contains("half") && !body.contains("whole"));
+    while h.wait("message")["message"]["took"].is_null() {}
+    h.send(json!({"do":"terminal-input","chat":"aa","step":step,"data":"x\r"}));
+    while h.wait("sync")["messages"][3]["parts"][0]["state"] != "done" {}
+    server.json(answer("ok"));
+    h.send(json!({"do":"send","chat":"aa","text":"again"}));
+    let body = server.sent()["messages"].to_string();
+    assert!(body.contains("It still runs") && !body.contains("whole"));
+    while h.wait("message")["message"]["took"].is_null() {}
+
+    // The first word of a new chat may be a command, and it goes with its chat.
+    h.send(json!({"do":"shell","chat":"","command":"sleep 30; echo late > \"$HOME/late\""}));
+    let d = h.wait("dialog");
+    assert!(s(&d["title"]).is_empty() && d["messages"][0]["parts"][0]["state"] == "running");
+    h.send(json!({"do":"delete","chat":d["id"]}));
+    let step = &d["messages"][0]["parts"][0]["id"];
+    h.send(json!({"do":"terminal","chat":d["id"],"step":step}));
+    while h.wait("terminal")["ended"] != true {
+        h.send(json!({"do":"terminal","chat":d["id"],"step":step}));
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+#[test]
+fn a_shell_beside_the_chats_stays_and_is_given_along() {
+    let server = Server::new("anthropic");
+    real(&server);
+    let mut h = server.hub();
+    h.send(json!({"do":"hello","tools":true}));
+    h.wait("hello");
+    let at = server.root.path().join("cfg");
+    h.send(json!({"do":"shell-open","id":"ab","at":at,"cols":70,"rows":12}));
+    let first = h.wait("terminal");
+    assert_eq!((&first["cols"], &first["rows"]), (&json!(70), &json!(12)));
+    assert_eq!(first["chat"], "");
+    let say = |h: &mut Hub, text: &str| {
+        h.send(json!({"do":"terminal-input","chat":"","step":"ab","data":text}))
+    };
+    // it is asked who it is, and answers; it has a name, and goes from folder to folder
+    say(
+        &mut h,
+        "printf '\\033[c'; read -r -s -d c who; cd /usr; echo \"is ${who#*[}\"; printf '\\033]2;own name\\007'; read x\r",
+    );
+    let v = loop {
+        let v = until(&h, "is ?62;22");
+        if v["title"] == "own name" {
+            break v;
+        }
+    };
+    assert_eq!(
+        (&v["title"], &v["cwd"]),
+        (&json!("own name"), &json!("/usr"))
+    );
+    // the window comes back
+    h.send(json!({"do":"shell-open","id":"ab","at":at,"cols":70,"rows":12}));
+    until(&h, "is ?62;22");
+    server.json(answer("ok"));
+    h.send(json!({"do":"send","chat":"aa","text":"look","with":["shell:ab"]}));
+    let body = server.sent()["messages"].to_string();
+    assert!(body.contains("terminal the user has open") && body.contains("is ?62;22"));
+    while h.wait("message")["message"]["took"].is_null() {}
+    say(&mut h, "\rsleep 50 & echo pid $! end\r");
+    let v = until(&h, " end");
+    let text = screen(&v);
+    let pid = text
+        .split("pid ")
+        .last()
+        .unwrap()
+        .split(' ')
+        .next()
+        .unwrap();
+    let pid: i32 = pid.parse().unwrap();
+    h.send(json!({"do":"shell-close","id":"ab"}));
+    while h.wait("terminal")["ended"] != true {}
+    std::thread::sleep(Duration::from_millis(300));
+    let there = nix::sys::signal::kill(nix::unistd::Pid::from_raw(pid), None);
+    assert!(there.is_err(), "what it had started is gone with it");
+}

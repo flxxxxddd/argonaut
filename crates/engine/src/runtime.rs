@@ -9,6 +9,7 @@ mod queue;
 mod run;
 mod search;
 mod servers;
+mod shell;
 mod short;
 mod turn;
 mod view;
@@ -44,6 +45,7 @@ enum Event {
     Verified(checks::Verified),
     Title(String, V, String, Option<accounting::Entry>),
     Turn(turn::Update),
+    ByHand(shell::Over),
     Prepared(V, String, u64, Result<V, String>),
     Pasted(V),
     Account(V, xvii::Update, bool),
@@ -291,7 +293,7 @@ impl Owner {
         if c["do"] == "hello" {
             self.deltas = c["deltas"] == true;
             self.typed = c["tools"] == true;
-            let mut hello = json!({"deltas":self.deltas,"tools":self.typed});
+            let mut hello = json!({"deltas":self.deltas,"tools":self.typed,"shells":true});
             if let Some(hub) = protocol::Hub::get() {
                 // One old window decides for all: everyone understands whole messages.
                 self.deltas = hub.deltas(protocol::asker(), self.deltas);
@@ -351,10 +353,15 @@ impl Owner {
                     ),
                     _ => self.board.viewport(step, c["top"].as_u64()),
                 };
+                // a shell beside the chats may be on its way, and says itself when it ends
+                if shown.is_none() && s(&c["chat"]).is_empty() {
+                    return Ok(());
+                }
                 return emit(shown.unwrap_or_else(
                     || json!({"terminal":{"chat":c["chat"],"step":step,"ended":true}}),
                 ));
             }
+            "shell" | "shell-open" | "shell-close" => return self.shell(&c),
             "verify" => return self.verify(&c),
             "hooks" => return self.hooks(&c),
             "instructions" | "skills" | "memory" | "profiles" | "profile-save" | "profile-drop" => {
@@ -602,6 +609,7 @@ pub fn serve(paths: Paths, detached: bool) -> io::Result<()> {
             }
             Event::Title(id, first, title, entry) => owner.named(id, first, title, entry)?,
             Event::Turn(u) => owner.update(u)?,
+            Event::ByHand(o) => owner.by_hand_over(o)?,
             Event::Prepared(c, id, generation, result) => {
                 owner.prepared(c, id, generation, result)?
             }

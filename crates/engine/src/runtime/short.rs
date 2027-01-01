@@ -72,7 +72,10 @@ impl Owner {
         // what a branch has taken along is in the name of its chat already
         let own = c["branched"].as_u64().unwrap_or(0) as usize;
         let own = list(&c["messages"]).get(own..).unwrap_or(&[]);
-        let asked: Vec<&V> = own.iter().filter(|m| m["role"] == "user").collect();
+        let asked: Vec<&V> = own
+            .iter()
+            .filter(|m| m["role"] == "user" && chats::by_hand(m).is_none())
+            .collect();
         let Some(answer) = own.last().filter(|m| m["role"] == "assistant") else {
             return;
         };

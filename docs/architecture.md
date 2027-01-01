@@ -79,9 +79,11 @@ it can be tested without a screen. Around it:
 |:--|:--|
 | `host` | the one who has everything: the desk, the line to the engine, what the window remembers |
 | `page`, `column` | the parts of the window; a column is one chat, and there can be several |
+| `floor` | how chats and terminals stand, and how they are moved; the sizes are in `client::grid` |
 | `chats`, `start`, `head` | the list, the empty page, the title |
 | `composer`, `pane` | the field to write in, and what opens above it: models, effort, context |
-| `talk`, `dock`, `terminal` | the answers, the cards that ask, a command that runs |
+| `talk`, `dock` | the answers, the cards that ask |
+| `terminal`, `glass` | a command that runs or a shell of the user, and how its letters are drawn |
 | `side`, `settings` | the panel beside a chat, and the settings |
 | `voice`, `renew` | speaking, new versions |
 | `run`, `single`, `frame`, `menus` | the program around it: one per user, its edge, the menu of a Mac |

@@ -79,6 +79,19 @@ mod unix {
                 .expect("no window");
             self
         }
+        fn types(&mut self, text: &str) -> &mut Self {
+            for c in text.chars() {
+                self.s.text(c)
+            }
+            self
+        }
+        /// What the window calls the terminal that was opened as this one.
+        fn shell(&mut self, i: usize) -> String {
+            let host = self.host.clone();
+            self.s
+                .cx
+                .update(|cx| host.read(cx).desk.shells[i].id.to_string())
+        }
         /// The list of the chats comes or goes.
         fn list(&mut self) -> &mut Self {
             let (page, w) = (self.page.clone(), self.s.window());
@@ -638,6 +651,39 @@ mod unix {
             s.feed(scenes::writes("It goes on by itself"));
             s.command("free").wait(300);
             s.wait(900).save("free-runs");
+        }
+        if wants("shell") {
+            let mut s = Set::new(&dir, 1100., 860.);
+            s.feed(scenes::begin()).feed([scenes::finished()]).wait(900);
+            s.types("!").wait(140).save("shell-comes");
+            s.types("cargo test -p engine").wait(700).save("shell-type");
+            s.s.keys("enter");
+            s.feed(scenes::by_hand(true)).wait(900).save("shell-runs");
+            s.feed(scenes::by_hand(false)).wait(900).save("shell-done");
+            s.s.keys("up");
+            s.wait(600).save("shell-again");
+            s.s.keys("escape ctrl-`");
+            s.wait(150).save("panel-comes").wait(700);
+            let id = s.shell(0);
+            s.feed([scenes::prompt(&id)]).wait(600).save("panel");
+            s.s.press(330., 601.);
+            s.s.drag(450., 636.);
+            s.wait(200).save("panel-picks");
+            s.s.release(450., 636.);
+            s.s.click(1015., 536.);
+            s.wait(700).save("panel-given");
+            s.feed([scenes::drawn(&id)]).wait(500).save("panel-drawn");
+            s.s.keys("ctrl-shift-enter");
+            s.wait(900).save("panel-whole");
+            s.s.keys("ctrl-shift-enter alt-right ctrl-`");
+            s.wait(900).save("panel-left");
+            s.s.keys("ctrl-` alt-shift-right");
+            s.wait(900).save("panel-right");
+            s.command("terminal").wait(900);
+            let id = s.shell(1);
+            s.feed([scenes::prompt(&id)]).wait(600).save("panel-two");
+            s.s.keys("ctrl-shift-w");
+            s.wait(900).save("panel-one");
         }
         if wants("voice") {
             let mut s = Set::new(&dir, 1000., 760.);

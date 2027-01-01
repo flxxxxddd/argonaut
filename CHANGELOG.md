@@ -10,6 +10,16 @@ The format is that of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), 
 - Open chats can be put anywhere: dragged by their name, also from the list, beside one another or one under the other. What
   lies between them is pulled, and a double click on a name gives one chat the whole window. All of it has keys.
 - Free mode: edits and commands go without a question, and nothing can leave the project. Root is still asked for.
+- A line that begins with `!` is a command: it runs at once in a terminal in the chat, without the model, and the agent
+  knows what came out when you ask it something.
+- Terminals of your own beside and under the chats, in the folder of the project. The engine keeps them when the window is
+  closed, and a button gives what is in one to the agent. They are opened by `/terminal`, a button, or ctrl and `` ` ``.
+
+### Changed
+
+- In a terminal text is picked with the mouse, every letter has its own cell, and a program that can take a pasted text gets
+  it without a question. F-keys, ctrl and alt with the arrows, and the wheel in a program that fills the screen do what they
+  do elsewhere.
 
 ## [0.1.1] - 2027-01-01
 

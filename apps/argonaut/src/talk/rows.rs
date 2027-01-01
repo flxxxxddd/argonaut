@@ -58,7 +58,8 @@ const ALONE: [&str; 4] = ["todo", "ask_user", "propose_plan", "delegate"];
 
 fn is(b: &Block) -> Is {
     if b.message.role == Role::User {
-        return Is::Ask;
+        // a command by hand
+        return if b.part.is_some() { Is::Step } else { Is::Ask };
     }
     let Some(p) = &b.part else { return Is::Nothing };
     match p.kind {

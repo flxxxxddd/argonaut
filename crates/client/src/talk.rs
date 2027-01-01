@@ -66,7 +66,7 @@ pub struct Screens {
     pub ended: bool,
 }
 impl Screens {
-    fn take(&mut self, s: &Screen) {
+    pub(crate) fn take(&mut self, s: &Screen) {
         if s.ended {
             self.ended = true;
             return;
@@ -465,6 +465,33 @@ impl Talk {
         self.extra.clear();
         self.draft.clear();
         self.once = "".into();
+        self.save.start(now, 400);
+        self.weigh(now);
+        true
+    }
+    /// A command of the user, run at once and without the model. It hears of it with the next question.
+    pub fn by_hand(&mut self, command: &str, desk: &mut Shared, now: Instant) -> bool {
+        let command = command.trim();
+        if !desk.up || command.is_empty() || self.sent() {
+            return false;
+        }
+        if self.runs(desk) {
+            self.hint(
+                "wait for the current answer, or open a terminal beside it",
+                now,
+            );
+            return false;
+        }
+        // a new chat gets its name with it
+        if self.current.is_empty() {
+            self.sending.start(now, 6000)
+        }
+        desk.tell(Command::Shell {
+            chat: self.current.clone(),
+            command: command.into(),
+            model: self.model.clone(),
+        });
+        self.draft.clear();
         self.save.start(now, 400);
         self.weigh(now);
         true

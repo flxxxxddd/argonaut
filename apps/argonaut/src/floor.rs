@@ -74,8 +74,7 @@ pub struct Floor {
 }
 impl Floor {
     pub fn hidden(&self) -> usize {
-        let talk = |p: &&Place| matches!(p.seat, Seat::Talk(_)) && !p.seen;
-        self.laid.places.iter().filter(talk).count()
+        self.laid.places.iter().filter(|p| !p.seen).count()
     }
     /// All go to their places from here on, they do not jump.
     fn stir(&mut self) {
@@ -101,28 +100,24 @@ impl Page {
     // ── by the keys ──
     /// To the one on that side.
     pub fn go(&mut self, side: Side, window: &mut Window, cx: &mut Context<Self>) {
-        let front = Seat::Talk(self.front(cx));
-        if let Some(Seat::Talk(id)) = self.grid(cx).next(front, side) {
+        let here = self.here(window, cx);
+        if let Some(seat) = self.grid(cx).next(here, side) {
             self.floor.whole = None;
-            self.face(id, cx);
-            self.home(window, cx)
+            self.enter(seat, window, cx)
         }
     }
-    /// The one in front goes a step to that side.
+    /// The one that is written in goes a step to that side.
     pub fn carry(&mut self, side: Side, window: &mut Window, cx: &mut Context<Self>) {
-        let front = Seat::Talk(self.front(cx));
+        let here = self.here(window, cx);
         self.floor.whole = None;
         self.host
-            .update(cx, |h, cx| h.with_desk(cx, |d| d.grid.shift(front, side)));
-        self.home(window, cx)
+            .update(cx, |h, cx| h.with_desk(cx, |d| d.grid.shift(here, side)));
+        self.enter(here, window, cx)
     }
     /// All of the room for one, and back.
     pub fn whole(&mut self, seat: Seat, window: &mut Window, cx: &mut Context<Self>) {
         self.floor.whole = (self.floor.whole != Some(seat) && self.several(cx)).then_some(seat);
-        if let Seat::Talk(id) = seat {
-            self.face(id, cx)
-        }
-        self.home(window, cx)
+        self.enter(seat, window, cx)
     }
 
     // ── by the mouse ──
@@ -200,21 +195,19 @@ impl Page {
         let Some(held) = self.floor.held.take().filter(|h| h.live) else {
             return;
         };
+        cx.notify();
         if let Some((by, side)) = held.over {
             match &held.load {
                 Load::Seat(s) => {
                     let s = *s;
                     self.host
                         .update(cx, |h, cx| h.with_desk(cx, |d| d.grid.put(s, by, side)));
-                    if let Seat::Talk(id) = s {
-                        self.face(id, cx)
-                    }
+                    return self.enter(s, window, cx);
                 }
                 Load::Chat(chat) => self.bring(chat, by, side, window, cx),
             }
         }
-        self.home(window, cx);
-        cx.notify()
+        self.home(window, cx)
     }
     /// A chat of the list comes to this place.
     fn bring(
@@ -262,6 +255,8 @@ impl Page {
     ) -> AnyElement {
         let l = look(cx);
         let front = Seat::Talk(self.front(cx));
+        // what is written in is always seen
+        let here = self.here(window, cx);
         let grid = self.grid(cx).clone();
         if self.floor.whole.is_some_and(|s| grid.find(s).is_none()) || grid.len() < 2 {
             self.floor.whole = None
@@ -273,9 +268,9 @@ impl Page {
             let at = g.find(seat).map_or(from, |f| f.0);
             (from.min(at).max((at + 1).saturating_sub(fits)), fits)
         };
-        let (from, fits) = sight(&grid, self.floor.from, front);
+        let (from, fits) = sight(&grid, self.floor.from, here);
         (self.floor.from, self.floor.fits) = (from, fits);
-        self.floor.laid = grid.lay(wide, high, from, fits, front);
+        self.floor.laid = grid.lay(wide, high, from, fits, here);
 
         // while something is held they already stand as they will when it is let go
         let live = self.floor.held.clone().filter(|h| h.live);
@@ -353,7 +348,7 @@ impl Page {
             let mut stand = Stand {
                 wide: now.w,
                 high: now.h,
-                front: p.seat == front,
+                front: p.seat == front || p.seat == here,
                 alone: grid.len() == 1,
                 whole: all,
                 // under one that grows nobody shows the buttons of the page a second time
@@ -428,7 +423,11 @@ impl Page {
                 c.update(cx, |c, _| (c.stand, c.shown) = (stand, shown));
                 c.into_any_element()
             }),
-            _ => None,
+            Seat::Shell(n) => self.shell(n, cx).map(|t| {
+                t.update(cx, |t, _| t.stand = stand);
+                t.into_any_element()
+            }),
+            Seat::Hole => None,
         };
         let came = window.use_keyed_state(("came", id), cx, |_, _| motion::now());
         let grown = if moving {
@@ -627,6 +626,7 @@ impl Page {
             let sign = match h.over {
                 Some((_, Side::Middle)) => "refresh",
                 Some(_) => "layout-columns",
+                None if matches!(h.load, Load::Seat(Seat::Shell(_))) => "terminal-2",
                 None => "message",
             };
             div()

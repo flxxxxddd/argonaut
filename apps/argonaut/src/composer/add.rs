@@ -1,5 +1,5 @@
 //! What can go along with a question. A plus that opens under the pointer; what was chosen stays in sight.
-use argonaut_client::protocol::Text;
+use argonaut_client::{given, protocol::Text, words::tilde};
 use argonaut_ui::{motion::Ease, motion::key, *};
 use gpui::{prelude::*, *};
 
@@ -8,7 +8,7 @@ use crate::hands::Hands;
 const ALL: [(&str, &str, &str); 3] = [
     ("screenshot", "photo", "a picture of the screen"),
     ("clipboard", "clipboard", "the clipboard"),
-    ("logs", "terminal-2", "system logs"),
+    ("logs", "heartbeat", "system logs"),
 ];
 
 fn near(k: u64) -> u64 {
@@ -86,6 +86,25 @@ pub fn add(
                 .child(scaled(0.4 + 0.6 * rise, b))
         })
     };
+    // the terminals whose screens go along
+    let desk = &to.host.read(cx).desk;
+    let shells: Vec<_> = desk
+        .shells
+        .iter()
+        .filter(|s| extra.contains(&given(&s.id)))
+        .map(|s| {
+            let (name, n) = (given(&s.id), s.n);
+            let at = tilde(&s.at);
+            let last = at.rsplit('/').find(|p| !p.is_empty());
+            btn(("shell", n))
+                .high(38.)
+                .icon("terminal-2", 16.)
+                .text(last.unwrap_or("/").to_owned())
+                .selected(true)
+                .about("what is in this terminal goes along, take it back")
+                .on_click(to.does(move |t, _, now| t.flip(&name, now)))
+        })
+        .collect();
     let _ = (window, cx);
     warmed(row().id("add"), near(k))
         .gap(u(2.))
@@ -115,4 +134,5 @@ pub fn add(
                     )
                 }),
         )
+        .children(shells)
 }

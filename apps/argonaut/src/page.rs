@@ -1,7 +1,7 @@
 //! The whole window: the open chats in the middle, the list on their left, what belongs to the front one on the right. It only puts the parts together and knows what the commands do.
 
 use argonaut_client::{
-    MOST, Said, Scope, TalkId,
+    Said, Scope, TalkId,
     grid::{Seat, Side as To},
     protocol::{Command, ExportPreview, MemoryAct, Mode, Text},
 };
@@ -9,8 +9,17 @@ use argonaut_ui::{motion::Ease, motion::key, *};
 use gpui::{prelude::*, *};
 
 use crate::{
-    chats::Chats, column::Column, floor::Floor, host::Host, pane::Pane, settings::Settings,
-    side::Side, spots::Spots, talk::rows::RowKey, voice::Ear,
+    chats::Chats,
+    column::Column,
+    floor::Floor,
+    host::Host,
+    pane::Pane,
+    settings::Settings,
+    side::Side,
+    spots::Spots,
+    talk::rows::RowKey,
+    terminal::{Terminal, Whose},
+    voice::Ear,
 };
 
 // ── how the room is shared, in the lengths of `u` ──
@@ -28,6 +37,9 @@ pub struct Page {
     pub spots: Spots,
     focus: FocusHandle,
     columns: Vec<Entity<Column>>,
+    /// the terminals beside the chats, and the one that was typed in last
+    shells: Vec<(u32, Entity<Terminal>)>,
+    typed: Option<u32>,
     chats: Entity<Chats>,
     /// how far the list of chats is out, in this frame
     pub slide: f32,
@@ -89,6 +101,8 @@ impl Page {
             spots: Spots::default(),
             focus: cx.focus_handle(),
             columns: vec![],
+            shells: vec![],
+            typed: None,
             chats,
             slide: 0.,
             drawer: false,
@@ -111,8 +125,137 @@ impl Page {
         p.home(window, cx);
         p
     }
+    /// The terminals beside the chats, as many as the desk has.
+    fn follow_shells(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let desk = &self.host.read(cx).desk;
+        let all: Vec<_> = desk.shells.iter().map(|s| (s.n, s.id.clone())).collect();
+        let had = matches!(self.here(window, cx), Seat::Shell(_));
+        self.shells.retain(|s| all.iter().any(|a| a.0 == s.0));
+        for (n, id) in all {
+            if self.shell(n, cx).is_none() {
+                let (host, me) = (self.host.clone(), cx.weak_entity());
+                let t = cx.new(|cx| Terminal::new(Whose::Own(n), id, host, me, window, cx));
+                self.shells.push((n, t))
+            }
+        }
+        for (_, t) in &self.shells {
+            t.update(cx, |t, cx| t.follow(cx))
+        }
+        // the one that was typed in has ended
+        if had && matches!(self.here(window, cx), Seat::Talk(_)) {
+            let me = cx.weak_entity();
+            window.defer(cx, move |w, cx| {
+                me.update(cx, |p, cx| p.home(w, cx)).ok();
+            })
+        }
+    }
+    pub fn shell(&self, n: u32, _: &App) -> Option<Entity<Terminal>> {
+        self.shells.iter().find(|s| s.0 == n).map(|s| s.1.clone())
+    }
+    /// Where the keyboard is: in a terminal, or else in the chat in front.
+    pub fn here(&self, window: &Window, cx: &App) -> Seat {
+        let typed = |s: &&(u32, Entity<Terminal>)| s.1.read(cx).glass.is_focused(window);
+        match self.shells.iter().find(typed) {
+            Some(s) => Seat::Shell(s.0),
+            None => Seat::Talk(self.front(cx)),
+        }
+    }
+    pub fn enter(&mut self, seat: Seat, window: &mut Window, cx: &mut Context<Self>) {
+        match seat {
+            Seat::Shell(n) => {
+                if let Some(t) = self.shell(n, cx) {
+                    window.focus(&t.read(cx).glass.clone(), cx)
+                }
+            }
+            Seat::Talk(id) => {
+                self.face(id, cx);
+                self.home(window, cx)
+            }
+            Seat::Hole => {}
+        }
+        cx.notify()
+    }
+    /// A terminal has got the keyboard.
+    pub fn typed_in(&mut self, n: u32, cx: &mut Context<Self>) {
+        self.typed = Some(n);
+        self.drawer = false;
+        self.close_pane(cx);
+        cx.notify()
+    }
+    /// Where a new terminal has room: under the chat in front, and when one is there already on the right, one under
+    /// the other.
+    fn beneath(&self, window: &Window, cx: &App) -> (Seat, To) {
+        let high = crate::frame::room(window).1 - TOP - EDGE;
+        let grid = &self.host.read(cx).desk.grid;
+        let front = Seat::Talk(self.front(cx));
+        let more = |cells: usize, each: f32| high / (cells + 1) as f32 >= each;
+        let shells = |p: &&argonaut_client::grid::Pile| {
+            let is = |c: &argonaut_client::grid::Cell| matches!(c.seat, Seat::Shell(_));
+            p.cells.iter().all(is) && more(p.cells.len(), 250.)
+        };
+        if let Some(c) = grid.piles.iter().find(shells).and_then(|p| p.cells.last()) {
+            return (c.seat, To::Down);
+        }
+        let alone = grid
+            .find(front)
+            .is_some_and(|(i, _)| grid.piles[i].cells.len() == 1);
+        let down = alone && more(1, 300.);
+        (front, if down { To::Down } else { To::Right })
+    }
+    /// A new terminal, and one types in it.
+    pub fn terminal(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let why = self.off("terminal", cx);
+        if !why.is_empty() {
+            return self.hint(why, cx);
+        }
+        self.drawer = false;
+        self.floor.whole = None;
+        let (by, side) = self.beneath(window, cx);
+        let n = self
+            .host
+            .update(cx, |h, cx| h.with_desk(cx, |d| d.terminal(by, side)));
+        self.follow_shells(window, cx);
+        if let Some(n) = n {
+            self.enter(Seat::Shell(n), window, cx)
+        }
+    }
+    /// From the chat into the terminal and back. There is always one to go to.
+    fn cross(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let last = self.typed.filter(|n| self.shell(*n, cx).is_some());
+        let last = last.or(self.shells.first().map(|s| s.0));
+        match (self.here(window, cx), last) {
+            (Seat::Shell(_), _) => {
+                let id = self.front(cx);
+                self.enter(Seat::Talk(id), window, cx)
+            }
+            (_, Some(n)) => {
+                if self.floor.whole != Some(Seat::Shell(n)) {
+                    self.floor.whole = None
+                }
+                self.enter(Seat::Shell(n), window, cx)
+            }
+            _ => self.terminal(window, cx),
+        }
+    }
+    pub fn close(&mut self, seat: Seat, window: &mut Window, cx: &mut Context<Self>) {
+        match seat {
+            Seat::Talk(id) => self.shut(id, window, cx),
+            Seat::Shell(n) => {
+                let was = self.here(window, cx);
+                self.host
+                    .update(cx, |h, cx| h.with_desk(cx, |d| d.end_shell(n)));
+                self.follow_shells(window, cx);
+                if was == seat {
+                    self.home(window, cx)
+                }
+                cx.notify()
+            }
+            Seat::Hole => {}
+        }
+    }
     /// A column for every chat that is open.
     pub fn follow(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.follow_shells(window, cx);
         // another chat has come to the front: what is beside belongs to that one now
         if let Some(kind) = self.side {
             let front = self.host.read(cx).desk.front();
@@ -169,10 +312,6 @@ impl Page {
     pub fn front(&self, cx: &App) -> TalkId {
         self.host.read(cx).desk.front
     }
-    fn face_at(&self, cx: &App) -> usize {
-        let d = &self.host.read(cx).desk;
-        d.place(d.front).unwrap_or(0)
-    }
     pub fn column(&self, id: TalkId, cx: &App) -> Option<Entity<Column>> {
         self.columns.iter().find(|c| c.read(cx).id == id).cloned()
     }
@@ -200,7 +339,7 @@ impl Page {
         cx.notify()
     }
     pub fn another(&self, cx: &App) -> bool {
-        self.host.read(cx).desk.talks.len() < MOST
+        !self.host.read(cx).desk.full()
     }
     pub fn more(&mut self, chat: &str, window: &mut Window, cx: &mut Context<Self>) {
         self.drawer = false;
@@ -226,22 +365,26 @@ impl Page {
         self.home(window, cx)
     }
     pub fn step(&mut self, by: isize, window: &mut Window, cx: &mut Context<Self>) {
-        let at = (self.face_at(cx) as isize + by).clamp(0, self.columns.len() as isize - 1);
-        let id = self.columns[at as usize].read(cx).id;
-        self.face(id, cx);
-        self.home(window, cx)
+        let all: Vec<_> = self.host.read(cx).desk.grid.seats().collect();
+        let here = self.here(window, cx);
+        let at = all.iter().position(|s| *s == here).unwrap_or(0) as isize;
+        let at = (at + by).clamp(0, all.len() as isize - 1);
+        self.enter(all[at as usize], window, cx)
     }
     /// To the next one, and from the last to the first.
     pub fn around(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let at = self.face_at(cx) as isize;
-        let last = at + 1 == self.columns.len() as isize;
-        self.step(if last { -at } else { 1 }, window, cx)
+        let all: Vec<_> = self.host.read(cx).desk.grid.seats().collect();
+        let here = self.here(window, cx);
+        let last = all.last() == Some(&here);
+        self.step(if last { -(all.len() as isize) } else { 1 }, window, cx)
     }
     pub fn hidden(&self) -> usize {
         self.floor.hidden()
     }
     pub fn place(&self, cx: &App) -> String {
-        format!("{} / {}", self.face_at(cx) + 1, self.columns.len())
+        let d = &self.host.read(cx).desk;
+        let at = d.grid.seats().position(|s| s == Seat::Talk(d.front));
+        format!("{} / {}", at.unwrap_or(0) + 1, d.grid.len())
     }
 
     // ── where the keyboard is ──
@@ -280,38 +423,35 @@ impl Page {
         }
     }
     fn key(&mut self, e: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
-        // a program that runs gets every key
+        let (k, m) = (&*e.keystroke.key, e.keystroke.modifiers);
+        let several = self.several(cx);
+        // a program that runs gets every key but those that are for the page
         if window
             .context_stack()
             .iter()
             .any(|c| c.contains("Terminal"))
+            && !passes(k, m, several, cx)
         {
             return;
         }
-        let (k, m) = (&*e.keystroke.key, e.keystroke.modifiers);
         let main = m.secondary(cx) && !m.alt;
         // in the settings a key that is held walks on from field to field
         if e.is_held && once(k, m, main) && (k != "tab" || m.control || self.settings.is_none()) {
             return cx.stop_propagation();
         }
-        let several = self.columns.len() > 1;
+        let here = self.here(window, cx);
         match k {
+            "`" if m.control && !m.alt => self.cross(window, cx),
             "n" if main && m.shift => self.more("", window, cx),
             "n" if main => self.command("new", "", window, cx),
-            "w" if main && several => {
-                let id = self.front(cx);
-                self.shut(id, window, cx)
-            }
+            "w" if main && several => self.close(here, window, cx),
             "w" if main && cfg!(target_os = "macos") => window.remove_window(),
             "b" if main => self.toggle_list(window, cx),
             "f" | "k" if main => self.find(window, cx),
             "," if main => self.settings("models", window, cx),
             "tab" if m.control => self.step(if m.shift { -1 } else { 1 }, window, cx),
             "escape" if self.holds() => self.let_go(cx),
-            "enter" if main && m.shift && several => {
-                let id = self.front(cx);
-                self.whole(Seat::Talk(id), window, cx)
-            }
+            "enter" if main && m.shift && several => self.whole(here, window, cx),
             "d" if main && m.shift => self.under(window, cx),
             "left" | "right" | "up" | "down" if several && aims(m, cx) => {
                 let side = match k {
@@ -524,10 +664,12 @@ impl Page {
                 "wait for the current answer"
             }
             _ if is(&["pause", "stop"]) && !busy => "nothing runs",
-            _ if is(&["beside", "below"]) && d.talks.len() >= MOST => {
+            _ if name == "terminal" && !d.shells_too => "not in this version",
+            _ if is(&["beside", "below", "terminal"]) && d.full() => {
                 "there is no room for one more"
             }
-            _ if is(&["close", "zoom"]) && d.talks.len() == 1 => "it is the only one",
+            _ if name == "close" && d.talks.len() == 1 => "it is the only chat",
+            _ if name == "zoom" && d.grid.len() == 1 => "it is the only one",
             _ if name == "free" && t.mode != Mode::Free && !t.may_be_free(d) => {
                 "free mode needs a project with a fence around it"
             }
@@ -564,6 +706,7 @@ impl Page {
             }
             "beside" => self.more("", window, cx),
             "below" => self.under(window, cx),
+            "terminal" => self.terminal(window, cx),
             "zoom" => {
                 let id = self.front(cx);
                 self.whole(Seat::Talk(id), window, cx)
@@ -1108,7 +1251,14 @@ impl Page {
     /// They belong to the chat they were dropped on.
     fn dropped(&mut self, files: &ExternalPaths, window: &mut Window, cx: &mut Context<Self>) {
         self.drops = false;
-        let x = window.mouse_position().x;
+        let at = window.mouse_position();
+        // a terminal gets their names
+        let term = self.shells.iter().find(|s| s.1.read(cx).under(at));
+        if let Some((n, t)) = term.cloned() {
+            t.update(cx, |t, cx| t.dropped(files.paths(), cx));
+            return self.enter(Seat::Shell(n), window, cx);
+        }
+        let x = at.x;
         let under = self.columns.iter().find(|c| {
             let id = c.read(cx).id;
             self.spots
@@ -1128,13 +1278,31 @@ fn aims(m: Modifiers, cx: &App) -> bool {
     // without a second key they walk over words on a Mac
     m.alt && (m.secondary(cx) || cfg!(not(target_os = "macos")) && !m.control)
 }
+/// The keys of the page that a program in a terminal does not get.
+fn passes(k: &str, m: Modifiers, several: bool, cx: &App) -> bool {
+    let mac = cfg!(target_os = "macos");
+    let arrow = ["left", "right", "up", "down"].contains(&k);
+    match k {
+        "`" | "tab" => m.control && !m.alt,
+        _ if arrow => several && aims(m, cx),
+        // on a Mac the key of the shortcuts means nothing to a program
+        "n" | "w" | "b" | "f" | "k" | "," | "d" | "enter" => {
+            if mac {
+                m.platform && !m.alt
+            } else {
+                m.control && m.shift && !m.alt
+            }
+        }
+        _ => false,
+    }
+}
 /// Keys that do something once, however long they are held: the plan would go on and off, chats would open and
 /// close. The others write, erase, scroll and walk.
 fn once(k: &str, m: Modifiers, main: bool) -> bool {
     match k {
         "tab" | "escape" => true,
         "enter" => !m.shift,
-        "n" | "w" | "b" | "f" | "k" | "," => main,
+        "n" | "w" | "b" | "f" | "k" | "," | "`" => main,
         "v" => m.alt && !m.control,
         _ => false,
     }

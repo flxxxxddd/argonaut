@@ -50,6 +50,7 @@ pub static ALL: &[Slash] = &[
     slash("new", "plus", "a new chat, this one stays saved").or(&["clear"]),
     slash("beside", "layout-columns", "one more chat next to this one"),
     slash("below", "layout-rows", "one more chat under this one").rare(),
+    slash("terminal", "terminal-2", "a terminal of your own under this chat").or(&["shell"]),
     slash("zoom", "maximize", "all of the room for this chat, and back").rare(),
     slash("close", "x", "close this one, the chat stays saved"),
     slash("model", "sparkles", "pick a model"),

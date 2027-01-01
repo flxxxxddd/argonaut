@@ -10,7 +10,8 @@ fn mark_of(name: &str) -> &'static str {
         "screenshot" => "photo",
         "clipboard" => "clipboard",
         "window" => "window",
-        "system logs" | "logs" => "terminal-2",
+        "system logs" | "logs" => "heartbeat",
+        "terminal" | "command" => "terminal-2",
         "updates" => "package",
         _ => "paperclip",
     }

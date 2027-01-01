@@ -25,6 +25,14 @@ the network closed for commands, pages nobody has named are asked for too.
 What this leaves open is what the fence leaves open: a command can spoil the project itself, so have it in Git, and while the
 network is open it can send out what it can read.
 
+## What you run yourself
+
+A line that begins with `!`, and a terminal beside a chat, are yours: no model has a say in them, there is no fence around
+them, and no mode forbids them. They run as you, like in any other terminal.
+
+The model reads what a `!` command has printed with your next question, and what is in a terminal only when you give it
+along. Keys in it are taken out first, as far as they can be told from other text.
+
 ## The fence
 
 A command of a project can change the project and an empty home folder that is kept for it. It can read the system and

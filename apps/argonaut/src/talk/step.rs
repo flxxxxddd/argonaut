@@ -150,12 +150,15 @@ pub fn step<F: Fn(&ClickEvent, &mut Window, &mut App) + 'static>(
         };
         mark(("sign", r.index), kind).ink(ink).into_any_element()
     };
+    let mine = r.mine();
     let text = match () {
+        _ if mine => argonaut_client::words::one_line(&p.command),
         _ if !p.why.is_empty() => p.why.to_string(),
         _ if f.edit => "edit a file".into(),
         _ => "run a command".into(),
     };
     let detail = match (&p.change, &p.page) {
+        _ if mine => "you ran it".into(),
         (Some(c), _) => c.shown.to_string(),
         (_, Some(page)) if !page.title.is_empty() => page.title.to_string(),
         _ => p.command.to_string(),
@@ -178,20 +181,21 @@ pub fn step<F: Fn(&ClickEvent, &mut Window, &mut App) + 'static>(
         })
         .child(
             work(SharedString::from(format!("step-{}", p.id)), sign, text)
-                .detail(detail, !f.edit && !f.online)
+                .detail(detail, !f.edit && !f.online && !mine)
                 .side(end, failed)
                 .shines(runs)
                 .can(!asks)
                 .open(open)
                 .threaded(r.threaded)
                 .on_flip(flip)
-                .body(move |window, cx| body(&p, &f, v, &to, window, cx)),
+                .body(move |window, cx| body(&p, &f, mine, v, &to, window, cx)),
         )
 }
 
 fn body(
     p: &Arc<Part>,
     f: &Face,
+    mine: bool,
     v: StepView,
     to: &Hands,
     window: &mut Window,
@@ -218,11 +222,13 @@ fn body(
             column.update(cx, |c, _| c.hold()).ok();
         }
     };
+    // one that the user has typed is read in its line already
+    let known = mine && p.command.lines().count() < 2 && p.command.chars().count() < 70;
     col()
         .w_full()
         .gap(u(8.))
         // The command itself. While it asks it is shown as it is, to the last space.
-        .when(!p.command.is_empty() && !f.edit, |d| {
+        .when(!p.command.is_empty() && !f.edit && !known, |d| {
             let lang = match () {
                 _ if asks || f.online => "",
                 _ if f.platform || f.looks || f.foreign => "json",

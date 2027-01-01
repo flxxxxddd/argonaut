@@ -446,6 +446,11 @@ wire! {
         pub cursor: Option<Vec<u64>>,
         pub lines: Vec<Vec<Letters>>,
         pub ended: bool,
+        /// what the program calls itself
+        pub title: Text,
+        /// arrows are sent in the other way, and a paste is put between marks
+        pub arrows: bool,
+        pub pastes: bool,
     }
     /// Letters of one look in a terminal.
     pub struct Letters {
@@ -557,6 +562,8 @@ wire! {
     pub struct Hello {
         pub deltas: bool,
         pub tools: bool,
+        /// it knows `shell` and `shell-open`
+        pub shells: bool,
         pub v: Option<u64>,
         pub at: Option<Place>,
     }

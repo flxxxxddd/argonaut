@@ -350,6 +350,8 @@ pub async fn prepare(paths: &Paths, id: &str, c: &V) -> Result<V, String> {
                 && let Some(pic) = picture(paths, &out(tools::clip_kinds(), 15, 6000).await).await
             {
                 kept.push(attach(paths, id, pic.path()).await?)
+            } else if let Some(text) = c["shells"].get(s(name)) {
+                extra.push(json!({"name":"terminal","text":text}))
             } else {
                 extra.push(json!({"name":name,"text":context(paths,s(name),&c["window"]).await}))
             }

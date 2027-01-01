@@ -305,3 +305,81 @@ fn a_picture_of_the_screen_has_the_window_out_of_it() {
     r.later(9000);
     assert_eq!(r.desk.said.len(), 2, "it comes back once");
 }
+#[test]
+fn a_command_by_hand_needs_no_model() {
+    let mut r = Room::new();
+    r.hear(json!({"hello":{"tools":true,"deltas":true,"shells":true}}));
+    let run = |r: &mut Room, text: &str| {
+        let front = r.desk.front;
+        r.desk
+            .with(front, |t, d, now| t.by_hand(text, d, now))
+            .unwrap()
+    };
+    // a new chat gets its name with it
+    assert!(!run(&mut r, "  "));
+    assert!(run(&mut r, " ls -la "));
+    let said = r.said();
+    assert_eq!(
+        (&said[0]["do"], &said[0]["chat"], &said[0]["command"]),
+        (&json!("shell"), &json!(""), &json!("ls -la"))
+    );
+    r.hear(json!({"dialog":{"id":"cc","messages":[{"id":"h","role":"user","text":"","parts":[
+        {"type":"tool","id":"s1","name":"","command":"ls -la","state":"running","terminal":true}]}]}}));
+    assert_eq!(&*r.desk.front().current, "cc");
+    assert!(r.desk.front().draft.is_empty());
+    // one chat answers at a time
+    r.hear(json!({"chats":[row("aa", false), row("bb", false), row("cc", true)]}));
+    r.desk.with(r.desk.front, |t, _, now| t.write("!pwd", now));
+    assert!(!run(&mut r, "pwd"));
+    assert_eq!(r.desk.front().draft, "!pwd");
+}
+#[test]
+fn a_terminal_beside_the_chats_is_kept_by_the_engine() {
+    let mut r = Room::new();
+    r.hear(json!({"hello":{"tools":true,"deltas":true,"shells":true}}));
+    r.open("aa", json!([]));
+    let front = Seat::Talk(r.desk.front);
+    let n = r.desk.terminal(front, Side::Down).unwrap();
+    let id = r.desk.shell(n).unwrap().id.to_string();
+    let said = r.said();
+    assert_eq!(
+        (&said[0]["do"], &said[0]["id"]),
+        (&json!("shell-open"), &json!(id))
+    );
+    r.hear(json!({"terminal":{"chat":"","step":id,"seq":1,"cols":80,"rows":20,"cwd":"/tmp/x","lines":[]}}));
+    r.hear(json!({"terminal":{"chat":"","step":"another","seq":1,"lines":[]}}));
+    assert_eq!(&*r.desk.shell(n).unwrap().at, "/tmp/x");
+    // what is in it goes along once
+    let given = argonaut_client::given(&id);
+    r.desk.with(r.desk.front, |t, _, now| t.flip(&given, now));
+    assert!(r.send("what is wrong there?"));
+    let said = r.said();
+    assert_eq!(said[0]["with"], json!([format!("shell:{id}")]));
+
+    // another window, or the same one after a while, has it in the same place
+    let was = r.desk.opened();
+    let mut w = Room::new();
+    w.desk.reopen(&was);
+    assert_eq!(w.desk.shells.len(), 1);
+    assert_eq!(&*w.desk.shells[0].id, id.as_str());
+    assert_eq!(w.desk.grid.sizes(), r.desk.grid.sizes());
+    let opens = w.said();
+    let open = opens.iter().find(|c| c["do"] == "shell-open").unwrap();
+    assert_eq!(
+        (&open["at"], &open["cols"]),
+        (&json!("/tmp/x"), &json!(90)),
+        "a shell that is gone begins where the last one was"
+    );
+
+    // it counts as one that is open
+    while !r.desk.full() {
+        r.desk.beside("");
+    }
+    assert_eq!(r.desk.grid.len(), MOST);
+    assert!(r.desk.terminal(front, Side::Right).is_none());
+    // a shell that ends leaves, and nothing of it goes along
+    r.desk.with(r.desk.front, |t, _, now| t.flip(&given, now));
+    r.hear(json!({"terminal":{"chat":"","step":id,"ended":true}}));
+    assert!(r.desk.shells.is_empty() && r.desk.front().extra.is_empty());
+    assert_eq!(r.desk.grid.len(), MOST - 1);
+}

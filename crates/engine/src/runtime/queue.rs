@@ -35,7 +35,7 @@ pub(super) struct Queue {
 fn last(c: &mut V) -> &mut V {
     c["messages"].as_array_mut().unwrap().last_mut().unwrap()
 }
-fn restore(c: &V, note: &str) -> io::Result<()> {
+pub(super) fn restore(c: &V, note: &str) -> io::Result<()> {
     let mut back =
         json!({"text":s(&c["text"]).trim(),"files":list(&c["files"]),"with":list(&c["with"])});
     if c.get("effort").is_some() {
@@ -205,6 +205,7 @@ impl Owner {
             remove(&mut chat, "view");
         }
         remove(&mut chat, "reply");
+        self.glance(&mut chat);
         if chat.get("link").is_some() {
             remove(&mut chat["link"], "from");
         }
@@ -421,7 +422,7 @@ impl Owner {
                         self.chats.set_free(id, c["mode"] == "free")?
                     }
                     let generation = self.queue.generations.get(id).copied().unwrap_or_default();
-                    self.queue.waiting.push_back((c.clone(), generation));
+                    self.queue.waiting.push_back((self.shells(c), generation));
                     self.prepare_next()
                 }
             }
@@ -431,7 +432,8 @@ impl Owner {
                 }
                 if let Some(mut chat) = self.chats.items.get(id).cloned() {
                     let msgs = chat["messages"].as_array_mut().unwrap();
-                    if let Some(i) = msgs.iter().position(|m| m["id"] == c["id"]) {
+                    let at = msgs.iter().position(|m| m["id"] == c["id"]);
+                    if let Some(i) = at.filter(|i| chats::by_hand(&msgs[*i]).is_none()) {
                         if op == "edit" && msgs[i]["role"] == "user" {
                             msgs.truncate(i + 1);
                             msgs[i]["id"] = json!(token());
@@ -468,6 +470,9 @@ impl Owner {
             }
             "stop" | "delete" => {
                 *self.queue.generations.entry(id.into()).or_default() += 1;
+                if op == "delete" {
+                    self.board.leave(id)
+                }
                 self.finish(id, End::Stopped)?;
                 return Ok(op == "stop");
             }

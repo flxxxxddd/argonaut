@@ -256,6 +256,7 @@ dependencies = [
  "jiff 1.1.1",
  "serde",
  "serde_json",
+ "unicode-width",
 ]
 
 [[package]]

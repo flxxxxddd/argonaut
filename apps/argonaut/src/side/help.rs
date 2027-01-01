@@ -5,7 +5,7 @@ use gpui::{prelude::*, *};
 
 use crate::hands::Hands;
 
-const KEYS: [(&str, &str); 17] = [
+const KEYS: [(&str, &str); 19] = [
     ("enter", "send"),
     ("shift enter", "a new line"),
     ("tab", "plan mode, and back"),
@@ -16,6 +16,8 @@ const KEYS: [(&str, &str); 17] = [
     ("main ,", "settings"),
     ("alt v", "speak, and again to write it down"),
     ("main shift d", "one more chat under it"),
+    ("!", "a command that is run as it is"),
+    ("ctrl `", "into a terminal, and back to the chat"),
     ("main w", "close this one"),
     ("main shift enter", "all of the room for it, and back"),
     (GO, "the one on that side"),

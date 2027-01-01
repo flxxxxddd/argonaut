@@ -12,10 +12,10 @@ use argonaut_protocol::{
 
 use crate::{
     grid::{Grid, Seat, Side},
-    talk::{Talk, TalkId, Timer},
+    talk::{Screens, Talk, TalkId, Timer},
 };
 
-/// So many chats can be open at once.
+/// So many chats and terminals can be open at once.
 pub const MOST: usize = 6;
 
 /// What only a window can do.
@@ -54,6 +54,8 @@ pub struct Shared {
     pub release: Text,
     /// it knows tools, modes and plans
     pub typed: bool,
+    /// the engine runs what the user types by hand, and keeps shells of their own
+    pub shells_too: bool,
     /// `auto`, `local` or `manual`
     pub compact_mode: Text,
     /// why there is no engine
@@ -100,10 +102,36 @@ impl Shared {
         })
     }
 }
+/// A terminal of the user beside the chats. The engine keeps it, also while there is no window.
+pub struct Shell {
+    pub n: u32,
+    /// what the engine calls it
+    pub id: Text,
+    /// the folder it is in
+    pub at: Text,
+    pub screens: Screens,
+}
+impl Shell {
+    fn open(&self) -> Command {
+        let size = self.screens.live.as_ref().map(|s| (s.cols, s.rows));
+        let (cols, rows) = size.unwrap_or((90, 24));
+        Command::ShellOpen {
+            id: self.id.clone(),
+            at: self.at.clone(),
+            cols,
+            rows,
+        }
+    }
+}
+/// What a question takes along of it.
+pub fn given(id: &str) -> Text {
+    format!("shell:{id}").into()
+}
 /// The chats that are open. The one in front has the panels and the shortcuts.
 pub struct Desk {
     shared: Shared,
     pub talks: Vec<Talk>,
+    pub shells: Vec<Shell>,
     /// how they stand
     pub grid: Grid,
     made: u32,
@@ -122,6 +150,11 @@ impl DerefMut for Desk {
         &mut self.shared
     }
 }
+/// Nobody else has made this one.
+fn fresh_id() -> String {
+    use std::hash::{BuildHasher, Hasher, RandomState};
+    format!("{:016x}", RandomState::new().build_hasher().finish())
+}
 impl Desk {
     /// `client` is a name no other window has. A command is never done twice under one.
     pub fn new(client: impl Into<String>) -> Self {
@@ -134,6 +167,7 @@ impl Desk {
                 detached: false,
                 release: Text::default(),
                 typed: false,
+                shells_too: false,
                 compact_mode: "auto".into(),
                 down: String::new(),
                 checked: None,
@@ -152,6 +186,7 @@ impl Desk {
                 veil: Timer::default(),
             },
             talks: vec![Talk::new(0, "".into())],
+            shells: vec![],
             grid: Grid::one(Seat::Talk(TalkId(0))),
             made: 0,
             serial: 0,
@@ -229,7 +264,7 @@ impl Desk {
             return id;
         }
         let front = self.shared.front;
-        if self.talks.len() >= MOST {
+        if self.full() {
             self.with(front, |t, d, now| {
                 if chat.is_empty() {
                     t.fresh(d, now)
@@ -253,6 +288,63 @@ impl Desk {
         }
         self.face(id);
         id
+    }
+    /// There is no room for one more.
+    pub fn full(&self) -> bool {
+        self.grid.len() >= MOST
+    }
+    /// A terminal at this place, in the folder of the chat in front.
+    pub fn terminal(&mut self, by: Seat, side: Side) -> Option<u32> {
+        let at = self.front().project.clone();
+        let n = self.shell_at(fresh_id().into(), at, by, side)?;
+        // a chat needs more of a column than what is typed under it
+        if let (Side::Down, Some((i, j))) = (side, self.grid.find(Seat::Shell(n)))
+            && j > 0
+            && matches!(by, Seat::Talk(_))
+        {
+            self.grid.pull(i, Some(j - 1), 0.6, 0.4)
+        }
+        Some(n)
+    }
+    fn shell_at(&mut self, id: Text, at: Text, by: Seat, side: Side) -> Option<u32> {
+        if self.full() {
+            return None;
+        }
+        self.made += 1;
+        let n = self.made;
+        let shell = Shell {
+            n,
+            id,
+            at,
+            screens: Screens::default(),
+        };
+        self.shared.tell(shell.open());
+        self.shells.push(shell);
+        self.grid.put(Seat::Shell(n), by, side);
+        if self.grid.find(Seat::Shell(n)).is_none() {
+            let front = Seat::Talk(self.shared.front);
+            self.grid.put(Seat::Shell(n), front, Side::Right)
+        }
+        Some(n)
+    }
+    pub fn shell(&self, n: u32) -> Option<&Shell> {
+        self.shells.iter().find(|s| s.n == n)
+    }
+    /// It ends, and what runs in it too.
+    pub fn end_shell(&mut self, n: u32) {
+        if let Some(id) = self.shell(n).map(|s| s.id.clone()) {
+            self.tell(Command::ShellClose { id });
+            self.drop_shell(n)
+        }
+    }
+    fn drop_shell(&mut self, n: u32) {
+        if let Some(i) = self.shells.iter().position(|s| s.n == n) {
+            let given = given(&self.shells.remove(i).id);
+            self.grid.take(Seat::Shell(n));
+            for t in &mut self.talks {
+                t.extra.retain(|e| *e != given)
+            }
+        }
     }
     /// The chat stays saved. The last one can not be closed.
     pub fn shut(&mut self, id: TalkId) {
@@ -296,7 +388,13 @@ impl Desk {
                 .filter_map(|id| self.talk(id))
                 .map(|t| (&*t.current, if t.id == front { "" } else { &t.draft }))
                 .collect::<Vec<_>>(),
-            "sizes": self.grid.sizes()
+            "sizes": self.grid.sizes(),
+            "shells": self.grid.seats().enumerate()
+                .filter_map(|(i, s)| match s {
+                    Seat::Shell(n) => self.shell(n).map(|s| (i, &*s.id, &*s.at)),
+                    _ => None,
+                })
+                .collect::<Vec<_>>()
         })
     }
     pub fn reopen(&mut self, was: &serde_json::Value) {
@@ -315,7 +413,18 @@ impl Desk {
                 self.with(self.shared.front, |t, _, now| t.write(words, now));
             }
         }
-        self.grid.resize(&was["sizes"]);
+        let mut seats: Vec<_> = self.grid.seats().collect();
+        for row in was["shells"].as_array().into_iter().flatten() {
+            let (Some(i), Some(id), Some(at)) = (row[0].as_u64(), row[1].as_str(), row[2].as_str())
+            else {
+                continue;
+            };
+            let by = Seat::Talk(self.shared.front);
+            if let Some(n) = self.shell_at(id.into(), at.into(), by, Side::Right) {
+                seats.insert((i as usize).min(seats.len()), Seat::Shell(n))
+            }
+        }
+        self.grid.resize(&was["sizes"], &seats);
         if let Some(id) = was["at"]
             .as_u64()
             .and_then(|i| self.order().get(i as usize).copied())
@@ -342,6 +451,9 @@ impl Desk {
                     chat: t.current.clone(),
                 })
             }
+        }
+        for s in &self.shells {
+            self.shared.out.push(s.open())
         }
     }
     pub fn down(&mut self, why: String) {
@@ -412,7 +524,7 @@ impl Desk {
                     t.reconfigure(d, now)
                 }
             }
-            Event::Hello(h) => d.typed = h.tools,
+            Event::Hello(h) => (d.typed, d.shells_too) = (h.tools, h.shells),
             Event::Config(c) => {
                 d.config = Arc::new(*c);
                 if !d.config.agent.compact.is_empty() {
@@ -498,6 +610,19 @@ impl Desk {
                     t.files = draft.files;
                     t.weigh(now)
                 }
+            }
+            Event::Screen(s) if s.chat.is_empty() => {
+                let Some(shell) = self.shells.iter_mut().find(|i| i.id == s.step) else {
+                    return;
+                };
+                if s.ended {
+                    let n = shell.n;
+                    return self.drop_shell(n);
+                }
+                if !s.cwd.is_empty() {
+                    shell.at = s.cwd.clone()
+                }
+                shell.screens.take(&s)
             }
             Event::Shot(_) => self.step_back(),
             Event::Pasted(Some(files)) => {

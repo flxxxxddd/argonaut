@@ -36,6 +36,15 @@ fn chat(messages: &[V], (user, reply, result): (usize, usize, usize)) -> String 
     let mut out = String::new();
     for m in messages {
         let id = s(&m["id"]);
+        if let Some(p) = chats::by_hand(m) {
+            out += &format!(
+                "\n\n### User, by hand, message {id}\n{}\n-> exit code {}: {}",
+                cut(s(&p["command"]), result.max(200)),
+                p["code"],
+                cut(s(&p["output"]), result)
+            );
+            continue;
+        }
         if m["role"] == "user" {
             out += &format!("\n\n### User, message {id}\n{}", cut(s(&m["text"]), user));
             for f in list(&m["files"]) {

@@ -79,6 +79,11 @@ pub enum Command {
     HandoffCreate { chat: Chat, text: String, model: Text },
 
     // ── a command in a terminal ──
+    /// The user runs this by hand, in the folder of the chat.
+    Shell { chat: Chat, command: String, model: Text },
+    /// A shell of their own beside the chats. One with this id that is there already is only shown.
+    ShellOpen { id: Text, at: Text, cols: u64, rows: u64 },
+    ShellClose { id: Text },
     Terminal { chat: Chat, step: Text, #[serde(skip_serializing_if = "none")] top: Option<u64> },
     TerminalInput { chat: Chat, step: Text, data: String },
     TerminalSize { chat: Chat, step: Text, cols: u64, rows: u64 },
