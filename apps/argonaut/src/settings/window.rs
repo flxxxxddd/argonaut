@@ -101,7 +101,10 @@ impl Own {
             )
     }
     fn aloud(&self, l: &Look, cx: &App) -> impl IntoElement + use<> {
-        let model = self.mouth.read(cx).model();
+        let (model, trouble) = {
+            let m = self.mouth.read(cx);
+            (m.model(), m.trouble.clone())
+        };
         let host = self.to.host.read(cx);
         let p = host.prefs();
         let (voice, pace) = (p.voice.clone(), p.pace);
@@ -114,10 +117,7 @@ impl Own {
             host.update(cx, |h, cx| h.set(cx, |p| f(p)));
             let how: How = host.read(cx).how();
             if here {
-                let said = mouth.update(cx, |m, cx| m.sample(sample(&how.lang), &how, cx));
-                if let Err(why) = said {
-                    host.update(cx, |h, cx| h.hint(why, cx))
-                }
+                mouth.update(cx, |m, cx| m.sample(sample(&how.lang), &how, cx))
             }
         };
         let faster = tries.clone();
@@ -129,12 +129,11 @@ impl Own {
             .row(
                 entry("the voice")
                     .icon("volume")
-                    .detail(far(
-                        &model,
-                        voices::MB,
-                        "is here, made by supertone, and reads on this computer",
-                    ))
-                    .danger(matches!(model, Model::Failed(_)))
+                    .danger(trouble.is_some() || matches!(model, Model::Failed(_)))
+                    .detail(trouble.unwrap_or_else(|| {
+                        let here = "is here, made by supertone, and reads on this computer";
+                        far(&model, voices::MB, here)
+                    }))
                     .end(
                         btn("license")
                             .bare()
@@ -310,7 +309,7 @@ impl Render for Own {
                     ),
             )
             .children(speaking);
-        let right = col().child(self.version(&l, cx)).child(self.aloud(&l, cx));
+        let right = col().child(self.aloud(&l, cx)).child(self.version(&l, cx));
         two(window, left, right)
     }
 }

@@ -99,6 +99,8 @@ pub struct Run {
     pub message: Text,
     pub lines: Vec<Said>,
     pub now: Option<Now>,
+    /// where it goes, until that is heard
+    to: Option<usize>,
     /// the one before it, while its light goes
     pub before: Option<Now>,
     pub paused: bool,
@@ -113,6 +115,10 @@ pub struct Run {
     since: Instant,
 }
 impl Run {
+    /// The sentence that is heard, or the one that will be in a moment.
+    pub fn place(&self) -> Option<usize> {
+        self.to.or(self.now.map(|n| n.at))
+    }
     /// It has just begun. The word that an answer is on its way can come a little after the answer.
     pub fn is_new(&self) -> bool {
         self.since.elapsed() < NEW
@@ -130,6 +136,8 @@ pub struct Mouth {
     warm: bool,
     /// only a sample is heard
     tries: bool,
+    /// why the last sample was not
+    pub trouble: Option<String>,
     next: u64,
     pub wave: VecDeque<f32>,
     pub model: Option<Model>,
@@ -197,6 +205,7 @@ impl Mouth {
             self.speaker = None
         }
         self.wave.clear();
+        self.trouble = None;
         if let Err(what) = self.wake(how, cx) {
             cx.emit(Read::Failed { who, what });
             return cx.notify();
@@ -207,6 +216,7 @@ impl Mouth {
             message,
             lines: vec![],
             now: None,
+            to: None,
             before: None,
             paused: false,
             live: true,
@@ -257,6 +267,8 @@ impl Mouth {
             Told::Begins { id, ms } => {
                 let Some(run) = &mut self.run else { return };
                 let Some(i) = at(run, id) else { return };
+                // one that was on its way when somebody went further is not it
+                run.to.take_if(|to| i >= *to);
                 let mut new = Now::new(i, ms);
                 if run.paused {
                     new.hold(true)
@@ -282,7 +294,8 @@ impl Mouth {
             Told::Quiet => {
                 self.wave.clear();
                 if let Some(run) = &mut self.run {
-                    run.quiet = true
+                    run.quiet = true;
+                    run.to = None
                 }
                 if std::mem::take(&mut self.tries) && self.run.is_none() && !self.warm {
                     self.speaker = None
@@ -290,9 +303,12 @@ impl Mouth {
                 self.rests(cx)
             }
             Told::Failed(what) => {
-                if let Some(r) = self.run.take() {
-                    cx.emit(Read::Failed { who: r.who, what })
+                match self.run.take() {
+                    Some(r) => cx.emit(Read::Failed { who: r.who, what }),
+                    None if self.tries => self.trouble = Some(what),
+                    None => {}
                 }
+                self.tries = false;
                 // this runs in its task, so it may only go at the end
                 if let Some((s, task)) = self.speaker.take() {
                     drop(s);
@@ -319,7 +335,8 @@ impl Mouth {
         };
         let Some(now) = run.now else { return };
         // most of this one was heard
-        let to = now.at + usize::from(now.light().0 > 0.6);
+        let next = now.at + usize::from(now.light().0 > 0.6);
+        let to = run.to.unwrap_or(next);
         if to < run.lines.len() {
             self.tell(Order::From(run.first + to as u64))
         }
@@ -332,27 +349,28 @@ impl Mouth {
         }
     }
     /// A word with a voice that could be chosen.
-    pub fn sample(&mut self, text: &str, how: &How, cx: &mut Context<Self>) -> Result<(), String> {
+    pub fn sample(&mut self, text: &str, how: &How, cx: &mut Context<Self>) {
         self.end(cx);
         self.speaker = None;
-        self.wake(how, cx)?;
+        self.trouble = self.wake(how, cx).err();
         self.tell(Order::Say {
             id: self.next,
             text: text.into(),
             rest: 200,
         });
         self.next += 1;
-        self.tries = true;
-        Ok(())
+        self.tries = self.trouble.is_none()
     }
     /// To the sentence before, or the next one.
     pub fn step(&mut self, by: isize, cx: &mut Context<Self>) {
         let Some(run) = &self.run else { return };
         let last = run.lines.len().saturating_sub(1);
-        let Some(now) = run.now else { return };
+        let (Some(at), Some(now)) = (run.place(), run.now) else {
+            return;
+        };
         // back in the middle of a sentence is to its beginning
         let inside = by < 0 && now.over.is_none() && now.gone() > 1400.;
-        let to = now.at as isize + if inside { 0 } else { by };
+        let to = at as isize + if inside { 0 } else { by };
         self.go(to.clamp(0, last as isize) as usize, cx)
     }
     pub fn go(&mut self, to: usize, cx: &mut Context<Self>) {
@@ -362,6 +380,10 @@ impl Mouth {
         }
         run.quiet = false;
         run.along = true;
+        run.to = Some(to);
+        if let Some(n) = &mut run.now {
+            n.over.get_or_insert_with(motion::now);
+        }
         let (id, paused) = (run.first + to as u64, std::mem::take(&mut run.paused));
         self.tell(Order::From(id));
         if paused {
@@ -424,6 +446,7 @@ impl Mouth {
             message: run.2,
             lines,
             now: Some(now),
+            to: None,
             before: None,
             paused: false,
             live: true,
@@ -432,5 +455,57 @@ impl Mouth {
             first: 0,
             since: Instant::now(),
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{super::lines::lines, *};
+    use argonaut_client::Desk;
+    use gpui::{AppContext, TestAppContext};
+
+    #[gpui::test]
+    fn quick_steps_add_up_before_anything_is_heard(cx: &mut TestAppContext) {
+        let mouth = cx.new(|_| Mouth::default());
+        mouth.update(cx, |m, cx| {
+            let said = lines("All of it is done, and nothing is left.", true);
+            m.run = Some(Run {
+                who: Desk::new("t").front().id,
+                chat: "aa".into(),
+                message: "m".into(),
+                lines: (0..6)
+                    .map(|_| Said {
+                        row: ("m".into(), 0),
+                        line: said[0].clone(),
+                    })
+                    .collect(),
+                now: None,
+                to: None,
+                before: None,
+                paused: false,
+                live: true,
+                quiet: false,
+                along: true,
+                first: 0,
+                since: Instant::now(),
+            });
+            let at = |m: &Mouth| m.run.as_ref().and_then(Run::place);
+            let begins = |id| Told::Begins { id, ms: 2000 };
+            m.told(begins(0), cx);
+            m.step(1, cx);
+            m.step(1, cx);
+            assert_eq!(at(m), Some(2));
+            // this one was on its way already
+            m.told(begins(1), cx);
+            assert_eq!(at(m), Some(2));
+            m.told(begins(2), cx);
+            m.told(begins(3), cx);
+            assert_eq!(at(m), Some(3));
+            // it has just begun, so back is to the one before, and never before the first
+            for to in [2, 1, 0, 0] {
+                m.step(-1, cx);
+                assert_eq!(at(m), Some(to));
+            }
+        });
     }
 }

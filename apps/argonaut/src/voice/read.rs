@@ -470,13 +470,13 @@ pub fn times(pace: f32) -> String {
     format!("{}×", (pace * 100.).round() / 100.)
 }
 fn told(r: &Run) -> String {
-    match r.now {
+    match r.place() {
         _ if r.lines.is_empty() => "waits for words".into(),
         None => "one moment".into(),
         // the agent works on, and says something later
         Some(_) if r.live && !r.sounds() => "waits for more".into(),
-        Some(n) if r.live => format!("sentence {}", n.at + 1),
-        Some(n) => format!("{} of {}", n.at + 1, r.lines.len()),
+        Some(at) if r.live => format!("sentence {}", at + 1),
+        Some(at) => format!("{} of {}", at + 1, r.lines.len()),
     }
 }
 
