@@ -47,6 +47,11 @@ for name in "${names[@]}"; do
         bad=1
         echo "FAIL  $name"
         tail -60 "$logs/$name.log"
+        # the logs on GitHub want a login, what stands on the page of a run does not
+        [[ -z ${GITHUB_ACTIONS:-} ]] || grep -A3 "panicked at" "$logs/$name.log" | head -c 3000 |
+            python3 -c 'import sys
+text = sys.stdin.read().replace("%", "%25").replace("\r", "").replace("\n", "%0A")
+print(f"::error title={sys.argv[1]}::{text or sys.argv[1]}")' "$name" || true
     fi
 done
 cat "$logs"/*.log | awk '/^test result/ {p+=$4; f+=$6; i+=$8} END {print p" passed, "f" failed, "i" ignored"}'
