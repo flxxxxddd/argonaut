@@ -1,4 +1,4 @@
-//! How hard the model thinks: only what the server itself names for this very model. A press takes it at once.
+//! How hard the model thinks: the levels the server names, or those of the model's documentation. A press takes it at once.
 use std::time::Instant;
 
 use argonaut_client::{
@@ -73,10 +73,28 @@ fn value(t: &Talk, scope: Scope) -> Text {
 /// Why there is nothing to choose from.
 fn why(e: &Thinking) -> &'static str {
     match () {
-        _ if e.record.stale => "the list of models is old, ask the server again",
         _ if &*e.record.status == "unsupported" => "this model has no such setting",
         _ if &*e.record.control == "adaptive_only" => "this model decides by itself",
         _ => "the server does not say what this model can do, so nothing is sent",
+    }
+}
+
+/// What to know about the levels that are there.
+fn note(e: &Thinking) -> Option<&'static str> {
+    match () {
+        _ if e.record.values.is_empty() => None,
+        _ if &*e.record.status == "unknown" => {
+            Some("the usual levels, the server has not named its own")
+        }
+        _ if e.record.stale => Some("the list of models is old"),
+        _ => None,
+    }
+}
+/// What the server does when nothing is chosen, if that is known.
+fn rests(e: Option<&Thinking>) -> String {
+    match e.map(|e| &*e.record.default) {
+        Some(d) if !d.is_empty() => format!("the server decides, {d} as a rule"),
+        _ => about("default", false).into(),
     }
 }
 
@@ -136,7 +154,7 @@ impl Efforts {
         let Some(t) = self.to.talk(cx) else { return };
         let mut all: Vec<Text> = vec!["default".into()];
         if let Some(e) = &t.effort {
-            if &*e.record.control == "enum" && !e.record.values.is_empty() {
+            if &*e.record.status == "supported" && !e.record.values.is_empty() {
                 all.push("auto".into())
             }
             all.extend(e.record.values.iter().cloned())
@@ -291,9 +309,16 @@ impl Render for Efforts {
                     .px(u(4.))
                     .child(swap("value", name, l.fg).size(22.).weight(FontWeight::BOLD))
                     .child(
-                        swap("about", about(&now, budget), l.muted)
-                            .size(12.)
-                            .weight(FontWeight::MEDIUM),
+                        swap(
+                            "about",
+                            match &*now {
+                                "default" => rests(known.as_deref()),
+                                now => about(now, budget).into(),
+                            },
+                            l.muted,
+                        )
+                        .size(12.)
+                        .weight(FontWeight::MEDIUM),
                     ),
             )
             .children(bars)
@@ -309,7 +334,7 @@ impl Render for Efforts {
                             .selected(&*now == "default")
                             .on_click(pick("default")),
                     )
-                    .when(&*record.control == "enum" && !levels.is_empty(), |d| {
+                    .when(&*record.status == "supported" && !levels.is_empty(), |d| {
                         d.child(
                             btn("auto")
                                 .text("auto")
@@ -318,6 +343,9 @@ impl Render for Efforts {
                         )
                     }),
             )
+            .when_some(known.as_deref().and_then(note), |d, note| {
+                d.child(quiet(note, &l).pl(u(4.)))
+            })
             .when_some(known.filter(|_| levels.is_empty() && !budget), |d, e| {
                 let to = self.to.clone();
                 d.child(

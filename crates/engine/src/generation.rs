@@ -45,6 +45,8 @@ pub struct Limits {
     pub no_tools: bool,
     /// Levels this route has refused by name, and a refused cache mark.
     pub no_effort: Vec<String>,
+    /// The levels it has named while refusing one.
+    pub efforts: Vec<String>,
     pub no_cache: bool,
     /// This server does not count tokens on request.
     pub no_count: bool,
@@ -164,6 +166,10 @@ impl Request {
                 return json!({"control":"none","status":"unsupported","source":"adapter"});
             }
             record["max"] = json!(upper);
+        }
+        if record["control"] == "enum" && !self.limits.efforts.is_empty() {
+            record["values"] = json!(self.limits.efforts);
+            record["status"] = json!("supported")
         }
         if let Some(values) = record["values"].as_array_mut() {
             values.retain(|v| !self.limits.no_effort.iter().any(|n| v == n))
@@ -419,9 +425,11 @@ impl Request {
                 }
                 if let Some(sent) = self.effort["sent"].as_str().map(str::to_owned)
                     && (has(&["effort"])
+                        || has(&["level"]) && text.contains(&sent)
                         || self.reasoning["control"] == "token_budget" && has(&["budget_tokens"]))
                 {
                     self.limits.no_effort.push(sent.clone());
+                    self.limits.efforts = capabilities::named(&text);
                     if let Some(cache) = &self.cache {
                         cache.remember(self)
                     }
@@ -540,6 +548,9 @@ impl Compatibility {
         target.no_cache |= r.limits.no_cache;
         target.no_count |= r.limits.no_count;
         target.no_search |= r.limits.no_search;
+        if !r.limits.efforts.is_empty() {
+            target.efforts = r.limits.efforts.clone()
+        }
         for v in &r.limits.no_effort {
             if !target.no_effort.contains(v) {
                 target.no_effort.push(v.clone())

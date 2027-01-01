@@ -251,8 +251,16 @@ fn a_profile_narrows_a_chat_and_is_shown_before() {
             .iter()
             .any(|r| r["what"] == "mode")
     );
-    // The server names no effort: it is said, not sent.
-    assert!(s(&shown["change"]["missing"][0]).contains("effort"));
+    assert!(
+        list(&shown["change"]["rows"])
+            .iter()
+            .any(|r| r["what"] == "effort" && r["to"] == "high")
+    );
+    // The model has no such effort: it is said, not sent.
+    h.send(json!({"do":"profile-save","profile":{"id":"odd","name":"Odd","mode":"ask","effort":"turbo"}}));
+    h.wait("profiles");
+    h.send(json!({"do":"profiles","chat":"aa","id":"odd","preview":true}));
+    assert!(s(&h.wait("profiles")["change"]["missing"][0]).contains("effort"));
     h.send(json!({"do":"profiles","chat":"aa","id":"review"}));
     assert_eq!(h.wait("dialog")["mode"], "ask");
     t.server

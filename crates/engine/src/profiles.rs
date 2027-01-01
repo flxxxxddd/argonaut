@@ -111,8 +111,11 @@ pub fn apply(cfg: &V, chat: &mut V, p: &V) -> V {
     if let Some(effort) = p["effort"].as_str()
         && let Ok(r) = generation::Request::resolve(cfg, s(&chat["model"]), true)
     {
+        // A level that is only a guess is for the user to try, not for a profile.
+        let record = r.reasoning();
         let known = matches!(effort, "auto" | "default")
-            || list(&r.reasoning()["values"]).iter().any(|v| v == effort);
+            || record["status"] == "supported"
+                && list(&record["values"]).iter().any(|v| v == effort);
         if known {
             let route = r.route();
             set("effort", chat["effort"][&route].clone(), json!(effort));

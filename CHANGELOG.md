@@ -5,6 +5,13 @@ The format is that of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), 
 
 ## [Unreleased]
 
+### Fixed
+
+- How hard a model thinks can be chosen again when its server lists the model and says no more: the levels are then those of
+  the model's documentation, or the three usual ones for a model nobody has described. A server that refuses a level and names
+  its own is believed.
+- A list of models older than a day no longer takes the levels away.
+
 ## [0.2.0] - 2027-01-01
 
 ### Added

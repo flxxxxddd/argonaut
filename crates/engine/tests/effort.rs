@@ -115,19 +115,76 @@ fn precedence_and_routes_on_the_wire() {
     }
 }
 #[test]
-fn an_unknown_model_gets_no_effort() {
+fn a_silent_server_gets_the_documented_levels() {
+    let record = |id: &str| {
+        capabilities::record(
+            &json!({"id":"a","type":"anthropic","url":"http://x"}),
+            &json!({"id":id}),
+        )
+    };
+    for id in [
+        "claude-opus-5-6",
+        "proxy-1/claude-opus-5-6",
+        "global.anthropic.claude-opus-5-6",
+    ] {
+        let r = record(id);
+        assert_eq!(
+            r["values"],
+            json!(["low", "medium", "high", "xhigh", "max"]),
+            "{id}"
+        );
+        assert_eq!(
+            (&r["default"], &r["source"]),
+            (&json!("medium"), &json!("documentation"))
+        );
+    }
+    assert_eq!(
+        record("claude-opus-4-5-20251101")["values"],
+        json!(["low", "medium", "high"])
+    );
+    assert_eq!(record("claude-haiku-4-5@20251001")["status"], "unsupported");
+    // A name that only begins like a known one is not that model.
+    assert_eq!(record("claude-opus-5-60")["status"], "unknown");
+    assert_eq!(record("")["control"], "none");
+
     let server = setup("anthropic", json!([{"id":"claude-opus-5-6"}]));
     let mut h = server.hub();
-    h.send(json!({"do":"effort","chat":"aa","scope":"global","value":"high"}));
-    h.wait("note");
-    h.send(json!({"do":"effort","chat":"aa","scope":"global","value":"auto"}));
-    let e = h.wait("effort");
-    assert_eq!(e["record"]["status"], "unknown");
-    assert!(e["next"]["reason"].is_string());
+    h.send(json!({"do":"effort","chat":"aa","scope":"model","value":"xhigh"}));
+    assert_eq!(h.wait("effort")["next"]["sent"], "xhigh");
     server.json(answer("yes"));
     send(&mut h);
     h.wait("message");
-    assert!(server.sent().get("output_config").is_none());
+    assert_eq!(server.sent()["output_config"]["effort"], "xhigh");
+}
+#[test]
+fn an_unknown_model_gets_only_a_level_chosen_by_name() {
+    let server = setup("openai", json!([{"id":"own-model"}]));
+    let mut h = server.hub();
+    let model = "a/own-model";
+    h.send(json!({"do":"model","chat":"aa","model":model}));
+    h.wait("config");
+    h.send(json!({"do":"effort","chat":"aa","model":model,"scope":"global","value":"auto"}));
+    let e = h.wait("effort");
+    assert_eq!(e["record"]["status"], "unknown");
+    assert_eq!(e["record"]["values"], json!(["low", "medium", "high"]));
+    assert!(e["next"]["sent"].is_null() && e["next"]["reason"].is_string());
+    // It names its levels while refusing one, and they are remembered.
+    server
+        .tx
+        .send((
+            400,
+            "application/json".into(),
+            json!({"error":{"message":"level \"low\" not supported, valid levels: high, max"}})
+                .to_string(),
+        ))
+        .unwrap();
+    h.send(json!({"do":"send","chat":"aa","text":"hi","effort":"low"}));
+    let done = h.wait("message");
+    assert_eq!(server.sent()["reasoning_effort"], "low");
+    assert!(s(&done["message"]["error"]).contains("another level"));
+    h.send(json!({"do":"capabilities","chat":"aa","model":model}));
+    assert_eq!(h.wait("effort")["record"]["values"], json!(["high", "max"]));
+    assert!(capabilities::named("effort: low is not supported").is_empty());
 }
 #[test]
 fn refused_levels() {
@@ -288,13 +345,19 @@ fn a_budget_needs_the_right_adapter_fresh_account_and_room_for_an_answer() {
         for (k, v) in [
             ("key", json!("other")),
             ("url", json!("http://127.0.0.1:1")),
-            ("fetched", json!(argonaut_engine::now() - 86401)),
         ] {
             let mut changed = cfg.clone();
             changed["providers"][0][k] = v;
             store(&path, &changed).unwrap();
             let mut h = server.hub();
-            assert_eq!(caps(&mut h)["status"], "unknown");
+            assert_eq!(caps(&mut h)["source"], "documentation");
         }
+        // An old list is marked and still counts.
+        let mut old = cfg.clone();
+        old["providers"][0]["fetched"] = json!(argonaut_engine::now() - 86401);
+        store(&path, &old).unwrap();
+        let record = caps(&mut server.hub());
+        assert_eq!(record["stale"] == true, api == "anthropic");
+        assert_ne!(record["source"], "documentation");
     }
 }
