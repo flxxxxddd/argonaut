@@ -25,6 +25,10 @@ pub fn has(icon: &str) -> bool {
     ICONS.get_file(format!("{icon}.svg")).is_some()
 }
 
+pub(crate) fn font(name: &str) -> Option<&'static [u8]> {
+    FONTS.get_file(name).map(|f| f.contents())
+}
+
 pub(crate) fn fonts(cx: &mut App) {
     let all = FONTS
         .files()

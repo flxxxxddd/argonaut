@@ -39,6 +39,9 @@ The format is that of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), 
   request in the browser with its words filled in. Nothing is ever pushed with force, a file that has changed since you
   looked is not committed, files with keys are left out until you choose them, and a hook that says no can be handed to
   the agent.
+- Formulas in answers are drawn as formulas: LaTeX between `$`, `$$`, `\(` or `\[`, chemistry too, in the text, in tables
+  and on lines of their own, and already while they are being written. They are selected, copied and found as they were
+  written. Nothing is loaded for it, and `$5` stays five dollars.
 - "Fix it", when a command of yours has failed: under one that began with `!`, and in a terminal of your own. The agent
   gets the command with what it printed, and looks for the reason. fish, zsh and a bash from 4.4 on tell how a command
   has ended, none of your files are changed for it, and one that you stopped yourself counts as no failure.

@@ -8,10 +8,79 @@ use gpui::prelude::*;
 use gpui::*;
 use unicode_segmentation::UnicodeSegmentation;
 
+use crate::formula::Formula;
 use crate::look::Look;
 
 /// a place in a group of texts: which of them, and the byte in it
 type Place = (usize, usize);
+
+/// What a text says, where it is not what is drawn: a formula has empty space in the line it stands in, and is
+/// copied and found as it was written
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Told {
+    text: SharedString,
+    /// a piece that is drawn, and what it says
+    swaps: Rc<[(Range<usize>, Range<usize>)]>,
+}
+impl Told {
+    /// where a place of what is drawn is in what is said; in the middle of a swap it is one of its ends
+    fn told(&self, i: usize, end: bool) -> usize {
+        let mut more = 0;
+        for (a, b) in self.swaps.iter() {
+            if i <= a.start {
+                break;
+            }
+            if i < a.end {
+                return if end { b.end } else { b.start };
+            }
+            more = b.end as isize - a.end as isize
+        }
+        (i as isize + more) as usize
+    }
+    fn drawn(&self, r: &Range<usize>) -> Range<usize> {
+        let at = |i: usize, end: bool| {
+            let mut more = 0;
+            for (a, b) in self.swaps.iter() {
+                if i <= b.start {
+                    break;
+                }
+                if i < b.end {
+                    return if end { a.end } else { a.start };
+                }
+                more = a.end as isize - b.end as isize
+            }
+            (i as isize + more) as usize
+        };
+        at(r.start, false)..at(r.end, true)
+    }
+    fn says(&self, r: Range<usize>) -> &str {
+        let r = self.told(r.start, false)..self.told(r.end, true);
+        self.text.get(r).unwrap_or_default()
+    }
+    /// a place in the middle of a swap is the end of it that is closer
+    fn whole(&self, i: usize) -> usize {
+        match self.swaps.iter().find(|(a, _)| a.start < i && i < a.end) {
+            Some((a, _)) if i - a.start < a.end - i => a.start,
+            Some((a, _)) => a.end,
+            None => i,
+        }
+    }
+}
+/// a formula in a line
+#[derive(Clone, Debug)]
+pub struct Inlay {
+    /// the empty space that is left for it, and what it says
+    pub at: Range<usize>,
+    pub told: Range<usize>,
+    pub formula: Rc<Formula>,
+    /// where the space of each of its pieces begins, and how wide one letter of it is
+    pub cells: Vec<usize>,
+    pub cell: Pixels,
+    pub em: Pixels,
+    pub ink: Hsla,
+    /// 0 to 1, from its beginning
+    pub shown: f32,
+}
 
 /// what is selected. There is only one at a time
 #[derive(Default)]
@@ -20,7 +89,7 @@ struct Selection {
     from: Place,
     to: Place,
     drags: bool,
-    texts: BTreeMap<usize, SharedString>,
+    texts: BTreeMap<usize, (Told, usize)>,
     /// where each text of the group is on the screen
     spots: BTreeMap<usize, Bounds<Pixels>>,
 }
@@ -64,7 +133,9 @@ impl Selection {
     fn text(&self) -> String {
         self.texts
             .iter()
-            .filter_map(|(order, t)| self.within(self.group, *order, t.len()).map(|r| &t[r]))
+            .filter_map(|(order, (t, len))| {
+                self.within(self.group, *order, *len).map(|r| t.says(r))
+            })
             .collect::<Vec<_>>()
             .join("\n")
     }
@@ -178,12 +249,19 @@ pub struct Words {
     pen: bool,
     scroll: Option<ScrollHandle>,
     lit: Option<Hsla>,
+    told: Told,
+    inlays: Vec<Inlay>,
 }
 
 pub fn words(text: impl Into<SharedString>, group: u64, order: usize) -> Words {
     let text: SharedString = text.into();
     Words {
         styled: StyledText::new(text.clone()),
+        told: Told {
+            text: text.clone(),
+            ..Default::default()
+        },
+        inlays: vec![],
         text,
         group,
         order,
@@ -215,6 +293,15 @@ impl Words {
         self.open = Some(Rc::new(open));
         self
     }
+    /// It has formulas in it, and with them it says something else than what is drawn.
+    pub fn inlays(mut self, all: Vec<Inlay>, says: impl Into<SharedString>) -> Self {
+        self.told = Told {
+            text: says.into(),
+            swaps: all.iter().map(|i| (i.at.clone(), i.told.clone())).collect(),
+        };
+        self.inlays = all;
+        self
+    }
     /// what it is scrolled in, so a place in it can be brought into view
     pub fn within(mut self, scroll: &ScrollHandle) -> Self {
         self.scroll = Some(scroll.clone());
@@ -232,35 +319,85 @@ impl Words {
     }
 }
 
-fn index(layout: &TextLayout, p: Point<Pixels>, text: &str) -> usize {
-    let i = match layout.index_for_position(p) {
-        Ok(i) | Err(i) => i.min(text.len()),
-    };
-    (0..=i)
-        .rev()
-        .find(|i| text.is_char_boundary(*i))
-        .unwrap_or(0)
+/// Where the letters are. The layout knows it only for a text that begins at the left.
+#[derive(Clone)]
+struct Letters {
+    layout: TextLayout,
+    at: Bounds<Pixels>,
+    /// how far each row is from the left
+    leans: Rc<[Pixels]>,
 }
-/// What a piece of the text covers, line by line.
-fn lines(layout: &TextLayout, b: Bounds<Pixels>, r: &Range<usize>) -> Vec<Bounds<Pixels>> {
-    let (Some(p), Some(q)) = (
-        layout.position_for_index(r.start),
-        layout.position_for_index(r.end),
-    ) else {
-        return vec![];
-    };
-    let high = layout.line_height();
-    let mut out = vec![];
-    let mut y = p.y;
-    while y <= q.y {
-        let from = if y == p.y { p.x } else { b.left() };
-        let to = if y == q.y { q.x } else { b.right() };
-        if to > from {
-            out.push(Bounds::from_corners(point(from, y), point(to, y + high)))
+impl Letters {
+    fn new(layout: TextLayout, at: Bounds<Pixels>, align: TextAlign) -> Self {
+        let share = match align {
+            TextAlign::Left => 0.,
+            TextAlign::Center => 0.5,
+            TextAlign::Right => 1.,
+        };
+        let mut leans = vec![];
+        if share > 0. {
+            for line in layout.line_layouts() {
+                let all = &line.unwrapped_layout;
+                let ends = line
+                    .wrap_boundaries
+                    .iter()
+                    .map(|w| all.runs[w.run_ix].glyphs[w.glyph_ix].position.x)
+                    .chain([all.width]);
+                let mut from = px(0.);
+                for end in ends {
+                    leans.push((at.size.width - (end - from)) * share);
+                    from = end
+                }
+            }
         }
-        y += high
+        Letters {
+            layout,
+            at,
+            leans: leans.into(),
+        }
     }
-    out
+    fn lean(&self, y: Pixels) -> Pixels {
+        let row = ((y - self.at.top()) / self.layout.line_height()).max(0.) as usize;
+        let last = self.leans.last().copied().unwrap_or_default();
+        self.leans.get(row).copied().unwrap_or(last)
+    }
+    fn of(&self, i: usize) -> Option<Point<Pixels>> {
+        let p = self.layout.position_for_index(i)?;
+        let middle = p.y + self.layout.line_height() / 2.;
+        Some(point(p.x + self.lean(middle), p.y))
+    }
+    fn index(&self, p: Point<Pixels>) -> Result<usize, usize> {
+        self.layout
+            .index_for_position(point(p.x - self.lean(p.y), p.y))
+    }
+    fn nearest(&self, p: Point<Pixels>, text: &str) -> usize {
+        let i = match self.index(p) {
+            Ok(i) | Err(i) => i.min(text.len()),
+        };
+        (0..=i)
+            .rev()
+            .find(|i| text.is_char_boundary(*i))
+            .unwrap_or(0)
+    }
+    /// What a piece of the text covers, line by line.
+    fn lines(&self, r: &Range<usize>) -> Vec<Bounds<Pixels>> {
+        let (Some(p), Some(q)) = (self.of(r.start), self.of(r.end)) else {
+            return vec![];
+        };
+        let high = self.layout.line_height();
+        let mut out = vec![];
+        let mut y = p.y;
+        while y <= q.y {
+            let lean = self.lean(y + high / 2.);
+            let from = if y == p.y { p.x } else { self.at.left() + lean };
+            let to = if y == q.y { q.x } else { self.at.right() };
+            if to > from {
+                out.push(Bounds::from_corners(point(from, y), point(to, y + high)))
+            }
+            y += high
+        }
+        out
+    }
 }
 fn word(text: &str, i: usize) -> Range<usize> {
     text.split_word_bound_indices()
@@ -270,11 +407,11 @@ fn word(text: &str, i: usize) -> Range<usize> {
 
 impl Words {
     /// What is looked for has a light under it, and the one that is looked at a stronger one.
-    fn light(&self, layout: &TextLayout, b: Bounds<Pixels>, window: &mut Window, cx: &mut App) {
+    fn light(&self, all: &Letters, window: &mut Window, cx: &mut App) {
         let Some((s, before)) = LIT.with_borrow(Clone::clone) else {
             return;
         };
-        let places = (s.places)(&self.text);
+        let places = (s.places)(&self.told.text);
         if places.is_empty() {
             return;
         }
@@ -291,7 +428,8 @@ impl Words {
             if i >= MANY && here != Some(i) {
                 continue;
             }
-            for (n, line) in lines(layout, b, r).into_iter().enumerate() {
+            let r = self.told.drawn(r);
+            for (n, line) in all.lines(&r).into_iter().enumerate() {
                 if here == Some(i) {
                     if n == 0 {
                         let inside = self.scroll.clone();
@@ -306,6 +444,61 @@ impl Words {
                     )
                 } else if line.intersects(&seen) {
                     window.paint_quad(fill(line, ink.alpha(0.24 * s.shown)).corner_radii(one * 4.))
+                }
+            }
+        }
+    }
+}
+
+impl Words {
+    fn formulas(&self, all: &Letters, window: &mut Window, cx: &mut App) {
+        let layout = &all.layout;
+        for i in &self.inlays {
+            let Some(line) = layout.line_layout_for_index(i.at.start) else {
+                continue;
+            };
+            let line = &line.unwrapped_layout;
+            let high = layout.line_height();
+            let base = (high - line.ascent - line.descent) / 2. + line.ascent;
+            let pieces = i.formula.pieces();
+            // the first one on this line: the others keep their distance to it
+            let mut first: Option<(Point<Pixels>, f32)> = None;
+            for (n, (cell, piece)) in i.cells.iter().zip(&pieces).enumerate() {
+                let one = self.text[*cell..].chars().next().map_or(0, char::len_utf8);
+                let Some(p) = all.of(cell + one) else {
+                    continue;
+                };
+                let (from, start) = match first {
+                    Some((q, start)) if q.y == p.y => (q, start),
+                    _ => {
+                        let q = point(p.x - i.cell, p.y);
+                        first = Some((q, piece.start));
+                        (q, piece.start)
+                    }
+                };
+                let at = point(from.x + i.em * (piece.start - start), from.y + base);
+                let room = i.em * 0.2;
+                let up = i.em * i.formula.high + room;
+                let all = Bounds::new(
+                    point(at.x - room, at.y - up),
+                    size(
+                        i.em * (piece.end - piece.start) + room * 2.,
+                        up + i.em * i.formula.deep + room,
+                    ),
+                );
+                if !all.intersects(&window.content_mask().bounds) {
+                    continue;
+                }
+                let mut paint = |window: &mut Window| {
+                    i.formula
+                        .paint(n, at, i.em, i.ink.alpha(i.ink.a * i.shown), window, cx)
+                };
+                if i.shown < 1. {
+                    let mut bounds = all;
+                    bounds.size.width *= i.shown;
+                    window.with_content_mask(Some(ContentMask { bounds }), paint)
+                } else {
+                    paint(window)
                 }
             }
         }
@@ -352,7 +545,8 @@ impl Element for Words {
         window: &mut Window,
         cx: &mut App,
     ) {
-        let layout = self.styled.layout().clone();
+        let align = window.text_style().text_align;
+        let layout = Letters::new(self.styled.layout().clone(), b, align);
         let (group, order, text) = (self.group, self.order, self.text.clone());
         let accent = cx.global::<Look>().accent;
         if !cx.has_global::<Selection>() {
@@ -361,18 +555,19 @@ impl Element for Words {
         // ── what is selected lies under the letters ──
         if cx.global::<Selection>().group == group {
             let all = cx.global_mut::<Selection>();
-            all.texts.insert(order, text.clone());
+            all.texts.insert(order, (self.told.clone(), text.len()));
             all.spots.insert(order, b);
         }
         if let Some(r) = cx.global::<Selection>().within(group, order, text.len()) {
-            for line in lines(&layout, b, &r) {
+            for line in layout.lines(&r) {
                 window.paint_quad(fill(line, accent.alpha(0.3)).corner_radii(px(3.)))
             }
         }
-        self.light(&layout, b, window, cx);
+        self.light(&layout, window, cx);
         self.styled.paint(id, i, b, s, &mut (), window, cx);
+        self.formulas(&layout, window, cx);
         if self.pen
-            && let Some(p) = layout.position_for_index(text.len())
+            && let Some(p) = layout.of(text.len())
         {
             let size = if crate::motion::moves() {
                 crate::motion::steady();
@@ -381,7 +576,7 @@ impl Element for Words {
                 1.
             };
             let d = window.rem_size() * (9. / 16.);
-            let c = p + point(d * 0.55 + px(5.), layout.line_height() / 2.);
+            let c = p + point(d * 0.55 + px(5.), layout.layout.line_height() / 2.);
             window.paint_quad(
                 fill(
                     Bounds::centered_at(c, gpui::size(d * size, d * size)),
@@ -395,7 +590,7 @@ impl Element for Words {
         let link = {
             let (links, layout) = (self.links.clone(), layout.clone());
             move |p: Point<Pixels>| {
-                let i = layout.index_for_position(p).ok()?;
+                let i = layout.index(p).ok()?;
                 links
                     .iter()
                     .find(|(r, _)| r.contains(&i))
@@ -413,6 +608,7 @@ impl Element for Words {
         );
         {
             let (hitbox, layout, text) = (hitbox.clone(), layout.clone(), text.clone());
+            let told = self.told.clone();
             window.on_mouse_event(move |e: &MouseDownEvent, phase, window, cx| {
                 if phase != DispatchPhase::Bubble || e.button != MouseButton::Left {
                     return;
@@ -420,10 +616,15 @@ impl Element for Words {
                 if !hitbox.is_hovered(window) {
                     return;
                 }
-                let i = index(&layout, e.position, &text);
-                let r = match e.click_count {
-                    1 => i..i,
-                    2 => word(&text, i),
+                let i = layout.nearest(e.position, &text);
+                let inside = told.swaps.iter().find(|(a, _)| a.contains(&i));
+                let r = match (e.click_count, inside) {
+                    (1, _) => {
+                        let i = told.whole(i);
+                        i..i
+                    }
+                    (2, Some((a, _))) => a.clone(),
+                    (2, None) => word(&text, i),
                     _ => 0..text.len(),
                 };
                 let was = cx.global::<Selection>();
@@ -437,14 +638,14 @@ impl Element for Words {
                     from,
                     to: (order, r.end),
                     drags: e.click_count == 1,
-                    texts: BTreeMap::from([(order, text.clone())]),
+                    texts: BTreeMap::from([(order, (told.clone(), text.len()))]),
                     spots: BTreeMap::from([(order, b)]),
                 });
                 window.refresh();
             });
         }
         {
-            let (layout, text) = (layout.clone(), text.clone());
+            let (layout, text, told) = (layout.clone(), text.clone(), self.told.clone());
             window.on_mouse_event(move |e: &MouseMoveEvent, phase, window, cx| {
                 if phase != DispatchPhase::Bubble {
                     return;
@@ -461,7 +662,7 @@ impl Element for Words {
                 if s.nearest(e.position) != Some(order) {
                     return;
                 }
-                let to = (order, index(&layout, e.position, &text));
+                let to = (order, told.whole(layout.nearest(e.position, &text)));
                 if s.to != to {
                     cx.global_mut::<Selection>().to = to;
                     window.refresh()
@@ -497,9 +698,15 @@ mod tests {
 
     #[test]
     fn a_selection_goes_over_paragraphs_in_both_directions() {
-        let texts: BTreeMap<usize, SharedString> = [(0, "first line"), (1, "второй"), (2, "third")]
+        let texts = [(0, "first line"), (1, "второй"), (2, "third")]
             .into_iter()
-            .map(|(i, t)| (i, t.into()))
+            .map(|(i, t)| {
+                let told = Told {
+                    text: t.into(),
+                    ..Default::default()
+                };
+                (i, (told, t.len()))
+            })
             .collect();
         let mut s = Selection {
             group: 1,
@@ -522,6 +729,26 @@ mod tests {
             (near(-5.), near(24.), near(27.), near(900.)),
             (Some(0), Some(0), Some(1), Some(2))
         );
+    }
+
+    #[test]
+    fn a_formula_says_what_it_was_written_as() {
+        // "so ___ and __!" is drawn, and "so $x^2$ and $y$!" is said
+        let t = Told {
+            text: "so $x^2$ and $y$!".into(),
+            swaps: Rc::new([(3..6, 3..8), (11..13, 13..16)]),
+        };
+        assert_eq!(t.says(0..14), "so $x^2$ and $y$!");
+        assert_eq!(t.says(0..4), "so $x^2$", "a part of it is all of it");
+        assert_eq!(t.says(5..8), "$x^2$ a");
+        assert_eq!(t.says(6..11), " and ");
+        assert_eq!(
+            (t.whole(4), t.whole(5), t.whole(6), t.whole(8)),
+            (3, 6, 6, 8)
+        );
+        assert_eq!(t.drawn(&(9..12)), 7..10);
+        assert_eq!(t.drawn(&(5..6)), 3..6);
+        assert_eq!(t.drawn(&(16..17)), 13..14);
     }
 
     #[test]

@@ -4,6 +4,7 @@ pub mod assets;
 pub mod code;
 pub mod flow;
 pub mod folds;
+pub mod formula;
 pub mod kit;
 pub mod light;
 pub mod look;

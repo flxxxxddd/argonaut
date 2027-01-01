@@ -129,6 +129,35 @@ pub fn finished() -> Value {
             ]}
     ]}})
 }
+/// An answer that is nothing but text.
+pub fn says(question: &str, text: &str) -> Value {
+    json!({"dialog": {"id": "a", "model": "alias:smart", "mode": "agent", "messages": [
+        {"id": "m1", "role": "user", "at": now() - HOUR / 6, "text": question},
+        {"id": "m2", "role": "assistant", "at": now() - HOUR / 7, "model": "xvii/claude-opus-5-6", "name": "Claude Opus 5.6", "took": 9.2,
+            "parts": [{"type": "text", "text": text}]}
+    ]}})
+}
+pub const SUMS: &str = r"The energy of a particle at rest is $E = mc^2$, and with a momentum $p$ it is $E^2 = (pc)^2 + (mc^2)^2$, so for a photon with $m = 0$ nothing is left but $E = pc = h\nu$.
+
+The bell curve has an area of one:
+
+$$\int_{-\infty}^{\infty} \frac{1}{\sigma\sqrt{2\pi}}\, e^{-\frac{(x-\mu)^2}{2\sigma^2}}\,dx = 1$$
+
+1. a sum in a line, $\sum_{i=1}^{n} i = \frac{n(n+1)}{2}$, makes it higher
+2. а по-русски: $f(x) = \begin{cases} 1, & \text{если } x > 0 \\ 0, & \text{иначе} \end{cases}$
+3. water burns as \(\ce{2H2 + O2 -> 2H2O}\), for $5 or $10 a litre
+
+| what | formula | in code |
+|:--|:-:|:--|
+| a length | $\lVert x \rVert = \sqrt{x_1^2 + x_2^2}$ | `hypot(a, b)` |
+| a turn | $\begin{pmatrix} \cos\theta & -\sin\theta \\ \sin\theta & \cos\theta \end{pmatrix}$ | `rotate(t)` |
+
+\[
+\begin{aligned}
+\nabla \cdot \vec{E} &= \frac{\rho}{\varepsilon_0} & \nabla \times \vec{E} &= -\frac{\partial \vec{B}}{\partial t} \\
+\nabla \cdot \vec{B} &= 0 & \nabla \times \vec{B} &= \mu_0 \vec{J} + \mu_0\varepsilon_0 \frac{\partial \vec{E}}{\partial t}
+\end{aligned}
+\]";
 /// Several that work at once; `later` one of them asks for something.
 pub fn many(later: bool) -> Vec<Value> {
     let row = |id: &str, title: &str, ago: u64, busy: bool, asks: bool, project: &str| json!({"id": id, "title": title, "updated": now() - ago, "count": 3, "busy": busy, "asks": asks, "project": project});

@@ -13,6 +13,9 @@ What was not written for Argonaut keeps its own license.
 
 The signs of the makers of models, `model-*.svg`, are trademarks of their owners. They only say whose model it is.
 
+Formulas are drawn with the [KaTeX fonts](https://github.com/KaTeX/katex-fonts), copyright (c) 2009-2010 Design Science, Inc.,
+2014-2018 Khan Academy, under [OFL-1.1](https://openfontlicense.org). They come unchanged with the crate `ratex-katex-fonts`.
+
 Icons and fonts are built into the program, so this file goes along with the binaries.
 
 ## Beside the program

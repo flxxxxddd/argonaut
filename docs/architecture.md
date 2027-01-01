@@ -125,6 +125,10 @@ One setting makes it slower, faster or takes it away.
 **Colours** come from `ui::look`: what the user chose, else what a desktop shell has written down, else our own. The shell
 of the author keeps `rice/look.json` and `quickshell-shell.json` beside the state of Argonaut, any other can do the same.
 
+**Answers** are read and drawn by `ui::prose`. Formulas are taken out before the markdown is read, laid out by `ratex`,
+which is KaTeX in Rust, and painted as outlines into an empty space that the text keeps for them, so lines break and are
+selected as usual.
+
 `cargo run -p argonaut --features shots --example pictures DIR` draws the window with prepared chats into pictures. It
 needs no screen. `scripts/film.sh` makes the moving picture of the README in the same way.
 

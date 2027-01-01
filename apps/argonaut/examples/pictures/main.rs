@@ -482,6 +482,9 @@ mod unix {
         say("a new chat", &mut s, still);
         s.feed([scenes::finished()]);
         say("a chat that is done", &mut s, still);
+        let mut s = set();
+        s.feed(scenes::writes(scenes::SUMS));
+        say("formulas, while it writes", &mut s, still);
         for (n, before, name) in [
             (1, 0, "one terminal"),
             (3, 0, "three terminals"),
@@ -771,6 +774,36 @@ mod unix {
             s.wait(300).settings("window").wait(900).save("renew-set");
             s.renews(Ready("0.2.0".into()), false).wait(300);
             s.save("renew-set-ready");
+        }
+        for (name, wide, dark) in [
+            ("sums", 1100., false),
+            ("sums-dark", 1100., true),
+            ("sums-slim", 520., false),
+        ] {
+            if wants(name) {
+                let mut s = Set::new(&dir, wide, 1120.);
+                if dark {
+                    s.dark();
+                }
+                s.feed(scenes::begin())
+                    .feed([scenes::says("remind me of the formulas", scenes::SUMS)]);
+                s.wait(1800).save(name);
+            }
+        }
+        if wants("sums-live") {
+            let mut s = Set::new(&dir, 900., 760.);
+            s.feed(scenes::begin());
+            let all = scenes::SUMS;
+            // in the middle of the integral, right after it, and in the middle of the last one
+            for (n, mark) in ["e^{-\\frac{(x", "1$$", "\\partial \\vec{B"]
+                .iter()
+                .enumerate()
+            {
+                let end = all.find(mark).expect("it is there") + mark.len();
+                s.feed(scenes::writes(&all[..end]))
+                    .wait(if n == 1 { 60 } else { 700 });
+                s.save(&format!("sums-live-{n}"));
+            }
         }
         if wants("talk") {
             let mut s = Set::new(&dir, 1280., 860.);

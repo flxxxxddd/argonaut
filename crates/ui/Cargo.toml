@@ -22,8 +22,14 @@ gpui_platform = { workspace = true, optional = true }
 image.workspace = true
 include_dir.workspace = true
 pulldown-cmark.workspace = true
+ratex-font.workspace = true
+ratex-katex-fonts.workspace = true
+ratex-layout.workspace = true
+ratex-parser.workspace = true
+ratex-types.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+ttf-parser.workspace = true
 unicode-segmentation.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
