@@ -75,6 +75,7 @@ events! {
     Quick(Quick) = "quick",
     Found(Found) = "found",
     Sought(Sought) = "sought",
+    Tiles(Vec<Tile>) = "tiles",
     ServerCheck(ServerCheck) = "checked",
     /// a server was saved, this is its id
     Saved(Text) = "saved",

@@ -265,6 +265,7 @@ impl Chats {
         let desk = &self.host.read(cx).desk;
         let sure = self.dropping.as_ref() == Some(&c.id);
         let front = desk.front().current == c.id && !sure;
+        let done = desk.done.contains(&c.id);
         // the others that stand beside it
         let near = !front && desk.talks.len() > 1 && desk.at(&c.id).is_some();
         let base = match () {
@@ -386,6 +387,10 @@ impl Chats {
                         _ => l.accent,
                     };
                     d.child(mark("dot", kind).size(15.).ink(ink))
+                })
+                // it was done while one looked elsewhere
+                .when(done && !front && !c.asks && !c.busy, |d| {
+                    d.child(div().mr(u(4.)).size(u(8.)).rounded_full().bg(l.accent))
                 }),
         };
         let chat = c.clone();
@@ -556,12 +561,22 @@ impl Render for Chats {
                 .child(
                     btn("fresh")
                         .high(40.)
-                        .wide(198. - LIGHTS)
+                        .wide(152. - LIGHTS)
                         .base(l.card)
                         .icon("plus", 18.)
                         .text("new chat")
                         .on_click(cx.listener(|c, _, w, cx| {
                             c.page(w, cx, |p, w, cx| p.command("new", "", w, cx))
+                        })),
+                )
+                .child(
+                    btn("all")
+                        .square(40.)
+                        .base(l.card)
+                        .icon("apps", 18.)
+                        .about("all chats at once")
+                        .on_click(cx.listener(|c, _, w, cx| {
+                            c.page(w, cx, |p, w, cx| p.command("overview", "", w, cx))
                         })),
                 )
                 .child(

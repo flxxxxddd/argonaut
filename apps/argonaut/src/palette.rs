@@ -21,7 +21,7 @@ use crate::{host::Host, page::Page, parts::caps, settings, time};
 
 const ROW: f32 = 46.;
 /// What one wants most, before a word is typed.
-const FIRST: [&str; 6] = ["new", "beside", "terminal", "model", "seek", "settings"];
+const FIRST: [&str; 6] = ["new", "beside", "terminal", "model", "tiles", "settings"];
 /// Shortcuts that need more than their name, or are this very thing.
 const LEFT_OUT: [&str; 6] = ["number", "go", "carry", "palette", "write", "find"];
 

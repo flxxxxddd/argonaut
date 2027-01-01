@@ -509,6 +509,20 @@ mod unix {
             s.s.keys("enter");
             s.wait(1400).save("palette-in");
         }
+        if wants("tiles") {
+            let mut s = Set::new(&dir, 1280., 860.);
+            s.feed(scenes::begin())
+                .feed([scenes::finished()])
+                .feed(scenes::many(false));
+            s.wait(900).s.keys("ctrl-o");
+            s.feed(scenes::many(false));
+            s.wait(150).save("tiles-come").wait(900).save("tiles");
+            s.feed(scenes::many(true));
+            s.wait(170).save("tiles-move").wait(700);
+            s.s.keys("home right");
+            s.wait(300).save("tiles-chosen").s.keys("enter");
+            s.wait(140).save("tiles-go");
+        }
         if wants("seek") {
             let mut s = Set::new(&dir, 1180., 720.);
             s.feed(scenes::begin())

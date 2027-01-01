@@ -40,6 +40,7 @@ mod renamed;
 pub mod retell;
 pub mod schedule;
 pub mod terminal;
+pub mod tiles;
 pub mod typed;
 pub mod verify;
 pub fn remove(x: &mut V, k: &str) -> Option<V> {

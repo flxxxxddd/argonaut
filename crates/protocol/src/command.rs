@@ -36,6 +36,8 @@ pub enum Command {
     Delete { chat: Chat },
     Wipe,
     Find { q: String },
+    /// what goes on in these chats, in a few words
+    Tiles { chats: Vec<Chat> },
     /// how often the words stand in what the steps of a chat have printed
     Seek { chat: Chat, q: String },
     Fork { chat: Chat, id: Text },

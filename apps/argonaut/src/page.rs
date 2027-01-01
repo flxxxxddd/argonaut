@@ -22,6 +22,7 @@ use crate::{
     spots::Spots,
     talk::rows::RowKey,
     terminal::{Terminal, Whose},
+    tiles::Tiles,
     voice::Ear,
 };
 
@@ -34,6 +35,18 @@ pub const LISTING: f32 = 262.;
 pub const EDGE: f32 = 18.;
 pub const TOP: f32 = 14.;
 
+/// A page over all of the window, like the settings.
+#[derive(Clone)]
+pub enum Full {
+    Tiles(Entity<Tiles>),
+}
+impl Full {
+    fn focus(&self, cx: &App) -> FocusHandle {
+        match self {
+            Full::Tiles(t) => t.focus_handle(cx),
+        }
+    }
+}
 pub struct Page {
     pub host: Entity<Host>,
     pub ear: Entity<Ear>,
@@ -57,6 +70,10 @@ pub struct Page {
     beside: Entity<Side>,
     pub settings: Option<Entity<Settings>>,
     pub palette: Option<Entity<Palette>>,
+    /// another page over all of the window
+    pub full: Option<Full>,
+    /// the same while it goes
+    gone: Option<Full>,
     /// the settings while they go
     left: Option<Entity<Settings>>,
     /// files hang over the window
@@ -118,6 +135,8 @@ impl Page {
             beside,
             settings: None,
             palette: None,
+            full: None,
+            gone: None,
             left: None,
             drops: false,
             pulse: Pulse::default(),
@@ -409,6 +428,8 @@ impl Page {
             self.ear.update(cx, |e, cx| e.cancel(cx))
         } else if self.settings.is_some() {
             self.settings = None
+        } else if self.full.is_some() {
+            return self.uncover(window, cx);
         } else if self.pane.is_some() {
             self.close_pane(cx)
         } else if self.side.is_some() {
@@ -467,7 +488,8 @@ impl Page {
             return;
         }
         // in the settings a key that is held walks on from field to field
-        if e.is_held && once(k, m) && (k != "tab" || self.settings.is_none()) {
+        if e.is_held && once(k, m) && (k != "tab" || self.settings.is_none() && self.full.is_none())
+        {
             return cx.stop_propagation();
         }
         match k {
@@ -495,7 +517,18 @@ impl Page {
             self.settings = None;
             cx.notify()
         }
+        // a yes and a no are for the chosen chat there
+        if let Some(Full::Tiles(t)) = self.full.clone()
+            && matches!(id, "allow" | "deny")
+        {
+            return t.update(cx, |t, cx| t.answer(id == "allow", cx));
+        }
+        if self.full.is_some() && !matches!(id, "tiles" | "list" | "close" | "stop" | "palette") {
+            self.uncover(window, cx)
+        }
         match id {
+            "tiles" => self.command("overview", "", window, cx),
+            "close" if self.full.is_some() => self.uncover(window, cx),
             "new" | "below" | "beside" | "free" | "retry" => self.command(id, "", window, cx),
             "close" if self.settings.is_some() => self.shut_settings(window, cx),
             "close" if several => self.close(here, window, cx),
@@ -600,7 +633,7 @@ impl Page {
     }
     /// Nobody has the keyboard after a click on an answer. Who writes then means the chat in front.
     fn write(&mut self, e: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.focus.is_focused(window) || self.settings.is_some() {
+        if !self.focus.is_focused(window) || self.settings.is_some() || self.full.is_some() {
             return;
         }
         let Some(c) = self.front_column(cx) else {
@@ -647,6 +680,10 @@ impl Page {
         }
         match &self.settings {
             Some(s) if home => window.focus(&s.focus_handle(cx), cx),
+            _ if home && self.full.is_some() => {
+                let focus = self.full.as_ref().map(|f| f.focus(cx));
+                window.focus(&focus.unwrap_or(self.focus.clone()), cx)
+            }
             _ if home => self.home(window, cx),
             _ => {}
         }
@@ -667,6 +704,9 @@ impl Page {
         self.shut_palette(false, window, cx);
         if !matches!(hit.go, Go::Setting(..) | Go::Key("settings")) {
             self.settings = None
+        }
+        if !matches!(hit.go, Go::Key("tiles")) {
+            self.uncover(window, cx)
         }
         self.home(window, cx);
         // a chat that is not empty stays where it is
@@ -874,6 +914,30 @@ impl Page {
             s.update(cx, |s, cx| s.aim(row, cx))
         }
     }
+    /// The chats all at once, and back.
+    fn overview(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if matches!(self.full, Some(Full::Tiles(_))) {
+            return self.uncover(window, cx);
+        }
+        let (host, me) = (self.host.clone(), cx.weak_entity());
+        let tiles = cx.new(|cx| Tiles::new(host, me, window, cx));
+        self.cover(Full::Tiles(tiles), cx)
+    }
+    fn cover(&mut self, with: Full, cx: &mut Context<Self>) {
+        self.close_pane(cx);
+        self.settings = None;
+        self.drawer = false;
+        self.full = Some(with);
+        self.host.update(cx, |h, _| h.desk.covered = true);
+        cx.notify()
+    }
+    pub fn uncover(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.full.take().is_some() {
+            self.host
+                .update(cx, |h, cx| h.with_desk(cx, |d| d.covered = false));
+            self.home(window, cx)
+        }
+    }
     pub fn shut_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.settings = None;
         self.home(window, cx)
@@ -973,6 +1037,7 @@ impl Page {
                 let id = self.front(cx);
                 self.shut(id, window, cx)
             }
+            "overview" => self.overview(window, cx),
             "find" => {
                 let (c, words) = (front, rest.to_owned());
                 if let Some(c) = c {
@@ -1225,6 +1290,24 @@ impl Render for Page {
             self.left = None
         }
         let settings = self.left.clone();
+        let covered = self.full.is_some();
+        let over = motion::go_from(
+            key((k, "full")),
+            0.,
+            covered as u8 as f32,
+            if covered { 300. } else { 220. },
+            Ease::Out,
+        );
+        if covered {
+            self.gone = self.full.clone()
+        } else if over <= 0. {
+            self.gone = None
+        }
+        let full = self.gone.clone().map(|f| match f {
+            Full::Tiles(t) => t.into_any_element(),
+        });
+        // the page goes back a little while another one comes over it
+        let under = (1. - set) * (1. - over);
         let all = div()
             .id("page")
             .size_full()
@@ -1254,7 +1337,7 @@ impl Render for Page {
             .text_size(u(14.))
             .child(crate::frame::handle())
             // the settings are seen through, so what is under them goes
-            .when(set < 1., |d| {
+            .when(under > 0., |d| {
                 d.child(
                     div()
                         .absolute()
@@ -1262,7 +1345,7 @@ impl Render for Page {
                         .right(u(EDGE))
                         .top(u(TOP))
                         .bottom(u(EDGE))
-                        .opacity(1. - set)
+                        .opacity(under)
                         .children(list)
                         .child(main)
                         .children(pane)
@@ -1270,6 +1353,13 @@ impl Render for Page {
                         .children(shelf),
                 )
             })
+            .children(full.filter(|_| set < 1.).map(|f| {
+                div()
+                    .absolute()
+                    .inset_0()
+                    .opacity(over * (1. - set))
+                    .child(f)
+            }))
             .children(settings.map(|s| {
                 div().absolute().inset_0().opacity(set).child(
                     div()

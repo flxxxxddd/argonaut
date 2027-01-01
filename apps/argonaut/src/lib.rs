@@ -28,5 +28,6 @@ pub mod spots;
 mod start;
 pub mod talk;
 pub mod terminal;
+pub mod tiles;
 pub mod time;
 pub mod voice;

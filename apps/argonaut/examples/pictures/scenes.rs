@@ -129,6 +129,38 @@ pub fn finished() -> Value {
             ]}
     ]}})
 }
+/// Several that work at once; `later` one of them asks for something.
+pub fn many(later: bool) -> Vec<Value> {
+    let row = |id: &str, title: &str, ago: u64, busy: bool, asks: bool, project: &str| json!({"id": id, "title": title, "updated": now() - ago, "count": 3, "busy": busy, "asks": asks, "project": project});
+    let engine = "/home/me/projects/engine";
+    let mut out = vec![json!({"chats": [
+        row("a", "Why the engine does not build", HOUR / 6, false, false, engine),
+        row("b", "Release notes for 0.3", 60_000, true, true, engine),
+        row("c", "Port the parser to the new types", 120_000, true, later, "/home/me/projects/parser"),
+        row("d", "Which index does this query need", 180_000, true, false, "/home/me/work/shop"),
+        row("e", "Перевести письмо", HOUR, false, false, ""),
+        row("f", "Move the photos to the new disk", 2 * HOUR, true, true, ""),
+        row("g", "Rename the module without breaking anyone", 30 * HOUR, false, false, engine),
+        row("h", "A plan for the new parser", 50 * HOUR, false, false, "/home/me/projects/parser"),
+    ]})];
+    let c = if later {
+        json!({"chat": "c", "does": "asks", "step": "9", "why": "run the tests of the parser", "what": "cargo test -p parser", "brief": true, "steps": 15, "last": "", "at": now() - 95_000})
+    } else {
+        json!({"chat": "c", "does": "runs", "step": "8", "why": "look for the old types", "what": "rg \"OldNode\" src --stats", "steps": 14, "at": now() - 92_000,
+            "last": "Two thirds of the modules use the new types now. What is left are the error paths and the printer.\n\nNext I look where the old node is still made by hand."})
+    };
+    out.push(json!({"tiles": [
+        {"chat": "a", "does": "", "steps": 4, "took": 74.2, "last": "Done. A symbol of **zstd** was missing: the crate took the library of the system, and that one is older.\n\nI can pin the version in `Cargo.lock`, if you like."},
+        {"chat": "b", "does": "asks", "step": "4", "why": "see what has changed since the last release", "what": "git log --oneline v0.2.0..HEAD", "brief": true, "steps": 3, "last": "", "at": now() - 40_000},
+        c,
+        {"chat": "d", "does": "writes", "steps": 2, "at": now() - 12_000, "last": "The query filters by `shop_id` and sorts by `created_at`, so one index over both is enough. The one that is there covers only the first, and the database sorts eleven thousand rows by hand each time"},
+        {"chat": "e", "does": "", "last": "Dear Ms. Berger,\n\nthank you for your letter of 12 December. We are glad to confirm the date."},
+        {"chat": "f", "does": "question", "step": "2", "what": "Some photos are on both disks with different dates. Which one should stay?", "steps": 6, "last": "", "at": now() - 300_000},
+        {"chat": "g", "does": "", "error": "the server does not answer: 529, overloaded", "last": ""},
+        {"chat": "h", "does": "", "last": "1. Types first, with a test for each.\n2. The reader next, behind a flag.\n3. Then the old one goes."},
+    ]}));
+    out
+}
 /// The same as it comes when it is opened: what a step has printed is not there.
 pub fn unprinted() -> Value {
     let mut v = finished();

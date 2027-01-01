@@ -75,6 +75,24 @@ fn text(t: &str) -> Value {
 }
 
 #[test]
+fn a_chat_that_is_done_is_told_until_one_looks() {
+    let mut r = Room::new();
+    r.hear(json!({"chats":[row("aa", true), row("bb", true)]}));
+    r.hear(json!({"chats":[row("aa", false), row("bb", false)]}));
+    assert_eq!(r.desk.done.len(), 2);
+    // it works again
+    r.hear(json!({"chats":[row("aa", true), row("bb", false)]}));
+    assert!(!r.desk.done.contains("aa") && r.desk.done.contains("bb"));
+    // it stands there, but something lies over it
+    r.desk.covered = true;
+    r.desk.watch(true);
+    r.open("bb", json!([]));
+    assert!(r.desk.done.contains("bb"));
+    r.desk.covered = false;
+    r.later(1);
+    assert!(r.desk.done.is_empty());
+}
+#[test]
 fn it_says_hello_and_knows_what_it_can_do() {
     let mut desk = Desk::new("w:");
     desk.up();

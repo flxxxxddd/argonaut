@@ -91,6 +91,13 @@ A window has all that was said, but not what the steps have printed. `{"do":"see
 `{"sought":{"chat":…,"q":…,"steps":[{"step":ID,"n":3}]}}`: the steps whose output or change has these words, and how
 often. Small and large letters are the same, and so are all blanks.
 
+### Many at once
+
+`{"do":"tiles","chats":[ID,…]}` is answered with `tiles`, a few words about each: `does` is `thinks`, `writes`, `runs`,
+`asks`, `question` or `plan`, and empty when nothing goes on. `step`, `why` and `what` are about the step, and `last` is
+the end of what was said. A step that `asks` can be allowed with `allow` from there as well; `brief` says that nobody has
+to read more for that: all of the command is in `what`, and it does not run as root or reach beyond the project.
+
 ### What could be asked
 
 `{"do":"ideas"}` is answered with at most six suggestions for an empty chat, the most urgent first, by an engine that said
@@ -109,7 +116,7 @@ pieces that are told and not used yet.
 
 | | Commands |
 |:--|:--|
-| chats | `open` `rename` `pin` `mute` `delete` `wipe` `find` `seek` `fork` `project` `trust` `mode` |
+| chats | `open` `rename` `pin` `mute` `delete` `wipe` `find` `seek` `tiles` `fork` `project` `trust` `mode` |
 | while it works | `stop` `pause` `resume` `limits` `terminal` `terminal-input` `terminal-size` |
 | by hand | `shell` `shell-open` `shell-close` |
 | what was changed | `changes` `undo` `copies` `export` `handoff` |

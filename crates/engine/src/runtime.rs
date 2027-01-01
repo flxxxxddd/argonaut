@@ -332,6 +332,11 @@ impl Owner {
             "fence" => return self.fence(&c),
             "link" => return self.linked(&c),
             "ideas" => return self.ideas(&c),
+            "tiles" => {
+                let of = |id: &V| self.chats.items.get(s(id)).map(tiles::tile);
+                let tiles: Vec<_> = list(&c["chats"]).iter().take(60).filter_map(of).collect();
+                return emit(json!({"tiles":tiles}));
+            }
             "schedules" => return self.schedules(&c),
             "mute" => {
                 if let Some(mut chat) = self.chats.items.get(s(&c["chat"])).cloned() {

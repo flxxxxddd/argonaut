@@ -6,6 +6,18 @@ use serde_json::Value;
 use crate::Text;
 
 word! {
+    /// What a chat does right now.
+    pub enum Does {
+        #[default]
+        Nothing = "",
+        Thinks = "thinks",
+        Writes = "writes",
+        Runs = "runs",
+        /// a step waits for a yes or a no
+        Asks = "asks",
+        Question = "question",
+        Plan = "plan",
+    }
     pub enum Mode {
         /// it reads, writes and runs, and asks before it does
         #[default]
@@ -61,6 +73,24 @@ wire! {
         pub project: Text,
         /// the other computer that has written last
         pub from: Text,
+    }
+    /// What goes on in a chat, in a few words.
+    pub struct Tile {
+        pub chat: Text,
+        pub does: Does,
+        /// the step that is done or asked for: what it is for, and the thing itself
+        pub step: Text,
+        pub why: Text,
+        pub what: Text,
+        /// all of what is asked for is in `what`, and it is nothing unusual
+        pub brief: bool,
+        /// the end of what was said
+        pub last: Text,
+        pub error: Text,
+        pub steps: u64,
+        /// when the answer has begun, and how long it has taken
+        pub at: Option<u64>,
+        pub took: Option<f64>,
     }
     /// A whole chat.
     pub struct Dialog {

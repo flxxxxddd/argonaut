@@ -1,5 +1,6 @@
 //! What all open chats share: the settings, the list, the line to the engine.
 use std::{
+    collections::HashSet,
     ops::{Deref, DerefMut},
     sync::Arc,
     time::{Duration, Instant},
@@ -7,7 +8,7 @@ use std::{
 
 use argonaut_protocol::{
     Command, Config, Event, FenceNow, Found, Health as Row_, Idea, Line, LinkNow, Linking, Quick,
-    Row, ServerCheck, Text, Told,
+    Row, ServerCheck, Text, Tile, Told,
 };
 
 use crate::{
@@ -69,6 +70,10 @@ pub struct Shared {
     pub linking: Linking,
     pub web: Option<Told>,
     pub health: Option<Health>,
+    /// what goes on in the chats, when it was last asked
+    pub tiles: Vec<Tile>,
+    /// chats that were done while one looked elsewhere
+    pub done: HashSet<Text>,
     /// the engine knows what could be asked now
     pub thinks: bool,
     /// what an empty chat suggests. One that is there keeps its place as long as it makes sense.
@@ -77,6 +82,8 @@ pub struct Shared {
     thought: Option<Instant>,
     /// the page with the chats is in front of the eyes
     pub watched: bool,
+    /// something lies over the chats in this window
+    pub covered: bool,
     /// no notices at all
     pub quiet: bool,
     pub front: TalkId,
@@ -209,8 +216,11 @@ impl Desk {
                 health: None,
                 thinks: false,
                 ideas: None,
+                tiles: vec![],
+                done: HashSet::new(),
                 thought: None,
                 watched: false,
+                covered: false,
                 quiet: false,
                 front: TalkId(0),
                 out: vec![],
@@ -597,6 +607,7 @@ impl Desk {
                 (d.typed, d.shells_too, d.thinks) = (h.tools, h.shells, h.ideas);
                 d.thought = None
             }
+            Event::Tiles(t) => d.tiles = t,
             Event::Ideas(new) => d.ideas = Some(settled(d.ideas.take(), new)),
             Event::Config(c) => {
                 d.config = Arc::new(*c);
@@ -609,6 +620,14 @@ impl Desk {
             }
             Event::Chats(rows) => {
                 let was = std::mem::replace(&mut d.chats, rows);
+                for c in &d.chats {
+                    let worked = was.iter().any(|w| w.id == c.id && w.busy);
+                    if worked && !c.busy {
+                        d.done.insert(c.id.clone());
+                    } else if c.busy {
+                        d.done.remove(&c.id);
+                    }
+                }
                 for t in &mut self.talks {
                     let there = |rows: &[Row]| rows.iter().any(|c| c.id == t.current);
                     if !t.current.is_empty() && there(&was) && !there(&d.chats) {
@@ -764,6 +783,11 @@ impl Desk {
         if d.thinks && d.watched && old && self.talks.iter().any(empty) {
             d.thought = Some(now);
             d.tell(Command::Ideas { used: None })
+        }
+        if d.watched && !d.covered {
+            for t in &self.talks {
+                d.done.remove(&t.current);
+            }
         }
         // the engine stays quiet about chats that are being looked at
         let is = (
