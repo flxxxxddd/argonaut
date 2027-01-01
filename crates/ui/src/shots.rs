@@ -138,6 +138,14 @@ impl Shots {
             ..Default::default()
         })
     }
+    /// the pointer moves with the button held down
+    pub fn drag(&mut self, x: f32, y: f32) {
+        self.event(MouseMoveEvent {
+            position: point(px(x), px(y)),
+            pressed_button: Some(MouseButton::Left),
+            ..Default::default()
+        })
+    }
     pub fn release(&mut self, x: f32, y: f32) {
         self.event(MouseUpEvent {
             button: MouseButton::Left,

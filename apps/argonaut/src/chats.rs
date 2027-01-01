@@ -291,6 +291,7 @@ impl Chats {
             t if t.is_empty() => "new chat".into(),
             t => t,
         };
+        let carried = SharedString::from(title.clone());
         let tools = |d: Div| {
             let pick = |f: fn(&mut Chats, &Row, &mut Window, &mut Context<Chats>)| {
                 let (me, c) = (me.clone(), c.clone());
@@ -433,6 +434,18 @@ impl Chats {
                 }
             }
         }))
+        // it can be carried to its place among the open ones
+        .on_mouse_down(MouseButton::Left, {
+            let (page, id, title) = (self.page.clone(), c.id.clone(), carried);
+            move |e, _, cx| {
+                let (title, at) = (title.clone(), e.position);
+                page.update(cx, |p, cx| {
+                    p.hold_chat(&id, title, at, cx);
+                    cx.notify()
+                })
+                .ok();
+            }
+        })
         .on_mouse_down(
             MouseButton::Middle,
             cx.listener(move |l, _, w, cx| l.open(&id, true, w, cx)),

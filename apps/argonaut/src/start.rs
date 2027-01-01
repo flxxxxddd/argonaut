@@ -217,6 +217,7 @@ pub fn start(
                 .children(line.into_iter().map(|e| div().flex_1().min_w_0().child(e))),
         )
     }
+    let fits = room > 96. + rows.len() as f32 * if tall { 112. } else { 68. };
     let mut chips: Vec<Btn> = recent
         .into_iter()
         .enumerate()
@@ -317,7 +318,8 @@ pub fn start(
                 .on_click(to.page(|p, w, cx| p.settings("models", w, cx))),
             )
         })
-        .child(col().w_full().gap(u(8.)).children(rows))
+        // in a low place the greeting is enough
+        .when(fits, |d| d.child(col().w_full().gap(u(8.)).children(rows)))
         // back to what was talked about last
         .when(!chips.is_empty() && room > 500., |d| {
             d.child(

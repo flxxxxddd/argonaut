@@ -1,32 +1,26 @@
-//! The whole window: up to three chats side by side in the middle, the list on their left, what belongs to the front
-//! one on the right. It only puts the parts together and knows what the commands do.
+//! The whole window: the open chats in the middle, the list on their left, what belongs to the front one on the right. It only puts the parts together and knows what the commands do.
 
 use argonaut_client::{
     MOST, Said, Scope, TalkId,
+    grid::{Seat, Side as To},
     protocol::{Command, ExportPreview, MemoryAct, Mode, Text},
 };
 use argonaut_ui::{motion::Ease, motion::key, *};
 use gpui::{prelude::*, *};
 
 use crate::{
-    chats::Chats,
-    column::{Column, Stand},
-    host::Host,
-    pane::Pane,
-    settings::Settings,
-    side::Side,
-    spots::Spots,
-    talk::rows::RowKey,
-    voice::Ear,
+    chats::Chats, column::Column, floor::Floor, host::Host, pane::Pane, settings::Settings,
+    side::Side, spots::Spots, talk::rows::RowKey, voice::Ear,
 };
 
 // ── how the room is shared, in the lengths of `u` ──
 /// the panel and the gap before it
 const BESIDE: f32 = 392.;
 /// the list of chats and the gap after it
-const LISTING: f32 = 262.;
+pub const LISTING: f32 = 262.;
 /// round about everything
 pub const EDGE: f32 = 18.;
+pub const TOP: f32 = 14.;
 
 pub struct Page {
     pub host: Entity<Host>,
@@ -39,9 +33,8 @@ pub struct Page {
     pub slide: f32,
     /// the chats over the talk, when there is no room beside it
     pub drawer: bool,
-    /// the first of the columns that are seen, and how many there is room for
-    from: usize,
-    fits: usize,
+    /// how the chats stand, and which of them is moved
+    pub floor: Floor,
     roomy: bool,
     pub pane: Option<Entity<Pane>>,
     pub side: Option<&'static str>,
@@ -52,8 +45,6 @@ pub struct Page {
     left: Option<Entity<Settings>>,
     /// files hang over the window
     drops: bool,
-    /// a column has come or gone: the others make room
-    moves: Option<std::time::Instant>,
     pulse: Pulse,
     scope: u64,
     /// what the window was told about what is behind it
@@ -101,8 +92,7 @@ impl Page {
             chats,
             slide: 0.,
             drawer: false,
-            from: 0,
-            fits: 1,
+            floor: Floor::default(),
             roomy: false,
             pane: None,
             side: None,
@@ -111,7 +101,6 @@ impl Page {
             settings: None,
             left: None,
             drops: false,
-            moves: None,
             pulse: Pulse::default(),
             scope: cx.entity_id().as_u64(),
             glass: look(cx).glass,
@@ -123,7 +112,7 @@ impl Page {
         p
     }
     /// A column for every chat that is open.
-    fn follow(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub fn follow(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         // another chat has come to the front: what is beside belongs to that one now
         if let Some(kind) = self.side {
             let front = self.host.read(cx).desk.front();
@@ -134,13 +123,10 @@ impl Page {
                 })
             }
         }
-        let ids: Vec<TalkId> = self.host.read(cx).desk.talks.iter().map(|t| t.id).collect();
+        let ids = self.host.read(cx).desk.order();
         let have: Vec<TalkId> = self.columns.iter().map(|c| c.read(cx).id).collect();
         if ids == have {
             return;
-        }
-        if !have.is_empty() {
-            self.moves = Some(motion::now())
         }
         let old = std::mem::take(&mut self.columns);
         for id in ids {
@@ -218,7 +204,18 @@ impl Page {
     }
     pub fn more(&mut self, chat: &str, window: &mut Window, cx: &mut Context<Self>) {
         self.drawer = false;
+        self.floor.whole = None;
         self.host.update(cx, |h, cx| h.beside(chat, cx));
+        self.follow(window, cx);
+        self.home(window, cx)
+    }
+    /// A new chat under this one.
+    pub fn under(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.drawer = false;
+        self.floor.whole = None;
+        self.host.update(cx, |h, cx| {
+            h.with_desk(cx, |d| d.add("", Seat::Talk(d.front), To::Down));
+        });
         self.follow(window, cx);
         self.home(window, cx)
     }
@@ -240,8 +237,8 @@ impl Page {
         let last = at + 1 == self.columns.len() as isize;
         self.step(if last { -at } else { 1 }, window, cx)
     }
-    pub fn hidden(&self, cx: &App) -> usize {
-        self.host.read(cx).desk.talks.len() - self.fits.min(self.columns.len())
+    pub fn hidden(&self) -> usize {
+        self.floor.hidden()
     }
     pub fn place(&self, cx: &App) -> String {
         format!("{} / {}", self.face_at(cx) + 1, self.columns.len())
@@ -310,10 +307,24 @@ impl Page {
             "f" | "k" if main => self.find(window, cx),
             "," if main => self.settings("models", window, cx),
             "tab" if m.control => self.step(if m.shift { -1 } else { 1 }, window, cx),
-            "left" | "right"
-                if m.alt && !m.control && several && cfg!(not(target_os = "macos")) =>
-            {
-                self.step(if k == "left" { -1 } else { 1 }, window, cx)
+            "escape" if self.holds() => self.let_go(cx),
+            "enter" if main && m.shift && several => {
+                let id = self.front(cx);
+                self.whole(Seat::Talk(id), window, cx)
+            }
+            "d" if main && m.shift => self.under(window, cx),
+            "left" | "right" | "up" | "down" if several && aims(m, cx) => {
+                let side = match k {
+                    "left" => To::Left,
+                    "right" => To::Right,
+                    "up" => To::Up,
+                    _ => To::Down,
+                };
+                if m.shift {
+                    self.carry(side, window, cx)
+                } else {
+                    self.go(side, window, cx)
+                }
             }
             "v" if m.alt && !m.control => {
                 if let Some(c) = self.front_column(cx) {
@@ -403,7 +414,7 @@ impl Page {
             })
         }
     }
-    fn pane_kind(&self, cx: &App) -> &'static str {
+    pub fn pane_kind(&self, cx: &App) -> &'static str {
         self.pane
             .as_ref()
             .map(|p| p.read(cx))
@@ -472,7 +483,7 @@ impl Page {
         self.home(window, cx)
     }
     pub fn jump(&mut self, k: &RowKey, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.docks(window) {
+        if !self.docks(window, cx) {
             self.side = None
         }
         if let Some(c) = self.front_column(cx) {
@@ -481,7 +492,7 @@ impl Page {
         cx.notify()
     }
     pub fn jump_step(&mut self, step: &str, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.docks(window) {
+        if !self.docks(window, cx) {
             self.side = None
         }
         if let Some(c) = self.front_column(cx) {
@@ -513,8 +524,10 @@ impl Page {
                 "wait for the current answer"
             }
             _ if is(&["pause", "stop"]) && !busy => "nothing runs",
-            _ if name == "beside" && d.talks.len() >= MOST => "there is no room for one more",
-            _ if name == "close" && d.talks.len() == 1 => "it is the only one",
+            _ if is(&["beside", "below"]) && d.talks.len() >= MOST => {
+                "there is no room for one more"
+            }
+            _ if is(&["close", "zoom"]) && d.talks.len() == 1 => "it is the only one",
             _ if name == "resume" && !t.goes(d) => "nothing to go on with",
             _ => "",
         }
@@ -547,6 +560,11 @@ impl Page {
                 self.home(window, cx)
             }
             "beside" => self.more("", window, cx),
+            "below" => self.under(window, cx),
+            "zoom" => {
+                let id = self.front(cx);
+                self.whole(Seat::Talk(id), window, cx)
+            }
             "close" => {
                 let id = self.front(cx);
                 self.shut(id, window, cx)
@@ -673,13 +691,16 @@ impl Page {
     fn wide(&self, window: &Window) -> f32 {
         crate::frame::room(window).0 - 2. * EDGE
     }
+    fn piles(&self, cx: &App) -> usize {
+        self.host.read(cx).desk.grid.piles.len()
+    }
     /// The least a talk needs.
     fn narrow(&self) -> f32 {
         if self.columns.len() > 1 { 430. } else { 560. }
     }
     /// There is room for the panel beside the talk.
-    fn docks(&self, window: &Window) -> bool {
-        self.wide(window) >= BESIDE + self.narrow() * self.columns.len() as f32
+    fn docks(&self, window: &Window, cx: &App) -> bool {
+        self.wide(window) >= BESIDE + self.narrow() * self.piles(cx) as f32
     }
 }
 
@@ -707,10 +728,10 @@ impl Render for Page {
         }
         let one = f32::from(at(1., window));
         let wide = self.wide(window);
-        let high = crate::frame::room(window).1 - 14. - EDGE;
-        let several = self.columns.len();
+        let high = crate::frame::room(window).1 - TOP - EDGE;
+        let several = self.piles(cx);
         let narrow = self.narrow();
-        let docks = self.docks(window);
+        let docks = self.docks(window, cx);
         let sided = self.side.is_some();
         let spare = wide - if sided && docks { BESIDE } else { 0. };
         self.roomy = spare >= LISTING + narrow * several as f32;
@@ -730,79 +751,8 @@ impl Render for Page {
         );
         let floor = wide - inset - if docks { BESIDE * part } else { 0. };
 
-        // as many of the open chats as there is room for, and always the front one
         let least = spare - if listed { LISTING } else { 0. };
-        self.fits = ((least / 400.) as usize).clamp(1, several);
-        let face = self.face_at(cx);
-        self.from = self.from.min(several - self.fits);
-        if face < self.from {
-            self.from = face
-        } else if face >= self.from + self.fits {
-            self.from = face + 1 - self.fits
-        }
-        let each = floor / self.fits as f32;
-        // only what changes later moves, not the first look and not the width of the window
-        let moving = self
-            .moves
-            .is_some_and(|t| motion::after(t, 0., 420., Ease::Linear) < 1.);
-        let ms = if moving { 380. } else { 0. };
-        let shown = self.pane_kind(cx);
-        let mut columns = vec![];
-        for (i, c) in self.columns.iter().enumerate() {
-            let id = c.entity_id();
-            let x = motion::go(
-                key((k, "x", id)),
-                (i as f32 - self.from as f32) * each,
-                ms,
-                Ease::Quint,
-            );
-            let w = motion::go(key((k, "w", id)), each, ms, Ease::Quint);
-            if x <= -w || x >= floor {
-                continue;
-            }
-            let front = i == face;
-            c.update(cx, |c, _| {
-                c.stand = Stand {
-                    wide: w,
-                    high,
-                    front,
-                    alone: several == 1,
-                    first: i == self.from,
-                    last: i + 1 == self.from + self.fits,
-                };
-                c.shown = if front { shown } else { "" }
-            });
-            let came = window.use_keyed_state(("came", id), cx, |_, _| motion::now());
-            let grown = if moving {
-                motion::after(*came.read(cx), 0., 420., Ease::Back(1.4))
-            } else {
-                1.
-            };
-            columns.push(
-                div()
-                    .absolute()
-                    .left(u(x))
-                    .top_0()
-                    .w(u(w))
-                    .h_full()
-                    .when(i != self.from, |d| {
-                        d.child(
-                            div()
-                                .absolute()
-                                .left_0()
-                                .top(u(6.))
-                                .bottom(u(6.))
-                                .w(px(1.))
-                                .bg(l.line),
-                        )
-                    })
-                    .child(scaled(
-                        0.97 + 0.03 * grown,
-                        div().size_full().child(c.clone()),
-                    )),
-            )
-        }
-
+        let chats = self.floor(k, floor, high, least, window, cx);
         let list = (self.slide > 0.).then(|| {
             div()
                 .absolute()
@@ -836,12 +786,12 @@ impl Render for Page {
             .top_0()
             .w(u(floor))
             .h_full()
-            .when(several > 1, |d| d.overflow_hidden())
-            .children(columns);
+            .child(chats);
         let beside = (part > 0.).then(|| self.panel(part, docks, wide, &l, window, cx));
         let pane = self.hanging(k, inset, wide, one, window, cx);
         let shelf = self.shelf(k, wide, &l, cx);
         let drop = self.hole(k, &l);
+        let held = self.hanging_on(k, window, cx);
         let open = self.settings.is_some();
         let set = motion::go_from(
             key((k, "settings")),
@@ -889,7 +839,7 @@ impl Render for Page {
                         .absolute()
                         .left(u(EDGE))
                         .right(u(EDGE))
-                        .top(u(14.))
+                        .top(u(TOP))
                         .bottom(u(EDGE))
                         .opacity(1. - set)
                         .children(list)
@@ -909,6 +859,7 @@ impl Render for Page {
                 )
             }))
             .children(drop)
+            .children(held)
             .child(self.pulse.end());
         crate::frame::framed(all, &l, window, cx)
     }
@@ -1160,6 +1111,11 @@ impl Page {
         }
         self.home(window, cx)
     }
+}
+/// The arrows are meant for the chats and not for the words.
+fn aims(m: Modifiers, cx: &App) -> bool {
+    // without a second key they walk over words on a Mac
+    m.alt && (m.secondary(cx) || cfg!(not(target_os = "macos")) && !m.control)
 }
 /// Keys that do something once, however long they are held: the plan would go on and off, chats would open and
 /// close. The others write, erase, scroll and walk.

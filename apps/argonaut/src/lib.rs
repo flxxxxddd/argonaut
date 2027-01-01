@@ -6,6 +6,7 @@ pub mod chats;
 pub mod column;
 pub mod composer;
 pub mod dock;
+mod floor;
 mod frame;
 pub mod hands;
 mod head;

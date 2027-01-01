@@ -1,10 +1,11 @@
 //! The name of the chat, and the ways out of it.
-use argonaut_client::{MOST, words::price};
+use argonaut_client::{MOST, grid::Seat, words::price};
 use argonaut_ui::{motion::key, *};
 use gpui::{prelude::*, *};
 
 use crate::{
     column::{Column, Stand},
+    floor::Load,
     frame::LIGHTS,
     hands::Hands,
 };
@@ -26,7 +27,7 @@ pub fn head(
         1.
     };
     let (sided, drawer) = page.map_or((false, false), |p| (p.side.is_some(), p.drawer));
-    let hidden = page.map_or(0, |p| p.hidden(cx));
+    let hidden = page.map_or(0, |p| p.hidden());
     let place = page.map_or(String::new(), |p| p.place(cx));
     let host = c.host.read(cx);
     let desk = &host.desk;
@@ -61,7 +62,7 @@ pub fn head(
         if stand.front { l.fg } else { l.muted },
         200.,
     );
-    let edge = if stand.first { 0. } else { 14. };
+    let edge = if stand.edges.0 { 0. } else { 14. };
     let lead = 100. + LIGHTS;
     let small = |id: &'static str, sign: &'static str, about: &'static str| {
         btn(id)
@@ -76,7 +77,7 @@ pub fn head(
         .flex_none()
         .relative()
         .pl(u(edge))
-        .pr(u(if stand.last { 0. } else { 14. }))
+        .pr(u(if stand.edges.1 { 0. } else { 14. }))
         .when(shift < 1., |d| {
             d.child(
                 row()
@@ -97,7 +98,7 @@ pub fn head(
             )
         })
         .child(
-            col()
+            name(c, stand, title.clone(), to)
                 .flex_1()
                 .min_w_0()
                 .ml(u((lead - (lead - 4.) * shift).round()))
@@ -150,10 +151,18 @@ pub fn head(
                             .on_click(to.page(|p, w, cx| p.around(w, cx))),
                     )
                 })
-                .when(!stand.alone, |d| {
+                .when(stand.whole, |d| {
                     let id = c.id;
                     d.child(
-                        small("shut", "x", "close this column")
+                        small("whole", "minimize", "back to the others")
+                            .base(l.accent.alpha(0.16))
+                            .on_click(to.page(move |p, w, cx| p.whole(Seat::Talk(id), w, cx))),
+                    )
+                })
+                .when(!stand.alone && !stand.whole, |d| {
+                    let id = c.id;
+                    d.child(
+                        small("shut", "x", "close it, the chat stays saved")
                             .bare()
                             .on_click(to.page(move |p, w, cx| p.shut(id, w, cx))),
                     )
@@ -180,4 +189,28 @@ pub fn head(
                     )
                 }),
         )
+}
+/// The name of the chat is what it is moved by, as soon as there is another one. Two clicks give it all of the room.
+fn name(c: &Column, stand: Stand, title: Option<String>, to: &Hands) -> Stateful<Div> {
+    let d = col().id("name");
+    if stand.alone {
+        return d;
+    }
+    let (id, page) = (c.id, to.page.clone());
+    let title = SharedString::from(title.unwrap_or("new chat".into()));
+    d.cursor_grab()
+        .on_mouse_down(MouseButton::Left, move |e, window, cx| {
+            // the window stays where it is
+            window.prevent_default();
+            let (title, at, twice) = (title.clone(), e.position, e.click_count == 2);
+            page.update(cx, |p, cx| {
+                if twice {
+                    p.whole(Seat::Talk(id), window, cx)
+                } else if !stand.whole {
+                    p.hold(Load::Seat(Seat::Talk(id)), title, at)
+                }
+                cx.notify()
+            })
+            .ok();
+        })
 }

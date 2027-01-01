@@ -4,6 +4,7 @@
 //! starts nothing: events go in, commands come out of [`Desk::out`], and what only a window can do comes out of
 //! [`Desk::said`]. [`Wire`] is the process on the other side.
 mod desk;
+pub mod grid;
 pub mod names;
 pub mod slash;
 mod talk;

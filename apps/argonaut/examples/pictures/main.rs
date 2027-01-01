@@ -524,6 +524,50 @@ mod unix {
             s.wait(900).beside("b").feed(scenes::runs());
             s.wait(150).save("beside-comes").wait(1400).save("beside");
         }
+        if wants("grid") {
+            let mut s = Set::new(&dir, 1480., 900.);
+            s.feed(scenes::begin()).feed([scenes::finished()]);
+            s.wait(900).beside("b").feed(scenes::runs()).wait(600);
+            s.list().wait(600).save("grid-two");
+            // the left one is taken by its name, and goes under the other
+            s.s.press(200., 30.);
+            s.s.drag(240., 70.);
+            s.wait(60).save("grid-taken");
+            s.s.drag(1100., 780.);
+            s.wait(130).save("grid-over").wait(500).save("grid-there");
+            s.s.release(1100., 780.);
+            s.wait(700).save("grid-rows");
+            s.command("beside").wait(900).save("grid-three");
+            s.s.point(740., 300.);
+            s.wait(300).save("grid-seam");
+            s.s.press(740., 300.);
+            s.s.drag(1000., 300.);
+            s.wait(60).save("grid-pulled");
+            s.s.release(1000., 300.);
+            s.command("zoom").wait(150).save("grid-zooms");
+            s.wait(600).save("grid-zoomed");
+        }
+        if wants("grid-more") {
+            let mut s = Set::new(&dir, 1480., 900.);
+            s.feed(scenes::begin()).feed([scenes::finished()]);
+            s.wait(900).save("grid-list");
+            s.s.press(80., 163.);
+            s.s.drag(120., 183.);
+            s.s.drag(1380., 500.);
+            s.wait(600).save("grid-from-list");
+            s.s.drag(900., 860.);
+            s.wait(600).save("grid-from-list-low");
+            s.s.release(900., 860.);
+            s.wait(700).save("grid-from-list-in");
+            s.command("beside").wait(600).command("below").wait(900);
+            s.save("grid-four");
+            s.s.keys("alt-left");
+            s.wait(400).s.keys("alt-shift-down");
+            s.wait(500).save("grid-keys");
+            let mut s = Set::new(&dir, 1280., 480.);
+            s.feed(scenes::begin()).feed([scenes::finished()]);
+            s.wait(900).command("below").wait(900).save("grid-low");
+        }
         if wants("asks") {
             let mut s = Set::new(&dir, 1280., 860.);
             s.feed(scenes::begin()).feed(scenes::asks());

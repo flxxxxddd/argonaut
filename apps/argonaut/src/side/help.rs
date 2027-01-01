@@ -5,7 +5,7 @@ use gpui::{prelude::*, *};
 
 use crate::hands::Hands;
 
-const KEYS: [(&str, &str); 14] = [
+const KEYS: [(&str, &str); 17] = [
     ("enter", "send"),
     ("shift enter", "a new line"),
     ("tab", "plan mode, and back"),
@@ -15,12 +15,27 @@ const KEYS: [(&str, &str); 14] = [
     ("main k", "find a chat"),
     ("main ,", "settings"),
     ("alt v", "speak, and again to write it down"),
-    ("alt ← →", "the chat next to it"),
-    ("main w", "close a column"),
+    ("main shift d", "one more chat under it"),
+    ("main w", "close this one"),
+    ("main shift enter", "all of the room for it, and back"),
+    (GO, "the one on that side"),
+    (CARRY, "carry it to that side"),
     ("↑", "what you asked before"),
     ("//", "a line that begins with a slash"),
     ("esc", "close what is open"),
 ];
+
+// on a Mac the first two alone walk over words
+const GO: &str = if cfg!(target_os = "macos") {
+    "main alt ← → ↑ ↓"
+} else {
+    "alt ← → ↑ ↓"
+};
+const CARRY: &str = if cfg!(target_os = "macos") {
+    "main alt shift ← → ↑ ↓"
+} else {
+    "alt shift ← → ↑ ↓"
+};
 
 pub struct Help {
     to: Hands,

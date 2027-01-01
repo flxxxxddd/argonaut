@@ -3,6 +3,7 @@ use std::time::{Duration, Instant};
 
 use argonaut_client::{
     Desk, MOST, Said, Scope,
+    grid::{Seat, Side},
     protocol::{Line, Mode, ReplyDraft},
 };
 use serde_json::{Value, json};
@@ -158,7 +159,7 @@ fn a_draft_is_kept_and_weighed_after_a_moment() {
     assert!(r.desk.front().inspection.is_none(), "it came too late");
 }
 #[test]
-fn up_to_three_stand_side_by_side() {
+fn several_are_open_up_to_a_number() {
     let mut r = Room::new();
     r.open("aa", json!([]));
     let first = r.desk.front;
@@ -169,8 +170,20 @@ fn up_to_three_stand_side_by_side() {
     // next to the one in front, not at the end
     let third = r.desk.beside("");
     assert_eq!(r.desk.place(third), Some(1));
-    assert_eq!(r.desk.beside(""), third, "no room for more");
-    assert_eq!(r.desk.talks.len(), MOST);
+    // and one under it
+    let low = r.desk.add("", Seat::Talk(third), Side::Down);
+    assert_eq!(r.desk.place(low), Some(2));
+    assert_eq!(r.desk.grid.piles.len(), 3);
+    while r.desk.talks.len() < MOST {
+        r.desk.beside("");
+    }
+    let last = r.desk.front;
+    assert_eq!(r.desk.beside(""), last, "no room for more");
+    for id in r.desk.order() {
+        if ![first, second, third].contains(&id) {
+            r.desk.shut(id)
+        }
+    }
     r.desk.shut(third);
     r.desk.shut(second);
     r.desk.shut(first);
@@ -271,9 +284,11 @@ fn what_was_open_is_open_again() {
     r.desk.with(second, |t, _, now| t.write("unsent", now));
     let first = r.desk.talks[0].id;
     r.desk.face(first);
+    r.desk.grid.shift(Seat::Talk(second), Side::Down);
     let was = r.desk.opened();
     let mut n = Room::new();
     n.desk.reopen(&was);
+    assert_eq!(n.desk.grid, r.desk.grid, "and stands as it stood");
     assert_eq!(n.names().iter().filter(|c| *c == "open").count(), 2);
     assert_eq!(n.desk.talks[1].draft, "unsent");
     assert_eq!(n.desk.place(n.desk.front), Some(0));

@@ -10,10 +10,13 @@ use argonaut_protocol::{
     ServerCheck, Text, Told,
 };
 
-use crate::talk::{Talk, TalkId, Timer};
+use crate::{
+    grid::{Grid, Seat, Side},
+    talk::{Talk, TalkId, Timer},
+};
 
-/// So many chats stand side by side.
-pub const MOST: usize = 3;
+/// So many chats can be open at once.
+pub const MOST: usize = 6;
 
 /// What only a window can do.
 #[derive(Clone, Debug, PartialEq)]
@@ -97,10 +100,12 @@ impl Shared {
         })
     }
 }
-/// The chats that are open, from the left. The one in front has the panels and the shortcuts.
+/// The chats that are open. The one in front has the panels and the shortcuts.
 pub struct Desk {
     shared: Shared,
     pub talks: Vec<Talk>,
+    /// how they stand
+    pub grid: Grid,
     made: u32,
     serial: u64,
     client: String,
@@ -147,6 +152,7 @@ impl Desk {
                 veil: Timer::default(),
             },
             talks: vec![Talk::new(0, "".into())],
+            grid: Grid::one(Seat::Talk(TalkId(0))),
             made: 0,
             serial: 0,
             client: client.into(),
@@ -174,8 +180,18 @@ impl Desk {
         self.follow(now);
         Some(out)
     }
+    /// From the left, and in a column from the top.
+    pub fn order(&self) -> Vec<TalkId> {
+        self.grid
+            .seats()
+            .filter_map(|s| match s {
+                Seat::Talk(id) => Some(id),
+                _ => None,
+            })
+            .collect()
+    }
     pub fn place(&self, id: TalkId) -> Option<usize> {
-        self.talks.iter().position(|t| t.id == id)
+        self.order().iter().position(|t| *t == id)
     }
     /// Where a chat is open, or is on its way.
     pub fn at(&self, chat: &str) -> Option<TalkId> {
@@ -203,6 +219,11 @@ impl Desk {
     }
     /// Next to the one in front. One that is open already is only shown; an empty name is a new chat.
     pub fn beside(&mut self, chat: &str) -> TalkId {
+        let front = self.shared.front;
+        self.add(chat, Seat::Talk(front), Side::Right)
+    }
+    /// The same at a place of its own.
+    pub fn add(&mut self, chat: &str, by: Seat, side: Side) -> TalkId {
         if let Some(id) = self.at(chat) {
             self.face(id);
             return id;
@@ -224,8 +245,12 @@ impl Desk {
         if !chat.is_empty() {
             t.open(chat, &mut self.shared)
         }
-        let at = self.place(front).map_or(self.talks.len(), |i| i + 1);
-        self.talks.insert(at, t);
+        self.talks.push(t);
+        self.grid.put(Seat::Talk(id), by, side);
+        if self.grid.find(Seat::Talk(id)).is_none() {
+            self.grid
+                .put(Seat::Talk(id), Seat::Talk(front), Side::Right)
+        }
         self.face(id);
         id
     }
@@ -234,9 +259,11 @@ impl Desk {
         let Some(i) = self.place(id).filter(|_| self.talks.len() > 1) else {
             return;
         };
-        self.talks.remove(i);
+        self.talks.retain(|t| t.id != id);
+        self.grid.take(Seat::Talk(id));
         if self.shared.front == id {
-            self.shared.front = self.talks[i.min(self.talks.len() - 1)].id
+            let left = self.order();
+            self.shared.front = left[i.min(left.len() - 1)]
         }
         self.follow(Instant::now())
     }
@@ -265,9 +292,11 @@ impl Desk {
         let front = self.shared.front;
         serde_json::json!({
             "at": self.place(front),
-            "open": self.talks.iter()
+            "open": self.order().into_iter()
+                .filter_map(|id| self.talk(id))
                 .map(|t| (&*t.current, if t.id == front { "" } else { &t.draft }))
-                .collect::<Vec<_>>()
+                .collect::<Vec<_>>(),
+            "sizes": self.grid.sizes()
         })
     }
     pub fn reopen(&mut self, was: &serde_json::Value) {
@@ -286,8 +315,12 @@ impl Desk {
                 self.with(self.shared.front, |t, _, now| t.write(words, now));
             }
         }
-        if let Some(t) = was["at"].as_u64().and_then(|i| self.talks.get(i as usize)) {
-            self.face(t.id)
+        self.grid.resize(&was["sizes"]);
+        if let Some(id) = was["at"]
+            .as_u64()
+            .and_then(|i| self.order().get(i as usize).copied())
+        {
+            self.face(id)
         }
     }
     /// An answer is on its way in some chat.

@@ -1,5 +1,5 @@
-//! One chat of the page: its name, the talk, what waits for the user, the composer. Two or three may stand side by
-//! side. What is not about this chat alone goes on to the page.
+//! One chat of the page: its name, the talk, what waits for the user, the composer. Several may stand beside and under
+//! each other. What is not about this chat alone goes on to the page.
 use std::{
     collections::{HashMap, HashSet},
     time::{Duration, Instant},
@@ -77,9 +77,13 @@ pub struct Stand {
     /// the panels and the shortcuts are for this one
     pub front: bool,
     pub alone: bool,
+    /// it has all of the room, the others are under it
+    pub whole: bool,
     /// the buttons of the page stand in the heads of the outer ones
     pub first: bool,
     pub last: bool,
+    /// nobody is on its left, and on its right
+    pub edges: (bool, bool),
 }
 
 impl Column {
