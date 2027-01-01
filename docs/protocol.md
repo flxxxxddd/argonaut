@@ -90,12 +90,24 @@ marks of OSC 133: `bad` when it has failed. `"with":["failed:ID"]` takes only th
 
 A window has all that was said, but not what the steps have printed. `{"do":"seek","chat":…,"q":"words"}` is answered with
 `{"sought":{"chat":…,"q":…,"steps":[{"step":ID,"n":3}]}}`: the steps whose output or change has these words, and how
-often. Small and large letters are the same, and so are all blanks.
+often. Small and large letters are the same, and so are all kinds of space.
+
+### Questions that are kept
+
+`{"do":"recipes","chat":…,"project":…}` is answered with `{"recipes":{"project":…,"rows":[…]}}`. Each has a `name`, its
+`text` with blanks like `{file}`, `about` when somebody has said what it is for, `fresh` when it wants a new chat, and
+`from`: `yours`, `claude` or `project`. Of two with one name the first of these counts. `"act":"save"` with `name`, `text`,
+`fresh` and `was`, the name from before, keeps one of yours and `"act":"drop"` deletes it. All windows hear the answer,
+with `saved` or `problem`. The window fills the blanks: to the engine it is a question like any other.
+
+They are files: `commands/NAME.md` beside the settings, `.argonaut/commands` and `.claude/commands` in a project, and
+`~/.claude/commands`. Between two lines of `---` over the text can be `description:` and `chat: new`. What Claude Code
+writes as `$ARGUMENTS` or `$1` is a blank here.
 
 ### Files by their names
 
 `@src/main.rs` in a question is a file of the project, `@src/main.rs:10-40` some of its lines, `@"my notes.md"` one with
-blanks. `{"do":"paths","chat":…,"q":"mai"}` is answered with `{"paths":{"chat":…,"q":…,"found":[{"path":…}]}}`, the best
+a space. `{"do":"paths","chat":…,"q":"mai"}` is answered with `{"paths":{"chat":…,"q":…,"found":[{"path":…}]}}`, the best
 first: a folder ends with `/`, `near` is one the chat has worked with, and what is `outside` of the project is found where
 `q` begins with `/`, `~` or `..`. An older answer may be left out when another question follows.
 
@@ -137,7 +149,7 @@ pieces that are told and not used yet.
 
 | | Commands |
 |:--|:--|
-| chats | `open` `rename` `pin` `mute` `delete` `wipe` `find` `seek` `paths` `tiles` `fork` `project` `trust` `mode` |
+| chats | `open` `rename` `pin` `mute` `delete` `wipe` `find` `seek` `paths` `recipes` `tiles` `fork` `project` `trust` `mode` |
 | while it works | `stop` `pause` `resume` `limits` `terminal` `terminal-input` `terminal-size` |
 | by hand | `shell` `shell-open` `shell-close` |
 | what was changed | `changes` `undo` `copies` `export` `handoff` |

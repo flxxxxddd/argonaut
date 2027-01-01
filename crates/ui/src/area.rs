@@ -1,6 +1,6 @@
 //! A text to write in. It grows with what is written up to a limit; with `line` it is a field of one line
-use std::ops::Range;
 use std::time::Duration;
+use std::{ops::Range, rc::Rc};
 
 use gpui::prelude::*;
 use gpui::*;
@@ -52,13 +52,17 @@ pub struct Area {
     secret: bool,
     mono: bool,
     asks: bool,
+    /// enter begins a new line, and is the end only with the key of the shortcuts
+    long: bool,
     /// parts of the text that stand out
     marks: Option<Marks>,
+    /// and those that are to be filled
+    blanks: Option<Marks>,
     scroll: ScrollHandle,
     _beat: Task<()>,
     _subs: Vec<Subscription>,
 }
-pub type Marks = fn(&str) -> Vec<Range<usize>>;
+pub type Marks = Rc<dyn Fn(&str) -> Vec<Range<usize>>>;
 impl EventEmitter<AreaEvent> for Area {}
 
 const DOT: char = '•';
@@ -117,7 +121,9 @@ impl Area {
             secret: false,
             mono: false,
             asks: false,
+            long: false,
             marks: None,
+            blanks: None,
             scroll: ScrollHandle::new(),
             _beat: beat,
             _subs: subs,
@@ -146,9 +152,19 @@ impl Area {
         self.asks = true;
         self
     }
+    /// It is for a text of several lines: enter begins a new one.
+    pub fn long(mut self) -> Self {
+        self.long = true;
+        self
+    }
     /// What it finds in the text gets the colour of the accent.
-    pub fn marks(mut self, f: Marks) -> Self {
-        self.marks = Some(f);
+    pub fn marks(mut self, f: impl Fn(&str) -> Vec<Range<usize>> + 'static) -> Self {
+        self.marks = Some(Rc::new(f));
+        self
+    }
+    /// What it finds stands there like a place to be filled.
+    pub fn blanks(mut self, f: impl Fn(&str) -> Vec<Range<usize>> + 'static) -> Self {
+        self.blanks = Some(Rc::new(f));
         self
     }
     pub fn hinted(mut self, hint: impl Into<SharedString>) -> Self {
@@ -193,6 +209,13 @@ impl Area {
         self.back = false;
         cx.notify()
     }
+    /// A part of it is picked, and what is written takes its place.
+    pub fn pick(&mut self, r: Range<usize>, cx: &mut Context<Self>) {
+        if self.text.get(r.clone()).is_some() {
+            self.go(r.start, false, cx);
+            self.go(r.end, true, cx)
+        }
+    }
     /// over what is picked, or where one writes
     pub fn insert(&mut self, t: &str, cx: &mut Context<Self>) {
         self.put(self.sel.clone(), t, cx)
@@ -215,6 +238,10 @@ impl Area {
             &format!("{}{t}", if gap { " " } else { "" }),
             cx,
         )
+    }
+    /// where what is picked begins and ends
+    pub fn span(&self) -> Range<usize> {
+        self.sel.clone()
     }
     pub fn picked(&self) -> &str {
         &self.text[self.sel.clone()]
@@ -438,7 +465,9 @@ impl Area {
             self.goal = None
         }
         match k {
-            "enter" if shift && !self.line => self.put(self.sel.clone(), "\n", cx),
+            "enter" if !self.line && (shift || self.long && !main) => {
+                self.put(self.sel.clone(), "\n", cx)
+            }
             "enter" => cx.emit(AreaEvent::Submit),
             "escape" => cx.emit(AreaEvent::Escape),
             "tab" => cx.emit(AreaEvent::Turn(if shift { -1 } else { 1 })),
@@ -644,10 +673,11 @@ impl Body {
         if s.mono {
             font = gpui::font(l.mono.clone())
         }
-        let marks = match s.marks.filter(|_| !s.secret && !s.mono) {
+        let found = |f: &Option<Marks>| match f.as_ref().filter(|_| !s.secret && !s.mono) {
             Some(f) => f(&text),
             None => vec![],
         };
+        let (marks, blanks) = (found(&s.marks), found(&s.blanks));
         let (mut rows, mut from, mut top) = (vec![], 0, px(0.));
         for line in text.split('\n') {
             // what is being put together has a line under it
@@ -661,8 +691,15 @@ impl Body {
                 (a < z).then(|| a - from..z - from)
             };
             let marks: Vec<_> = marks.iter().filter_map(here).collect();
+            let blanks: Vec<_> = blanks.iter().filter_map(here).collect();
             let mut cuts = vec![0, line.len()];
-            cuts.extend(marks.iter().chain(&marked).flat_map(|r| [r.start, r.end]));
+            cuts.extend(
+                marks
+                    .iter()
+                    .chain(&blanks)
+                    .chain(&marked)
+                    .flat_map(|r| [r.start, r.end]),
+            );
             cuts.sort_unstable();
             cuts.dedup();
             let runs = cuts.windows(2).map(|w| {
@@ -670,12 +707,12 @@ impl Body {
                 TextRun {
                     len: w[1] - w[0],
                     font: font.clone(),
-                    color: if marks.iter().any(within) {
+                    color: if marks.iter().chain(&blanks).any(within) {
                         l.accent
                     } else {
                         l.fg
                     },
-                    background_color: None,
+                    background_color: blanks.iter().any(within).then(|| l.accent.alpha(0.16)),
                     underline: marked.as_ref().is_some_and(within).then(|| UnderlineStyle {
                         color: Some(l.accent),
                         thickness: px(1.),

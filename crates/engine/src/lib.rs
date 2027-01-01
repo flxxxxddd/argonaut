@@ -38,6 +38,7 @@ pub mod memory;
 pub mod mentions;
 pub mod policy;
 pub mod profiles;
+pub mod recipes;
 mod renamed;
 pub mod retell;
 pub mod schedule;

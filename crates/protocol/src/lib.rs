@@ -48,6 +48,7 @@ macro_rules! word {
     )*};
 }
 
+pub mod blank;
 mod chat;
 mod command;
 mod config;

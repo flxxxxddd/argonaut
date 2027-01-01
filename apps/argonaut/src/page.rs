@@ -6,6 +6,7 @@ use argonaut_client::{
     keys::{self, Keys},
     palette::{Go, Hit},
     protocol::{Command, ExportPreview, MemoryAct, Mode, Text},
+    recipe,
     words::tilde,
 };
 use argonaut_ui::{motion::Ease, motion::key, *};
@@ -480,9 +481,10 @@ impl Page {
             true => within(&chord, keys),
             false => keys.find(&chord),
         };
-        if let Some(a) = id.and_then(keys::named) {
+        if let Some(id) = id.map(str::to_owned) {
+            let walks = keys::named(&id).is_some_and(|a| a.walks());
             // a chat that is opened by a key that is held would be six of them
-            if e.is_held && !a.walks() || self.does(a.id, k, window, cx) {
+            if e.is_held && !walks || self.does(&id, k, window, cx) {
                 cx.stop_propagation()
             }
             return;
@@ -534,6 +536,10 @@ impl Page {
             )
         {
             self.uncover(window, cx)
+        }
+        if let Some(name) = recipe::of_key(id) {
+            self.recipe(name, "", true, window, cx);
+            return true;
         }
         match id {
             "tiles" => self.command("overview", "", window, cx),
@@ -735,6 +741,12 @@ impl Page {
             Go::Slash(name) => self.command(name, "", window, cx),
             Go::Chat(id) if beside => self.more(&id, window, cx),
             Go::Chat(id) => self.open(&id, cx),
+            Go::Recipe(name) => {
+                if beside {
+                    self.more("", window, cx)
+                }
+                self.recipe(&name, "", true, window, cx)
+            }
             Go::Model(id) => self.chat(cx, |t, d, now| t.pick(&id, d, now)),
             Go::Folder(path) => {
                 fresh(self, window, cx);
@@ -807,6 +819,7 @@ impl Page {
             "mode" | "context" | "model" => self.open_pane(name, window, cx),
             "effort" | "capabilities" => self.open_pane("effort", window, cx),
             "hooks" | "schedule" | "servers" => self.settings("automation", window, cx),
+            "commands" => self.settings("commands", window, cx),
             _ => {
                 let kind = Side::kind(name);
                 self.close_pane(cx);
@@ -1027,6 +1040,46 @@ impl Page {
     ) {
         let id = self.front(cx);
         self.host.update(cx, |h, cx| h.with_talk(id, cx, f));
+    }
+    /// A question that was asked gets a name, to be asked again.
+    pub fn keep(&mut self, text: &Text, window: &mut Window, cx: &mut Context<Self>) {
+        self.host.update(cx, |h, _| h.keeps = Some(text.clone()));
+        self.settings("commands", window, cx)
+    }
+    /// A question that was kept is asked in the chat in front, or in a new one when it wants that. What is written there
+    /// already goes into its blanks.
+    pub fn recipe(
+        &mut self,
+        name: &str,
+        given: &str,
+        send: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let t = self.host.read(cx).desk.front();
+        let (project, draft) = (t.project.clone(), t.draft.clone());
+        let used = !t.current.is_empty() || t.sent();
+        let all = self.host.read(cx).desk.recipes(&project);
+        let Some(r) = recipe::named(all, name).cloned() else {
+            return self.hint(&format!("there is no /{name} here"), cx);
+        };
+        // the line that has called it is no draft
+        let written = Some(draft.trim()).filter(|d| !d.is_empty() && !d.starts_with('/'));
+        let (given, send) = match written {
+            Some(d) if given.is_empty() => (d.to_owned(), false),
+            _ => (given.to_owned(), send),
+        };
+        if r.fresh && used {
+            self.chat(cx, |t, _, now| t.write("", now));
+            self.command("new", "", window, cx);
+            if !project.is_empty() {
+                self.chat(cx, |t, d, now| t.work_in(&project, d, now))
+            }
+        }
+        self.home(window, cx);
+        if let Some(c) = self.front_column(cx) {
+            c.update(cx, |c, cx| c.take_recipe(&r, &given, send, window, cx))
+        }
     }
     /// A command of the user has failed in a terminal: the agent looks at it, in a chat that is about this folder.
     pub fn repair(&mut self, n: u32, window: &mut Window, cx: &mut Context<Self>) {

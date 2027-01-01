@@ -10,7 +10,7 @@ pub fn begin() -> Vec<Value> {
     let model = |id: &str| json!({"id": id});
     vec![
         json!({"engine": 1, "compact": "auto"}),
-        json!({"hello": {"deltas": true, "tools": true, "shells": true, "ideas": true, "v": 1}}),
+        json!({"hello": {"deltas": true, "tools": true, "shells": true, "ideas": true, "recipes": true, "v": 1}}),
         json!({"config": {
             "model": "alias:smart",
             "stars": ["xvii/claude-sonnet-5-6"],
@@ -160,6 +160,17 @@ pub fn many(later: bool) -> Vec<Value> {
         {"chat": "h", "does": "", "last": "1. Types first, with a test for each.\n2. The reader next, behind a flag.\n3. Then the old one goes."},
     ]}));
     out
+}
+/// Questions that were kept. `project` is the folder that the front chat works in.
+pub fn recipes(project: &str) -> Value {
+    let one = |name: &str, from: &str, about: &str, text: &str| json!({"name": name, "from": from, "about": about, "text": text, "fresh": false, "path": ""});
+    json!({"recipes": {"project": project, "problem": "", "saved": "", "rows": [
+        one("review", "yours", "", "Review {file} as a strict colleague would. Look for {what} first.\nSay what is wrong and where, the worst first. Change nothing."),
+        one("commit", "yours", "", "Look at what was changed here and commit it. One change in one commit."),
+        one("release-notes", "yours", "what is new, for people who do not read code", "Write what is new since {tag}."),
+        one("fix-issue", "claude", "find and fix an issue", "Fix issue {number}."),
+        one("bench", "project", "how fast it is now", "Run the benchmarks and compare them with the last ones."),
+    ]}})
 }
 /// What can be named for these letters.
 pub fn paths(q: &str) -> Value {

@@ -20,11 +20,12 @@ mod unix {
 
     use crate::scenes;
 
-    const PAGES: [&str; 8] = [
+    const PAGES: [&str; 9] = [
         "models",
         "agent",
         "chats",
         "memory",
+        "commands",
         "automation",
         "appearance",
         "window",
@@ -102,6 +103,13 @@ mod unix {
                 self.s.text(c)
             }
             self
+        }
+        /// The folder that the front chat works in.
+        fn project(&mut self) -> String {
+            let host = self.host.clone();
+            self.s
+                .cx
+                .update(|cx| host.read(cx).desk.front().project.to_string())
         }
         /// What the window calls the terminal that was opened as this one.
         fn shell(&mut self, i: usize) -> String {
@@ -554,6 +562,34 @@ mod unix {
             s.types("open twice? see @\"my notes.md\" too").wait(500);
             s.save("files-named");
             s.feed([scenes::with_files()]).wait(900).save("files-sent");
+        }
+        if wants("kept") {
+            let mut s = Set::new(&dir, 1180., 760.);
+            s.feed(scenes::begin()).feed([scenes::finished()]).wait(900);
+            let project = s.project();
+            s.feed([scenes::recipes(&project)]);
+            s.types("/").wait(60).feed([scenes::recipes(&project)]);
+            s.wait(600).save("kept-first");
+            s.types("re").wait(500).save("kept-menu");
+            s.s.keys("enter");
+            s.wait(60).feed([scenes::paths("")]);
+            s.wait(600).save("kept-file");
+            s.s.keys("down enter");
+            s.wait(400).save("kept-blank");
+            s.types("races").s.keys("tab");
+            s.wait(300).save("kept-filled");
+            s.s.keys("escape");
+            s.settings("commands").wait(60);
+            s.feed([scenes::recipes(&project)]).wait(1200);
+            s.save("kept-page");
+            s.s.click(670., 151.);
+            s.wait(900).save("kept-form");
+            s.s.click(670., 151.);
+            s.wait(900).s.click(1115., 345.);
+            s.wait(900).save("kept-take");
+            s.settings("shortcuts").wait(1200);
+            s.s.scroll(600., 500., -2000.);
+            s.wait(900).save("kept-keys");
         }
         if wants("usage") {
             let mut s = Set::new(&dir, 1280., 860.);

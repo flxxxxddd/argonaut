@@ -26,6 +26,10 @@ The format is that of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), 
 - `@` names a file in a question: a few letters find it, `comp` or the first ones of each part, and tab goes into a folder.
   Its text goes along at once, `@src/main.rs:10-40` takes some lines only, and pictures and documents go as they are. With
   `~/` or `/` it is any file you pick. Files with keys never go along by their name.
+- Commands of your own: a question you ask often gets a name, and `/review` asks it. `{file}` or `{what to look for}` in it
+  is a blank: the list of files opens for the first, tab goes to the next, and `/review src/main.rs` fills it at once.
+  They are written in the settings or kept with one click from a question, are in the palette, and can have a shortcut.
+  Those of Claude Code are found too, and those of a project, which you see before they are sent.
 - "Fix it", when a command of yours has failed: under one that began with `!`, and in a terminal of your own. The agent
   gets the command with what it printed, and looks for the reason. fish, zsh and bash tell how a command has ended, none of
   your files are changed for it, and one that you stopped yourself counts as no failure.

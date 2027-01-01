@@ -605,6 +605,28 @@ wire! {
         /// it is not in the project
         pub outside: bool,
     }
+    /// questions that are kept
+    pub struct Recipes {
+        /// of this folder are those of a project
+        pub project: Text,
+        pub rows: Vec<Recipe>,
+        /// why one was not kept
+        pub problem: Text,
+        /// this one was
+        pub saved: Text,
+    }
+    pub struct Recipe {
+        pub name: Text,
+        /// what it is for; empty when nobody has said it
+        pub about: Text,
+        /// with blanks like `{file}`
+        pub text: Text,
+        /// it is asked in a new chat
+        pub fresh: bool,
+        /// `yours`, `claude` for one of Claude Code, or `project`
+        pub from: Text,
+        pub path: Text,
+    }
     /// a step whose output has the words, and how often
     pub struct Printed {
         pub step: Text,
@@ -654,6 +676,8 @@ wire! {
         pub shells: bool,
         /// it knows what could be asked now
         pub ideas: bool,
+        /// it keeps questions
+        pub recipes: bool,
         pub v: Option<u64>,
         pub at: Option<Place>,
     }

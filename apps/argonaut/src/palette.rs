@@ -6,7 +6,7 @@ use argonaut_client::{
     names::{self, Row, Want},
     palette::{Go, Hit, Line, Thing, lines},
     protocol::{Command, Text},
-    slash,
+    recipe, slash,
     words::{one_line, tilde},
 };
 use argonaut_ui::{
@@ -348,6 +348,26 @@ fn things(host: &Host, page: &Page, cx: &App) -> Vec<Thing> {
         out.push(Thing {
             group: "do",
             words: format!("/{} {}", s.name, s.also.join(" ")),
+            first: false,
+            hit,
+        })
+    }
+    let kept = desk.recipes(&desk.front().project);
+    for r in kept.iter().filter(|r| !recipe::hidden(&r.name)) {
+        let mut hit = Hit::new(
+            Go::Recipe(r.name.clone()),
+            "bookmark",
+            format!("/{}", r.name),
+        )
+        .says(recipe::about(r));
+        hit.keys = host
+            .keys
+            .of(&recipe::key(&r.name))
+            .first()
+            .map(|k| k.to_string());
+        out.push(Thing {
+            group: "your commands",
+            words: format!("{} {} command prompt команда", r.about, r.text),
             first: false,
             hit,
         })

@@ -65,7 +65,7 @@ A window that comes back says what it has seen last. It gets what it missed, or 
 | `policy`, `fence`, `hooks` | what it may do, and who is asked |
 | `compact`, `layers`, `retell`, `context`, `accounting` | how much fits, what is shortened, what it has cost |
 | `chats`, `storage`, `snapshot` | what is kept, written whole or not at all |
-| `memory`, `knowledge`, `profiles`, `schedule`, `verify` | facts, instructions and skills, roles, plans in time, checks of a project |
+| `memory`, `knowledge`, `recipes`, `profiles`, `schedule`, `verify` | facts, instructions and skills, questions that are kept, roles, plans in time, checks of a project |
 | `mcp` | tools of others |
 | `link` | sealing chats and joining changes of two computers |
 | `daemon`, `protocol` | the socket, the lines |

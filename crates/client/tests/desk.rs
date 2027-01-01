@@ -442,3 +442,38 @@ fn a_suggestion_can_be_a_chat() {
     assert!(said.iter().any(|c| c["do"] == "open" && c["chat"] == "aa"));
     assert!(!said.iter().any(|c| c["do"] == "send"));
 }
+
+#[test]
+fn questions_that_are_kept_are_known_for_each_folder() {
+    let rows = |names: &[&str]| -> Value {
+        names
+            .iter()
+            .map(|n| json!({"name":n,"text":"look at {file}","from":"yours"}))
+            .collect()
+    };
+    let asked = |r: &mut Room| {
+        let all = r.said().into_iter();
+        let all = all.filter(|c| c["do"] == "recipes");
+        all.map(|c| c["project"].as_str().unwrap().to_owned())
+            .collect::<Vec<_>>()
+    };
+    let mut r = Room::new();
+    r.hear(json!({"hello":{"tools":true,"deltas":true}}));
+    assert!(asked(&mut r).is_empty(), "an older engine has none");
+    r.hear(json!({"hello":{"tools":true,"deltas":true,"ideas":true,"recipes":true}}));
+    assert_eq!(asked(&mut r), [""]);
+    r.hear(json!({"recipes":{"project":"","rows":rows(&["a"])}}));
+    assert_eq!(r.desk.recipes("").len(), 1);
+    assert!(asked(&mut r).is_empty(), "it is asked once");
+    // another folder can have others
+    let front = r.desk.front;
+    r.desk.with(front, |t, d, now| t.work_in("/p", d, now));
+    assert_eq!(asked(&mut r), ["/p"]);
+    r.hear(json!({"recipes":{"project":"/p","rows":rows(&["a", "b"])}}));
+    assert_eq!(r.desk.recipes("/p").len(), 2);
+    // one was changed, by this window or by another one: what is known of the other folders is old
+    r.hear(json!({"recipes":{"project":"/p","rows":rows(&["a", "b", "c"]),"saved":"c"}}));
+    assert_eq!(&*r.desk.recipe_said.clone().unwrap().saved, "c");
+    assert_eq!(r.desk.recipes("/p").len(), 3);
+    assert!(r.desk.recipes("").is_empty());
+}

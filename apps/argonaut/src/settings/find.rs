@@ -41,6 +41,7 @@ const ROWS: &[(&str, &str, &str)] = &[
     ("facts for every chat", "memory", "remember memory память запомнить факты"),
     ("ways to work", "memory", "profiles профили"),
     ("skills, the model reads one when it needs it", "memory", "know-how навыки"),
+    ("your commands", "commands", "prompts templates slash шаблоны команды промпты"),
     ("asked by itself", "automation", "schedule cron расписание по времени"),
     ("tool servers", "automation", "mcp инструменты"),
     ("own commands around a step", "automation", "hooks хуки свои команды"),
@@ -151,6 +152,7 @@ mod tests {
                 ]
                 .concat(),
             ),
+            ("commands", include_str!("recipes.rs").into()),
             ("appearance", include_str!("appearance.rs").into()),
             ("window", include_str!("window.rs").into()),
         ];

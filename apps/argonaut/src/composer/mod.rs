@@ -1,14 +1,15 @@
 //! Where a question is written, with all that decides how it is answered.
 pub mod add;
 pub mod files;
+pub mod recipe;
 pub mod send;
 pub mod slash;
 
-use std::rc::Rc;
+use std::{cell::RefCell, rc::Rc};
 
 use argonaut_client::{
     names,
-    protocol::{Mode, Text, mention},
+    protocol::{Mode, Text, blank, mention},
     words::one_line,
 };
 use argonaut_ui::{
@@ -37,6 +38,8 @@ pub struct Foot {
     pub dismissed: bool,
     /// where the name of a file begins that is being written, and its letters so far
     pub naming: Option<(usize, String)>,
+    /// what is still to be filled in a question that was kept
+    pub blanks: Rc<RefCell<Vec<String>>>,
     /// when something was sent, for the arrow that flies away
     pub flown: Option<std::time::Instant>,
     /// the last way with a colour of its own
@@ -45,7 +48,17 @@ pub struct Foot {
 }
 impl Foot {
     pub fn new(window: &mut Window, cx: &mut Context<Column>) -> Self {
-        let area = cx.new(|cx| Area::new(window, cx).asks().marks(named));
+        let blanks: Rc<RefCell<Vec<String>>> = Rc::default();
+        let open = blanks.clone();
+        let area = cx.new(|cx| {
+            let area = Area::new(window, cx).asks().marks(named);
+            area.blanks(move |text| {
+                let open = open.borrow();
+                let all = blank::blanks(text).into_iter();
+                all.filter(|r| open.contains(&text[r.start + 1..r.end - 1].to_owned()))
+                    .collect()
+            })
+        });
         let follows = cx.observe(&area, |c, _, cx| c.follow_name(cx));
         let hears = cx.subscribe_in(&area, window, |c, _, e, window, cx| {
             c.typed(e, window, cx);
@@ -59,6 +72,7 @@ impl Foot {
             at: 0,
             dismissed: false,
             naming: None,
+            blanks,
             flown: None,
             marked: Way::Mode(Mode::Plan),
             _hears: [hears, follows],
@@ -128,6 +142,14 @@ impl Column {
                 let text = self.foot.area.read(cx).text().to_owned();
                 self.foot.recalled = 0;
                 self.foot.at = 0;
+                if text.is_empty() {
+                    self.foot.blanks.borrow_mut().clear()
+                }
+                let slash = argonaut_client::slash::typing(&text);
+                if slash.is_some_and(|w| w.is_empty()) {
+                    // they are files, and one may have been written just now
+                    self.act(cx, |t, d, _| d.look_for_recipes(&t.current, &t.project));
+                }
                 let names = self.foot.naming.is_some();
                 if argonaut_client::slash::typing(&text).is_none() && !names {
                     self.foot.dismissed = false
@@ -138,6 +160,9 @@ impl Column {
             AreaEvent::Escape => self.page(window, cx, |p, w, cx| p.escape(w, cx)),
             AreaEvent::Turn(by) => {
                 let by = *by;
+                if self.next_blank(by, cx) || by > 0 && self.past_blanks(cx) {
+                    return;
+                }
                 let text = self.foot.area.read(cx).text().to_owned();
                 // no plan is made for a command
                 if by > 0 && self.by_hand(&text, cx).is_some() {
@@ -194,6 +219,7 @@ impl Column {
             n => history[n - 1].clone(),
         };
         self.foot.recalled = at;
+        self.foot.blanks.borrow_mut().clear();
         self.foot.area.update(cx, |a, cx| a.set(&text, cx));
         self.act(cx, |t, _, now| t.write(text, now));
         true

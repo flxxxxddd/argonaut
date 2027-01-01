@@ -1,6 +1,7 @@
 //! The menu over the composer. It opens upwards while a slash is typed, or an `@` for a file.
 use argonaut_client::{
-    protocol::{Path, mention, seek},
+    protocol::{Path, Recipe, mention, seek},
+    recipe,
     slash::{Slash, rows, typing},
 };
 use argonaut_ui::{motion::Ease, motion::key, *};
@@ -14,6 +15,8 @@ const LINE: f32 = 46.;
 #[derive(Clone)]
 pub enum Offer {
     Slash(&'static Slash),
+    /// one that the user has kept
+    Recipe(Recipe),
     File(Path),
 }
 
@@ -33,7 +36,22 @@ impl Column {
         if typing(area.text()).is_none() {
             return vec![];
         }
-        rows(area.text()).into_iter().map(Offer::Slash).collect()
+        let project = self.talk(cx).map_or("", |t| &*t.project);
+        let kept = self.host.read(cx).desk.recipes(project);
+        let own = recipe::rows(kept, area.text()).into_iter().cloned();
+        let mut out: Vec<_> = own.map(Offer::Recipe).collect();
+        out.extend(rows(area.text()).into_iter().map(Offer::Slash));
+        // of those that are only said to be like it, none comes before one with this name
+        let word = typing(area.text()).unwrap_or_default();
+        out.sort_by_key(|o| match o {
+            _ if word.is_empty() => false,
+            Offer::Recipe(r) => !r.name.starts_with(&word),
+            Offer::Slash(c) => {
+                !c.name.starts_with(&word) && !c.also.iter().any(|a| a.starts_with(&word))
+            }
+            Offer::File(_) => false,
+        });
+        out
     }
     /// The name of a file is being written, or not any more.
     pub fn follow_name(&mut self, cx: &mut Context<Self>) {
@@ -89,10 +107,17 @@ impl Column {
                 t.name(p)
             }
         });
+        if !into {
+            self.next_blank(1, cx);
+        }
     }
     fn take(&mut self, o: &Offer, window: &mut Window, cx: &mut Context<Self>) {
         match o {
             Offer::Slash(c) => self.run_slash(c.name, "", window, cx),
+            Offer::Recipe(r) => {
+                let name = r.name.clone();
+                self.page(window, cx, move |p, w, cx| p.recipe(&name, "", true, w, cx))
+            }
             Offer::File(p) => self.take_file(p, false, cx),
         }
     }
@@ -112,6 +137,12 @@ impl Column {
                     let text = format!("/{}{}", c.name, if c.args.is_empty() { "" } else { " " });
                     self.act(cx, |t, _, now| t.write(text, now));
                     self.follow_draft(cx)
+                }
+                Offer::Recipe(r) => {
+                    let name = r.name.clone();
+                    self.page(window, cx, move |p, w, cx| {
+                        p.recipe(&name, "", false, w, cx)
+                    })
                 }
                 Offer::File(p) => self.take_file(p, true, cx),
             },
@@ -181,6 +212,7 @@ impl Column {
                 let now = i == at;
                 let line = match o {
                     Offer::Slash(c) => command(c, now, to, &l, cx),
+                    Offer::Recipe(r) => kept(r, now, &l),
                     Offer::File(p) => file(p, letters.as_deref().unwrap_or_default(), now, &l),
                 };
                 let o = o.clone();
@@ -281,6 +313,41 @@ fn command(c: &'static Slash, now: bool, to: &Hands, l: &Look, cx: &App) -> Div 
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(l.muted),
         )
+}
+/// One of the user, with its blanks and where it is from.
+fn kept(r: &Recipe, now: bool, l: &Look) -> Div {
+    let small = |text: String, ink: Hsla| {
+        said(text)
+            .text_size(u(12.))
+            .font_weight(FontWeight::MEDIUM)
+            .text_color(ink)
+    };
+    let from = match &*r.from {
+        "project" => "this project",
+        "claude" => "claude code",
+        _ => "",
+    };
+    let args = recipe::args(r);
+    row()
+        .child(icon("bookmark", 18., if now { l.accent } else { l.muted }))
+        .child(
+            said(format!("/{}", r.name))
+                .flex_none()
+                .max_w(relative(0.4))
+                .text_size(u(14.))
+                .text_color(if now { l.accent } else { l.fg }),
+        )
+        .when(!args.is_empty(), |d| {
+            d.child(
+                small(args, l.accent.alpha(0.75))
+                    .flex_none()
+                    .max_w(relative(0.35)),
+            )
+        })
+        .child(small(recipe::about(r), l.muted).flex_1().text_right())
+        .when(!from.is_empty(), |d| {
+            d.child(small(from.into(), l.accent).flex_none())
+        })
 }
 /// What kind of thing a path is, as a sign.
 pub fn sign(path: &str) -> &'static str {

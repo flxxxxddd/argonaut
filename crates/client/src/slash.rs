@@ -81,6 +81,7 @@ pub static ALL: &[Slash] = &[
     slash("memory", "database", "saved facts, and forget one").or(&["forget"]),
     slash("remember", "plus", "save a fact for later chats").takes("FACT").rare(),
     slash("profile", "user", "a named way to work").or(&["profiles"]).rare(),
+    slash("commands", "bookmark", "questions you ask often, each by its name").or(&["prompts"]),
     slash("verify", "check", "run the checks of this project").or(&["checks"]),
     slash("hooks", "link", "own commands around a step").rare(),
     slash("schedule", "clock", "ask something by itself later").or(&["schedules"]).rare(),
@@ -93,8 +94,8 @@ pub fn named(name: &str) -> Option<&'static Slash> {
 /// The word after the slash while it is typed.
 pub fn typing(text: &str) -> Option<String> {
     let word = text.strip_prefix('/')?;
-    word.bytes()
-        .all(|b| b.is_ascii_alphabetic())
+    word.chars()
+        .all(|c| c.is_alphanumeric() || "-_".contains(c))
         .then(|| word.to_lowercase())
 }
 /// The ones that fit. A bare slash shows those of every day.

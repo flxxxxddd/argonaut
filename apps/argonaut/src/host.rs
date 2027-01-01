@@ -54,6 +54,8 @@ pub struct Host {
     pub stuck: String,
     pub renew: Entity<Renew>,
     kept: Kept,
+    /// a question that is to be kept, until the page for that takes it
+    pub keeps: Option<Text>,
     /// which keys do what
     pub keys: Keys,
     /// the engine has answered at least once
@@ -93,6 +95,7 @@ impl Host {
             renew: cx.new(|_| Renew::default()),
             kept,
             keys,
+            keeps: None,
             met: false,
             due: None,
             saves: None,

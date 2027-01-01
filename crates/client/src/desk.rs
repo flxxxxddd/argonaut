@@ -1,6 +1,6 @@
 //! What all open chats share: the settings, the list, the line to the engine.
 use std::{
-    collections::HashSet,
+    collections::{HashMap, HashSet},
     ops::{Deref, DerefMut},
     sync::Arc,
     time::{Duration, Instant},
@@ -8,7 +8,7 @@ use std::{
 
 use argonaut_protocol::{
     Command, Config, Event, FenceNow, Found, Health as Row_, Idea, Line, LinkNow, Linking, Quick,
-    Row, ServerCheck, Spending, Text, Tile, Told,
+    Recipe, RecipeAct, Recipes, Row, ServerCheck, Spending, Text, Tile, Told,
 };
 
 use crate::{
@@ -81,6 +81,12 @@ pub struct Shared {
     pub ideas: Option<Vec<Idea>>,
     /// when they were asked for
     thought: Option<Instant>,
+    /// the engine keeps questions
+    keeps: bool,
+    /// those that were kept, by the folder that is worked in
+    recipes: HashMap<Text, Arc<Recipes>>,
+    /// and the last word about one of them
+    pub recipe_said: Option<Arc<Recipes>>,
     /// the page with the chats is in front of the eyes
     pub watched: bool,
     /// something lies over the chats in this window
@@ -110,6 +116,23 @@ impl Shared {
             .unwrap_or_default();
         self.health = Some(Health { rows, busy: true });
         self.tell(Command::Doctor { network })
+    }
+    /// The questions that are kept and can be asked in this folder.
+    pub fn recipes(&self, project: &str) -> &[Recipe] {
+        self.recipes.get(project).map_or(&[], |r| &r.rows)
+    }
+    /// They are files, and may be others by now.
+    pub fn look_for_recipes(&mut self, chat: &Text, project: &Text) {
+        self.recipe(chat, project, RecipeAct::Look {})
+    }
+    pub fn recipe(&mut self, chat: &Text, project: &Text, act: RecipeAct) {
+        if self.keeps {
+            self.tell(Command::Recipes {
+                chat: chat.clone(),
+                project: project.clone(),
+                act,
+            })
+        }
     }
     pub fn star(&mut self, model: &str, on: bool) {
         self.tell(Command::Star {
@@ -225,6 +248,9 @@ impl Desk {
                 spending: None,
                 done: HashSet::new(),
                 thought: None,
+                keeps: false,
+                recipes: HashMap::new(),
+                recipe_said: None,
                 watched: false,
                 covered: false,
                 quiet: false,
@@ -611,10 +637,28 @@ impl Desk {
             }
             Event::Hello(h) => {
                 (d.typed, d.shells_too, d.thinks) = (h.tools, h.shells, h.ideas);
+                d.keeps = h.recipes;
+                d.recipes.clear();
                 d.thought = None
             }
             Event::Tiles(t) => d.tiles = t,
             Event::Spending(s) => d.spending = Some(Arc::new(*s)),
+            Event::Recipes(r) => {
+                let r = Arc::new(r);
+                // one that was changed is another one in every folder
+                if !r.saved.is_empty() || !r.problem.is_empty() {
+                    d.recipe_said = Some(r.clone())
+                }
+                let had = d.recipes.insert(r.project.clone(), r.clone());
+                let own = |r: &Recipes| -> Vec<Recipe> {
+                    let all = r.rows.iter().filter(|r| &*r.from == "yours");
+                    all.cloned().collect()
+                };
+                let had = had.filter(|h| !h.rows.is_empty());
+                if !r.saved.is_empty() || had.is_some_and(|h| own(&h) != own(&r)) {
+                    d.recipes.retain(|p, _| *p == r.project)
+                }
+            }
             Event::Ideas(new) => d.ideas = Some(settled(d.ideas.take(), new)),
             Event::Config(c) => {
                 d.config = Arc::new(*c);
@@ -790,6 +834,12 @@ impl Desk {
         if d.thinks && d.watched && old && self.talks.iter().any(empty) {
             d.thought = Some(now);
             d.tell(Command::Ideas { used: None })
+        }
+        let front = self.talks.iter().find(|t| t.id == d.front);
+        if let Some(t) = front.filter(|t| d.keeps && !d.recipes.contains_key(&t.project)) {
+            // asked for once, the answer takes the place of this
+            d.recipes.insert(t.project.clone(), Arc::default());
+            d.look_for_recipes(&t.current, &t.project)
         }
         if d.watched && !d.covered {
             for t in &self.talks {

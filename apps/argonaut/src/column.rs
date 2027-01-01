@@ -303,6 +303,22 @@ impl Column {
             let name = c.name;
             return self.page(window, cx, move |p, w, cx| p.command(name, &rest, w, cx));
         }
+        let kept = self.talk(cx).and_then(|t| {
+            let all = self.host.read(cx).desk.recipes(&t.project);
+            argonaut_client::recipe::parsed(all, &text)
+        });
+        if let Some((name, rest)) = kept {
+            return self.page(window, cx, move |p, w, cx| {
+                p.recipe(&name, &rest, true, w, cx)
+            });
+        }
+        // a question with a blank in it is not finished
+        if self.next_blank(1, cx) {
+            self.act(cx, |t, _, now| {
+                t.hint("something is still to be filled in", now)
+            });
+            return;
+        }
         if let Some(command) = self.by_hand(&text, cx) {
             if self.act(cx, |t, d, now| t.by_hand(&command, d, now)) == Some(true) {
                 self.foot.forget_history();
@@ -318,7 +334,11 @@ impl Column {
         } else {
             text
         };
-        if self.act(cx, |t, d, now| t.send(&words, None, d, now)) == Some(true) {
+        self.ask(&words, cx)
+    }
+    /// These words are the question.
+    pub fn ask(&mut self, words: &str, cx: &mut Context<Self>) {
+        if self.act(cx, |t, d, now| t.send(words, None, d, now)) == Some(true) {
             self.foot.forget_history();
             self.foot.flown = Some(motion::now());
             self.follow_draft(cx);

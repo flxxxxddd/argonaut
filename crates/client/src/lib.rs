@@ -8,6 +8,7 @@ pub mod grid;
 pub mod keys;
 pub mod names;
 pub mod palette;
+pub mod recipe;
 pub mod slash;
 pub mod spent;
 mod talk;

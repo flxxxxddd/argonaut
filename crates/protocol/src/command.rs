@@ -42,6 +42,8 @@ pub enum Command {
     Seek { chat: Chat, q: String },
     /// files that can be named with an `@`
     Paths { chat: Chat, project: Text, q: String },
+    /// the questions that are kept, also those of a project
+    Recipes { chat: Chat, project: Text, #[serde(flatten)] act: RecipeAct },
     Fork { chat: Chat, id: Text },
     Project { chat: Chat, path: String },
     Trust { chat: Chat, on: bool },
@@ -312,6 +314,23 @@ pub enum CheckAct {
 }
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(tag = "act", rename_all = "lowercase")]
+pub enum RecipeAct {
+    /// `was` is its name from before, empty for a new one
+    Save {
+        was: Text,
+        name: Text,
+        about: Text,
+        text: Text,
+        fresh: bool,
+    },
+    Drop {
+        name: Text,
+    },
+    #[serde(untagged)]
+    Look {},
+}
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(tag = "act", rename_all = "lowercase")]
 pub enum HookAct {
     Save {
         hook: Value,
@@ -451,4 +470,4 @@ macro_rules! asks {
         }
     )*};
 }
-asks!(LinkAct Tell, MemoryAct Look, CheckAct Look, HookAct Look, JobAct Look, ServerAct Tell);
+asks!(LinkAct Tell, MemoryAct Look, CheckAct Look, HookAct Look, RecipeAct Look, JobAct Look, ServerAct Tell);

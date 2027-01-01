@@ -76,6 +76,7 @@ events! {
     Found(Found) = "found",
     Sought(Sought) = "sought",
     Paths(Paths) = "paths",
+    Recipes(Recipes) = "recipes",
     Tiles(Vec<Tile>) = "tiles",
     ServerCheck(ServerCheck) = "checked",
     /// a server was saved, this is its id

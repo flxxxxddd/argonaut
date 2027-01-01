@@ -102,7 +102,7 @@ pub fn ask(
 }
 
 fn bubble(m: &Message, shown: f32, busy: bool, to: &Hands, l: &Look) -> Div {
-    let id = m.id.clone();
+    let (id, said) = (m.id.clone(), m.text.clone());
     let group = key(("said", &m.id));
     // beside it, so there is nothing empty under it
     let acts = row()
@@ -122,6 +122,14 @@ fn bubble(m: &Message, shown: f32, busy: bool, to: &Hands, l: &Look) -> Div {
                     .on_click(to.column(move |c, w, cx| c.edit(id.clone(), w, cx))),
             )
             .child(copy("copy", m.text.to_string()))
+            .child(
+                btn("keep")
+                    .icon("bookmark", 15.)
+                    .square(30.)
+                    .bare()
+                    .about("keep it as a command of yours")
+                    .on_click(to.page(move |p, w, cx| p.keep(&said, w, cx))),
+            )
             .child(
                 label(crate::time::clock(m.at))
                     .pl(u(6.))

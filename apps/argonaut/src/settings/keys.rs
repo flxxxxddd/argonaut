@@ -1,7 +1,10 @@
 //! The shortcuts: what each of them does, and a click on the keys takes other ones.
 use std::{collections::BTreeMap, time::Instant};
 
-use argonaut_client::keys::{self, ARROW, Action, Keys};
+use argonaut_client::{
+    keys::{self, ARROW, Action, Keys},
+    recipe,
+};
 use argonaut_ui::{
     motion,
     sets::{Set, entry, set},
@@ -12,17 +15,39 @@ use gpui::{prelude::*, *};
 use super::parts::two;
 use crate::{hands::Hands, page::pressed, parts::caps};
 
+/// Something that can have keys: what the window does, or a question of the user.
+#[derive(Clone)]
+struct Able {
+    id: SharedString,
+    title: SharedString,
+    icon: &'static str,
+    /// it is for all digits, or for all arrows
+    many: Option<&'static str>,
+    /// it had keys in the beginning
+    first: bool,
+}
+impl From<&Action> for Able {
+    fn from(a: &Action) -> Self {
+        Able {
+            id: a.id.into(),
+            title: a.title.into(),
+            icon: a.icon,
+            many: a.many(),
+            first: true,
+        }
+    }
+}
 pub struct Shortcuts {
     to: Hands,
     /// the one that waits for its new keys
-    takes: Option<&'static str>,
+    takes: Option<Able>,
     /// keys that are someone else's, until they are pressed once more
     asks: Option<String>,
     /// why these can not be taken
     why: String,
     focus: FocusHandle,
     /// the one that was changed last
-    last: Option<(&'static str, Instant)>,
+    last: Option<(SharedString, Instant)>,
     _subs: [Subscription; 1],
 }
 impl Shortcuts {
@@ -37,23 +62,26 @@ impl Shortcuts {
             last: None,
         }
     }
-    fn take(&mut self, id: Option<&'static str>, window: &mut Window, cx: &mut Context<Self>) {
-        (self.takes, self.asks) = (id, None);
+    fn takes(&self, id: &str) -> bool {
+        self.takes.as_ref().is_some_and(|a| a.id == id)
+    }
+    fn take(&mut self, it: Option<Able>, window: &mut Window, cx: &mut Context<Self>) {
+        (self.takes, self.asks) = (it, None);
         self.why.clear();
-        if id.is_some() {
+        if self.takes.is_some() {
             window.focus(&self.focus, cx)
         } else {
             window.blur(cx)
         }
         cx.notify()
     }
-    fn keep(&mut self, id: &'static str, own: BTreeMap<String, String>, cx: &mut Context<Self>) {
-        self.last = Some((id, motion::now()));
+    fn keep(&mut self, id: &SharedString, own: BTreeMap<String, String>, cx: &mut Context<Self>) {
+        self.last = Some((id.clone(), motion::now()));
         self.to.host.update(cx, |h, cx| h.set(cx, |p| p.keys = own));
         cx.notify()
     }
     fn key(&mut self, e: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(a) = self.takes.and_then(keys::named) else {
+        let Some(a) = self.takes.clone() else {
             return;
         };
         cx.stop_propagation();
@@ -67,15 +95,18 @@ impl Shortcuts {
             "escape" => return self.take(None, window, cx),
             "backspace" => {
                 let mut own = self.to.host.read(cx).prefs().keys.clone();
-                own.insert(a.id.into(), String::new());
-                self.keep(a.id, own, cx);
+                match a.first {
+                    true => own.insert(a.id.to_string(), String::new()),
+                    false => own.remove(&*a.id),
+                };
+                self.keep(&a.id, own, cx);
                 return self.take(None, window, cx);
             }
             _ => {}
         }
-        match fits(a, chord, &now, self.asks.as_deref()) {
+        match fits(&a, chord, &now, self.asks.as_deref()) {
             Ok(chord) => {
-                self.keep(a.id, now.give(a.id, &chord), cx);
+                self.keep(&a.id, now.give(&a.id, &chord), cx);
                 self.take(None, window, cx)
             }
             Err((asks, why)) => {
@@ -84,23 +115,21 @@ impl Shortcuts {
             }
         }
     }
-    fn row(
-        &self,
-        a: &'static Action,
-        l: &Look,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
+    fn row(&self, a: Able, l: &Look, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let keys = &self.to.host.read(cx).keys;
-        let takes = self.takes == Some(a.id);
-        let own = keys.changed(a.id);
+        let takes = self.takes(&a.id);
+        let own = a.first && keys.changed(&a.id);
         let detail = match () {
             _ if takes && !self.why.is_empty() => self.why.clone(),
             _ if takes => "esc leaves it as it is, backspace takes them away".into(),
             _ => String::new(),
         };
-        let born = self.last.filter(|(id, _)| *id == a.id).map(|(_, at)| at);
-        let all: Vec<_> = keys.of(a.id).into_iter().map(str::to_owned).collect();
+        let born = self
+            .last
+            .as_ref()
+            .filter(|(id, _)| *id == a.id)
+            .map(|(_, at)| *at);
+        let all: Vec<_> = keys.of(&a.id).into_iter().map(str::to_owned).collect();
         let mac = keys.mac();
         let shown = if takes {
             row()
@@ -109,7 +138,7 @@ impl Shortcuts {
                 .rounded(u(l.round(9.)))
                 .bg(l.accent)
                 .child(
-                    label(if a.many().is_some() {
+                    label(if a.many.is_some() {
                         "hold the keys, and one of them"
                     } else {
                         "press the keys"
@@ -133,31 +162,39 @@ impl Shortcuts {
             }
         };
         let face = Tile::new(transparent_black(), l.round(10.));
-        let press = tile(("keys", place(a)), face, window, cx, |d, _| {
+        let part = |of: &str| SharedString::from(format!("{of}-{}", a.id));
+        let it = a.clone();
+        let press = tile(part("keys"), face, window, cx, |d, _| {
             d.p(u(3.)).child(shown)
         })
         .flex_none()
-        .debug_selector(move || format!("keys-{}", a.id))
+        .debug_selector({
+            let part = part("keys");
+            move || part.to_string()
+        })
         .aria_label(format!("{}, press to take other keys", a.title))
         .on_click(cx.listener(move |s, _, w, cx| {
-            let to = (s.takes != Some(a.id)).then_some(a.id);
+            let to = (!s.takes(&it.id)).then(|| it.clone());
             s.take(to, w, cx)
         }));
-        entry(a.title)
+        let first = part("first");
+        entry(a.title.clone())
+            .id(part("row"))
             .icon(a.icon)
+            .when(!a.first, |e| e.verbatim())
             .detail(detail)
             .danger(takes && !self.why.is_empty())
             .when(own && !takes, |e| {
                 e.end(
-                    btn(("first", place(a)))
+                    btn(first)
                         .bare()
                         .square(28.)
                         .icon("arrow-back-up", 15.)
                         .turns(-90.)
                         .about("the keys it had in the beginning")
                         .on_click(cx.listener(move |s, _, w, cx| {
-                            let own = s.to.host.read(cx).keys.reset(a.id);
-                            s.keep(a.id, own, cx);
+                            let own = s.to.host.read(cx).keys.reset(&a.id);
+                            s.keep(&a.id, own, cx);
                             s.take(None, w, cx)
                         })),
                 )
@@ -175,22 +212,44 @@ impl Shortcuts {
         let rows: Vec<_> = keys::ALL
             .iter()
             .filter(|a| a.group == name)
-            .map(|a| self.row(a, l, window, cx))
+            .map(|a| self.row(a.into(), l, window, cx))
             .collect();
         set(name).rows(rows)
     }
-}
-fn place(a: &Action) -> usize {
-    keys::ALL.iter().position(|b| b.id == a.id).unwrap_or(0)
+    /// The questions that are kept have none in the beginning.
+    fn kept(&self, l: &Look, window: &mut Window, cx: &mut Context<Self>) -> Option<Set> {
+        let host = self.to.host.read(cx);
+        let project = self.to.talk(cx).map_or("", |t| &*t.project);
+        let all = host.desk.recipes(project).iter();
+        let all: Vec<Able> = all
+            .filter(|r| !recipe::hidden(&r.name))
+            .filter(|r| &*r.from == "yours" || host.keys.changed(&recipe::key(&r.name)))
+            .map(|r| Able {
+                id: recipe::key(&r.name).into(),
+                title: format!("/{}", r.name).into(),
+                icon: "bookmark",
+                many: None,
+                first: false,
+            })
+            .collect();
+        if all.is_empty() {
+            return None;
+        }
+        let rows: Vec<_> = all
+            .into_iter()
+            .map(|a| self.row(a, l, window, cx))
+            .collect();
+        Some(set("your commands").rows(rows))
+    }
 }
 /// What is to be kept for these keys, or the ones to ask about and why.
 fn fits(
-    a: &Action,
+    a: &Able,
     chord: String,
     now: &Keys,
     asked: Option<&str>,
 ) -> Result<String, (Option<String>, String)> {
-    let chord = match a.many() {
+    let chord = match a.many {
         None => chord,
         Some(f) => match keys::wide(&chord).filter(|c| c.ends_with(f)) {
             Some(c) => c,
@@ -201,14 +260,15 @@ fn fits(
     if let Some(why) = keys::refused(&chord) {
         return Err((None, why.into()));
     }
-    let other = now.find(&chord).filter(|id| *id != a.id);
-    if let Some(had) = other.and_then(keys::named)
+    let other = now.find(&chord).filter(|id| *id != &*a.id);
+    if let Some(had) = other
         && asked != Some(&chord)
     {
-        let why = format!(
-            "these are for \u{201c}{}\u{201d}, press again to take them",
-            had.title
-        );
+        let had = match recipe::of_key(had) {
+            Some(name) => format!("/{name}"),
+            None => keys::named(had).map_or(had, |a| a.title).into(),
+        };
+        let why = format!("these are for \u{201c}{had}\u{201d}, press again to take them");
         return Err((Some(chord), why));
     }
     Ok(chord)
@@ -224,7 +284,8 @@ impl Render for Shortcuts {
         let changed = !self.to.host.read(cx).prefs().keys.is_empty();
         let left = col()
             .child(self.group("chats", &l, window, cx))
-            .child(self.group("answers", &l, window, cx).index(1));
+            .child(self.group("answers", &l, window, cx).index(1))
+            .children(self.kept(&l, window, cx).map(|s| s.index(2)));
         let right =
             col()
                 .child(self.group("window", &l, window, cx))
@@ -258,10 +319,13 @@ mod tests {
     use super::*;
     use core::prelude::v1::test;
 
+    fn able(id: &str) -> Able {
+        keys::named(id).unwrap().into()
+    }
     #[test]
     fn keys_are_taken_from_another_only_when_pressed_twice() {
         let now = Keys::new(&BTreeMap::new(), false);
-        let model = keys::named("model").unwrap();
+        let model = &able("model");
         assert_eq!(fits(model, "main-e".into(), &now, None).unwrap(), "main-e");
         let (asks, why) = fits(model, "main-t".into(), &now, None).unwrap_err();
         assert!(why.contains("one more chat beside"), "{why}");
@@ -275,13 +339,13 @@ mod tests {
     #[test]
     fn digits_and_arrows_are_taken_all_at_once() {
         let now = Keys::new(&BTreeMap::new(), false);
-        let number = keys::named("number").unwrap();
+        let number = &able("number");
         assert_eq!(
             fits(number, "alt-3".into(), &now, None).unwrap(),
             "alt-digit"
         );
         assert!(fits(number, "alt-t".into(), &now, None).is_err());
-        let go = keys::named("go").unwrap();
+        let go = &able("go");
         assert_eq!(
             fits(go, "main-alt-up".into(), &now, None).unwrap(),
             "main-alt-arrow"

@@ -8,6 +8,8 @@ pub enum Go {
     Key(&'static str),
     /// a command of the composer
     Slash(&'static str),
+    /// a question that was kept
+    Recipe(Text),
     Chat(Text),
     Model(Text),
     /// a new chat in this folder
