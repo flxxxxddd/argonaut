@@ -321,12 +321,10 @@ impl Ask {
         let n = self.q().map_or(0, |q| q.options.len() + writes(q) as usize);
         let digit = e.keystroke.key.parse::<usize>().ok();
         match &*e.keystroke.key {
+            // one that is held only walks
+            k if e.is_held && !matches!(k, "up" | "down") => {}
             "escape" => self.shut(window, cx),
-            "enter" => {
-                if !e.is_held {
-                    self.next(window, cx)
-                }
-            }
+            "enter" => self.next(window, cx),
             "left" | "backspace" => self.back(window, cx),
             "up" if n > 0 => self.point(self.cursor + n - 1, n),
             "down" if n > 0 => self.point(self.cursor + 1, n),

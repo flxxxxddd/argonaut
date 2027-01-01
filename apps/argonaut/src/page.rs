@@ -293,6 +293,10 @@ impl Page {
         }
         let (k, m) = (&*e.keystroke.key, e.keystroke.modifiers);
         let main = m.secondary(cx) && !m.alt;
+        // in the settings a key that is held walks on from field to field
+        if e.is_held && once(k, m, main) && (k != "tab" || m.control || self.settings.is_none()) {
+            return cx.stop_propagation();
+        }
         let several = self.columns.len() > 1;
         match k {
             "n" if main && m.shift => self.more("", window, cx),
@@ -1105,7 +1109,7 @@ impl Page {
             return None;
         }
         let hop = if self.drops && motion::moves() {
-            motion::alive();
+            motion::steady();
             8. * motion::breath(840.)
         } else {
             0.
@@ -1155,5 +1159,55 @@ impl Page {
             c.update(cx, |c, cx| c.add(files.paths(), cx))
         }
         self.home(window, cx)
+    }
+}
+/// Keys that do something once, however long they are held: the plan would go on and off, chats would open and
+/// close. The others write, erase, scroll and walk.
+fn once(k: &str, m: Modifiers, main: bool) -> bool {
+    match k {
+        "tab" | "escape" => true,
+        "enter" => !m.shift,
+        "n" | "w" | "b" | "f" | "k" | "," => main,
+        "v" => m.alt && !m.control,
+        _ => false,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use core::prelude::v1::test;
+
+    #[test]
+    fn a_held_key_writes_and_walks_but_does_nothing_twice() {
+        let is = |keys: &'static str| {
+            let k = Keystroke::parse(keys).unwrap();
+            once(&k.key, k.modifiers, k.modifiers.control)
+        };
+        for k in [
+            "tab",
+            "shift-tab",
+            "ctrl-tab",
+            "enter",
+            "escape",
+            "ctrl-n",
+            "ctrl-w",
+            "alt-v",
+        ] {
+            assert!(is(k), "{k}")
+        }
+        for k in [
+            "shift-enter",
+            "backspace",
+            "up",
+            "left",
+            "n",
+            "v",
+            "space",
+            "ctrl-v",
+            "ctrl-z",
+        ] {
+            assert!(!is(k), "{k}")
+        }
     }
 }
