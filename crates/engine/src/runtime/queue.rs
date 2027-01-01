@@ -321,6 +321,14 @@ impl Owner {
         if !(passes && self.typed) {
             run::show(id, &view, &mut run.shown, self.deltas)?;
         }
+        // Nor does it count as one that waits, when another chat has the list sent meanwhile.
+        if passes
+            && let Some(p) = last(self.chats.items.get_mut(id).unwrap())["parts"]
+                .as_array_mut()
+                .and_then(|p| p.last_mut())
+        {
+            p["state"] = json!("running")
+        }
         if let Some(reply) = u.reply {
             let p = list(&view["parts"]).last().unwrap();
             run.question = Some((s(&p["id"]).into(), reply));

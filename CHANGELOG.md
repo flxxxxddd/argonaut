@@ -72,6 +72,7 @@ The format is that of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), 
   along, for the others the three usual ones can be tried. A server that refuses a level and names its own is believed,
   and so is OpenRouter's list.
 - A list of models older than a day no longer takes the levels away.
+- A chat that goes on without questions is no longer marked as one that waits for you for a blink, while others work too.
 - "Trust this chat" goes on with the step it is under. Under a file outside the project it did nothing but remember it. A
   chat without a project can now be trusted with files as well, and files with keys are always asked for.
 - A project whose folder is called `argonaut` is not taken for a folder with keys.
