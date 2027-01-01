@@ -214,6 +214,8 @@ pub struct Talk {
     seq: u64,
     pub(crate) wants: Text,
     pub(crate) sending: Timer,
+    /// its answer has come, and the word that the chat is busy has not
+    begins: Timer,
     recount: Timer,
     save: Timer,
     forget: Timer,
@@ -274,6 +276,7 @@ impl Talk {
             seq: 0,
             wants: "".into(),
             sending: Timer::default(),
+            begins: Timer::default(),
             recount: Timer::default(),
             save: Timer::default(),
             forget: Timer::default(),
@@ -295,7 +298,7 @@ impl Talk {
         self.here(desk).is_some_and(|c| c.busy)
     }
     pub fn busy(&self, desk: &Shared) -> bool {
-        self.runs(desk) || self.sent()
+        self.runs(desk) || self.sent() || self.begins.runs()
     }
     /// A step that waits for a yes.
     pub fn waiting(&self) -> Option<&Arc<Part>> {
@@ -917,6 +920,7 @@ impl Talk {
     }
     /// The chat that was asked for, or that has just got its name.
     pub(crate) fn show(&mut self, d: Dialog, desk: &Shared, now: Instant) {
+        let asked = self.sent();
         self.sending.stop();
         self.wants = "".into();
         self.become_(d.id, now);
@@ -947,7 +951,12 @@ impl Talk {
             self.clash.clear()
         }
         self.compact_own = d.compact;
-        self.folded = d.view.map(Arc::new)
+        self.folded = d.view.map(Arc::new);
+        // the answer is here already, and the word that the chat is busy comes right after it
+        let begins = |m: &Arc<Message>| m.role == Role::Assistant && m.took.is_none();
+        if asked && !self.runs(desk) && self.messages.last().is_some_and(begins) {
+            self.begins.start(now, 400)
+        }
     }
     /// A question that was not taken comes back into the composer.
     pub(crate) fn restore(&mut self, b: argonaut_protocol::Back, now: Instant) {
@@ -1157,6 +1166,7 @@ impl Talk {
     pub(crate) fn due(&self) -> impl Iterator<Item = Instant> {
         [
             self.sending,
+            self.begins,
             self.recount,
             self.save,
             self.forget,
@@ -1167,6 +1177,7 @@ impl Talk {
     }
     pub(crate) fn tick(&mut self, desk: &mut Shared, now: Instant) {
         self.sending.rings(now);
+        self.begins.rings(now);
         if self.forget.rings(now) {
             self.note = "".into()
         }

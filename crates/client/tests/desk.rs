@@ -116,6 +116,10 @@ fn a_new_chat_gets_its_name_with_the_first_answer() {
     assert_eq!(&*r.desk.front().current, "cc");
     assert!(!r.desk.front().sent());
     assert_eq!(r.desk.front().blocks().len(), 2);
+    // that it is busy comes a moment later, and nobody takes that for the end of the answer
+    assert!(r.desk.front().busy(&r.desk));
+    r.later(1000);
+    assert!(!r.desk.front().busy(&r.desk));
 }
 #[test]
 fn a_question_that_was_not_taken_comes_back() {
