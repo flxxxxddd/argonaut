@@ -140,9 +140,13 @@ mod tests {
     use std::os::unix::fs::PermissionsExt;
 
     fn fake(dir: &std::path::Path, script: &str) -> PathBuf {
-        let at = dir.join("engine");
-        std::fs::write(&at, format!("#!/bin/sh\n{script}\n")).unwrap();
-        std::fs::set_permissions(&at, std::fs::Permissions::from_mode(0o755)).unwrap();
+        // not open for writing in here, or a test beside this one could make it "text file busy"
+        let (from, at) = (dir.join("text"), dir.join("engine"));
+        std::fs::write(&from, format!("#!/bin/sh\n{script}\n")).unwrap();
+        std::fs::set_permissions(&from, std::fs::Permissions::from_mode(0o755)).unwrap();
+        std::fs::remove_file(&at).ok();
+        let made = Command::new("cp").args([&from, &at]).status().unwrap();
+        assert!(made.success());
         at
     }
     fn next(rx: &async_channel::Receiver<News>) -> News {

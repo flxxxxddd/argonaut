@@ -121,9 +121,14 @@ mod tests {
     fn a_shell_tells_its_path() {
         let dir = tempfile::tempdir().unwrap();
         let shell = |text: &str| {
-            let at = dir.path().join("shell");
-            fs::write(&at, format!("#!/bin/sh\n{text}\n")).unwrap();
-            fs::set_permissions(&at, fs::Permissions::from_mode(0o755)).unwrap();
+            // `cp` makes the file that runs. If we had it open for writing, a test beside this one that starts a
+            // program could pass it on for a moment, and "text file busy" would be all we get.
+            let (from, at) = (dir.path().join("text"), dir.path().join("shell"));
+            fs::write(&from, format!("#!/bin/sh\n{text}\n")).unwrap();
+            fs::set_permissions(&from, fs::Permissions::from_mode(0o755)).unwrap();
+            fs::remove_file(&at).ok();
+            let made = Command::new("cp").args([&from, &at]).status().unwrap();
+            assert!(made.success());
             at.to_str().unwrap().to_owned()
         };
         let long = Duration::from_secs(5);
