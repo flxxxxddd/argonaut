@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use argonaut_client::{
-    protocol::{Command, MemoryAct, Part, State, Text},
+    protocol::{Command, MemoryAct, Part, State, Text, fault},
     words::span,
 };
 use argonaut_ui::{code, marks::Kind, motion::Ease, motion::key, prose::paper, *};
@@ -102,6 +102,8 @@ pub struct StepView {
     /// all of its output, when only a part of it was sent
     pub whole: Option<Arc<Part>>,
     pub terminal: Option<Entity<Terminal>>,
+    /// nothing came after it, and nothing runs
+    pub rests: bool,
 }
 
 pub fn step<F: Fn(&ClickEvent, &mut Window, &mut App) + 'static>(
@@ -168,6 +170,18 @@ pub fn step<F: Fn(&ClickEvent, &mut Window, &mut App) + 'static>(
     let open = v.opened || asks || runs && (p.terminal || !p.output.is_empty());
     let to = to.clone();
     let end = side(&p, &f, &took);
+    let fix = mine && failed && v.rests && fault::failed(&p.command, p.code.unwrap_or(0));
+    let fix = fix.then(|| {
+        btn("fix")
+            .high(34.)
+            .icon("wand", 16.)
+            .text("fix it")
+            .base(l.accent.alpha(0.15))
+            .about("the agent has seen what it printed, and looks for the reason")
+            .on_click(to.does(|t, d, now| {
+                t.send("This has failed. Find out why, and fix it.", None, d, now);
+            }))
+    });
     div()
         .w_full()
         .relative()
@@ -192,6 +206,7 @@ pub fn step<F: Fn(&ClickEvent, &mut Window, &mut App) + 'static>(
                 .on_flip(flip)
                 .body(move |window, cx| body(&p, &f, mine, v, &to, window, cx)),
         )
+        .children(fix.map(|b| row().w_full().justify_end().pt(u(6.)).child(b)))
 }
 
 /// One that the user has typed is read in its line already.

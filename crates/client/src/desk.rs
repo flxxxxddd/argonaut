@@ -143,6 +143,10 @@ impl Shell {
 pub fn given(id: &str) -> Text {
     format!("shell:{id}").into()
 }
+/// The last command in it that is over, and what that has written.
+pub fn failed(id: &str) -> Text {
+    format!("failed:{id}").into()
+}
 /// The chats that are open. The one in front has the panels and the shortcuts.
 pub struct Desk {
     shared: Shared,

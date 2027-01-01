@@ -26,6 +26,9 @@ The format is that of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), 
 - `@` names a file in a question: a few letters find it, `comp` or the first ones of each part, and tab goes into a folder.
   Its text goes along at once, `@src/main.rs:10-40` takes some lines only, and pictures and documents go as they are. With
   `~/` or `/` it is any file you pick. Files with keys never go along by their name.
+- "Fix it", when a command of yours has failed: under one that began with `!`, and in a terminal of your own. The agent
+  gets the command with what it printed, and looks for the reason. fish, zsh and bash tell how a command has ended, none of
+  your files are changed for it, and one that you stopped yourself counts as no failure.
 - A new chat can begin in a folder: the button under the greeting, or the palette. It used to take a first question.
 - An empty chat suggests what makes sense now: a service that has failed, a full disk, changes in the project you worked in
   last, an error or a picture in the clipboard, a chat that waits for you, what you ask often. All of that is looked up on

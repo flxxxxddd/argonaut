@@ -885,6 +885,23 @@ pub fn busy(tick: usize) -> Vec<Value> {
 }
 
 /// What the user has run in the chat themselves: it goes on, or it is over.
+/// A command of the user that went wrong.
+pub fn broken() -> Value {
+    let mut v = by_hand(false).remove(0);
+    let all = v["dialog"]["messages"].as_array_mut().unwrap();
+    let step = &mut all.last_mut().unwrap()["parts"][0];
+    step["code"] = 101.into();
+    step["output"] = "running 3 tests\ntest queue::nothing_is_lost ... FAILED\n\nthread 'queue::nothing_is_lost' panicked at src/queue.rs:81:9:\nassertion failed: left == right".into();
+    v
+}
+/// The same in a terminal of their own.
+pub fn fails(id: &str) -> Value {
+    let mut v = prompt(id);
+    let t = &mut v["terminal"];
+    t["seq"] = 2.into();
+    t["over"] = json!({"n": 1, "command": "cargo build --release", "code": 101, "bad": true});
+    v
+}
 pub fn by_hand(runs: bool) -> Vec<Value> {
     let mut chat = finished();
     let mut step = tool("h1", "", json!({}), json!({}));

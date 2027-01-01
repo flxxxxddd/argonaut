@@ -28,7 +28,11 @@ impl Hub {
         Self::run(Command::new(env!("CARGO_BIN_EXE_argonaut-engine")), root)
     }
     /// The same agent behind another command line.
-    pub fn run(mut command: Command, root: &Path) -> Self {
+    pub fn run(command: Command, root: &Path) -> Self {
+        Self::with(command, root, &[])
+    }
+    /// With more of an environment.
+    pub fn with(mut command: Command, root: &Path, more: &[(&str, &str)]) -> Self {
         let mut child = command
             .env_clear()
             .env("HOME", root)
@@ -40,6 +44,7 @@ impl Hub {
             .env("XDG_SESSION_ID", "test-1")
             .env("NO_PROXY", "*")
             .env("ARGONAUT_FAST_CLOCK", "1")
+            .envs(more.iter().copied())
             .arg("serve")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())

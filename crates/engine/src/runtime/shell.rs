@@ -148,13 +148,18 @@ impl Owner {
         over: impl FnOnce(i32, String) + Send + 'static,
     ) {
         let (board, events, at) = (self.board.clone(), self.tx.clone(), at.to_owned());
-        let words = words.iter().map(Into::into).collect();
+        let words: Vec<std::ffi::OsString> = words.iter().map(Into::into).collect();
         let (tx, mut screens) = mpsc::channel(4);
         let shows = tokio::spawn(async move {
             while let Some(v) = screens.recv().await {
                 let _ = events.send(Event::Say(v)).await;
             }
         });
+        // one that is written in says how its commands end
+        let env = match told {
+            true => vec![],
+            false => shellmarks::asks(&words[0].to_string_lossy(), &self.paths.state),
+        };
         tokio::spawn(async move {
             let start = Start {
                 chat: &chat,
@@ -164,6 +169,7 @@ impl Owner {
                 fenced: false,
                 own: true,
                 told,
+                env,
                 size,
             };
             let (code, text) = board
@@ -222,7 +228,8 @@ impl Owner {
             }
         }
     }
-    /// What the shells show that go along with a question, as `shell:ID` in `with`.
+    /// What the shells show that go along with a question, as `shell:ID` in `with`, or as `failed:ID` only
+    /// the last command that is over.
     pub(super) fn shells(&self, c: &V) -> V {
         let mut c = c.clone();
         let mut found = json!({});
@@ -230,6 +237,16 @@ impl Owner {
             if let Some(id) = s(name).strip_prefix("shell:") {
                 let text = self.board.text(id, ROWS).unwrap_or_default();
                 found[s(name)] = json!(format!("The end of a terminal the user has open:\n{text}"))
+            } else if let Some(id) = s(name).strip_prefix("failed:")
+                && let Some((o, at, text)) = self.board.over(id, ROWS)
+            {
+                let end = format!("exit code {}", o.code);
+                let command = if o.command.is_empty() {
+                    "(as it is written below)"
+                } else {
+                    &o.command
+                };
+                found[s(name)] = told(command, &at, &end, &text)[0]["text"].take()
             }
         }
         if found.as_object().is_some_and(|f| !f.is_empty()) {

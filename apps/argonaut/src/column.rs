@@ -595,6 +595,7 @@ impl Column {
                     opened: self.opens(&r),
                     whole: t.details.get(&id).cloned(),
                     terminal: self.terminals.get(&id).cloned(),
+                    rests: r.last && !busy,
                 };
                 let flip = flip("step");
                 Some(talk::step::step(&r, v, &to, flip, window, cx).into_any_element())

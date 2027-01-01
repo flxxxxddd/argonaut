@@ -282,3 +282,61 @@ fn a_shell_beside_the_chats_stays_and_is_given_along() {
     let there = nix::sys::signal::kill(nix::unistd::Pid::from_raw(pid), None);
     assert!(there.is_err(), "what it had started is gone with it");
 }
+
+/// Each shell that is there says it in its own way, and keeps the settings of the user.
+#[test]
+fn a_shell_tells_what_has_failed() {
+    for name in ["bash", "zsh", "fish"] {
+        let shell = format!("/usr/bin/{name}");
+        let shell = if std::path::Path::new(&shell).exists() {
+            shell
+        } else if std::path::Path::new(&format!("/bin/{name}")).exists() {
+            format!("/bin/{name}")
+        } else {
+            continue;
+        };
+        let server = Server::new("anthropic");
+        let root = server.root.path();
+        std::fs::write(root.join(".zshenv"), "OWN=kept\n").unwrap();
+        std::fs::write(root.join(".zshrc"), "PROMPT='> '\n").unwrap();
+        std::fs::write(root.join(".bash_profile"), "OWN=kept\n").unwrap();
+        std::fs::create_dir_all(root.join("cfg/fish")).unwrap();
+        std::fs::write(root.join("cfg/fish/config.fish"), "set OWN kept\n").unwrap();
+        let mut h = Hub::with(
+            std::process::Command::new(env!("CARGO_BIN_EXE_argonaut-engine")),
+            root,
+            &[("SHELL", &shell), ("PATH", "/usr/bin:/bin")],
+        );
+        h.wait("draft");
+        h.send(json!({"do":"shell-open","id":"ab","at":root,"cols":70,"rows":12}));
+        h.wait("terminal");
+        let say = |h: &mut Hub, text: &str| {
+            h.send(json!({"do":"terminal-input","chat":"","step":"ab","data":text}))
+        };
+        let over = |h: &Hub, n: u64| loop {
+            let v = h.wait("terminal");
+            if v["over"]["n"] == n {
+                break v["over"].clone();
+            }
+        };
+        // some print their first line late, and what is typed before it waits
+        std::thread::sleep(Duration::from_millis(400));
+        say(&mut h, "echo not this\r");
+        assert_eq!(over(&h, 1)["bad"], false, "{name}");
+        say(&mut h, "echo got $OWN; sh -c 'exit 7'\r");
+        let o = over(&h, 2);
+        assert_eq!((&o["code"], &o["bad"]), (&json!(7), &json!(true)), "{name}");
+        assert_eq!(o["command"], "echo got $OWN; sh -c 'exit 7'", "{name}");
+
+        server.json(answer("ok"));
+        h.send(json!({"do":"send","chat":"aa","text":"fix it","with":["failed:ab"]}));
+        let body = server.sent()["messages"].to_string();
+        assert!(body.contains("got kept"), "{name}: {body}");
+        assert!(
+            body.contains("exit code 7") && !body.contains("not this"),
+            "{name}: {body}"
+        );
+        h.send(json!({"do":"shell-close","id":"ab"}));
+        while h.wait("terminal")["ended"] != true {}
+    }
+}

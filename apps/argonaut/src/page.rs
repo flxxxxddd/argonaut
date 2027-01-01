@@ -1,11 +1,12 @@
 //! The whole window: the open chats in the middle, the list on their left, what belongs to the front one on the right. It only puts the parts together and knows what the commands do.
 
 use argonaut_client::{
-    Said, Scope, TalkId,
+    Said, Scope, TalkId, failed,
     grid::{Seat, Side as To},
     keys::{self, Keys},
     palette::{Go, Hit},
     protocol::{Command, ExportPreview, MemoryAct, Mode, Text},
+    words::tilde,
 };
 use argonaut_ui::{motion::Ease, motion::key, *};
 use gpui::{prelude::*, *};
@@ -1026,6 +1027,31 @@ impl Page {
     ) {
         let id = self.front(cx);
         self.host.update(cx, |h, cx| h.with_talk(id, cx, f));
+    }
+    /// A command of the user has failed in a terminal: the agent looks at it, in a chat that is about this folder.
+    pub fn repair(&mut self, n: u32, window: &mut Window, cx: &mut Context<Self>) {
+        let desk = &self.host.read(cx).desk;
+        let Some((id, at)) = desk.shell(n).map(|s| (s.id.clone(), s.at.clone())) else {
+            return;
+        };
+        let t = desk.front();
+        let used = !t.current.is_empty() || t.sent();
+        let near = at == t.project || at.starts_with(&format!("{}/", t.project));
+        let elsewhere = !t.project.is_empty() && !near;
+        let fresh = !used || elsewhere;
+        if used && elsewhere {
+            self.command("new", "", window, cx)
+        }
+        // home is no project
+        let works = fresh && !near && tilde(&at) != "~";
+        self.chat(cx, |t, d, now| {
+            if works {
+                t.work_in(&at, d, now)
+            }
+            let text = "This has failed in my terminal. Find out why, and fix it.";
+            t.send(text, Some(vec![failed(&id)]), d, now);
+        });
+        self.home(window, cx)
     }
     pub fn command(&mut self, name: &str, rest: &str, window: &mut Window, cx: &mut Context<Self>) {
         let off = self.off(name, cx);

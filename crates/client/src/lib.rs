@@ -15,6 +15,6 @@ mod wire;
 pub mod words;
 
 pub use argonaut_protocol as protocol;
-pub use desk::{Desk, Health, MOST, Said, Shared, Shell, given};
+pub use desk::{Desk, Health, MOST, Said, Shared, Shell, failed, given};
 pub use talk::{Block, Compacting, Known, Scope, Screens, Talk, TalkId, plain, told};
 pub use wire::{News, Wire, engine};

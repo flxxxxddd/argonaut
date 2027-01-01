@@ -83,7 +83,8 @@ an answer is on its way it is not taken.
 hexadecimal `id`. One that is there already is only shown, so a window that comes back says the same again. Its screens
 come as `terminal` with an empty `chat` and the `id` as `step`, and it takes `terminal-input` and `terminal-size` in the
 same way. `ended` says that it is gone. `shell-close` ends it with all that runs in it. A question takes its last screens
-along with `"with":["shell:ID"]`.
+along with `"with":["shell:ID"]`. `over` in a screen is the last command that has ended, when the shell tells so with the
+marks of OSC 133: `bad` when it has failed. `"with":["failed:ID"]` takes only that one along, with what it has printed.
 
 ### Words in a chat
 

@@ -453,6 +453,16 @@ wire! {
         /// arrows are sent in the other way, and a paste is put between marks
         pub arrows: bool,
         pub pastes: bool,
+        /// the last command of a shell, when no other one runs
+        pub over: Option<Over>,
+    }
+    pub struct Over {
+        /// the how manieth it was
+        pub n: u64,
+        pub command: Text,
+        pub code: i64,
+        /// it has failed, and was not stopped by hand
+        pub bad: bool,
     }
     /// Letters of one look in a terminal.
     pub struct Letters {

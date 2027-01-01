@@ -6,7 +6,7 @@ use argonaut_client::{
     Screens, TalkId, given,
     grid::Seat,
     protocol::{Command, Screen, Text},
-    words::{span, tilde},
+    words::{one_line, span, tilde},
 };
 use argonaut_ui::{motion::Ease, motion::key, *};
 use gpui::{prelude::*, *};
@@ -75,6 +75,8 @@ pub struct Terminal {
     /// text of several lines waits for a second yes
     held: String,
     picked: Option<Picked>,
+    /// the command that failed, and nobody wants to hear of it
+    passed: u64,
     /// the letters on the screen, and how large one is
     bounds: Rc<Cell<Bounds<Pixels>>>,
     letter: Size<Pixels>,
@@ -245,6 +247,7 @@ impl Terminal {
             seen: 0,
             held: String::new(),
             picked: None,
+            passed: 0,
             bounds: Rc::default(),
             letter: Size::default(),
             wide: Rc::default(),
@@ -894,6 +897,92 @@ impl Terminal {
                 })))
         })
     }
+    /// A command has failed: the agent can look at it.
+    fn failed(
+        &self,
+        n: u32,
+        k: u64,
+        l: &Look,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<Div> {
+        let over = self.live.as_ref().filter(|_| !self.ended);
+        let over = over.and_then(|s| s.over.clone());
+        let over = over.filter(|o| o.bad && o.n != self.passed);
+        // what it says stays while it goes
+        let kept = window.use_keyed_state("failed", cx, |_, _| None);
+        if over.is_some() {
+            kept.update(cx, |k, _| *k = over.clone())
+        }
+        let rise = motion::rise(
+            key((k, "failed")),
+            over.is_some(),
+            (360., Ease::Back(1.5)),
+            (160., Ease::In),
+        );
+        let o = kept.read(cx).clone().filter(|_| rise > 0.)?;
+        let name = match one_line(&o.command) {
+            t if t.is_empty() => "the last command".into(),
+            t => t,
+        };
+        let page = self.page.clone();
+        let card = frost(l)
+            .rounded(u(l.round(17.)))
+            .p(u(6.))
+            .pl(u(13.))
+            .flex()
+            .items_center()
+            .gap(u(8.))
+            .child(mark("sign", Kind::Fail))
+            .child(
+                said(name)
+                    .max_w(u((self.stand.wide - 250.).clamp(60., 320.)))
+                    .font_family(l.mono.clone())
+                    .text_size(u(12.)),
+            )
+            .child(
+                said(o.code.to_string())
+                    .flex_none()
+                    .text_size(u(12.))
+                    .text_color(l.danger),
+            )
+            .child(
+                btn("t-fix")
+                    .high(34.)
+                    .icon("wand", 16.)
+                    .text("fix it")
+                    .selected(true)
+                    .about("the agent gets what it has printed, and looks for the reason")
+                    .on_click(cx.listener(move |t, _, w, cx| {
+                        t.passed = o.n;
+                        let page = page.clone();
+                        w.defer(cx, move |w, cx| {
+                            page.update(cx, |p, cx| p.repair(n, w, cx)).ok();
+                        });
+                        cx.notify()
+                    })),
+            )
+            .child(
+                btn("t-pass")
+                    .square(34.)
+                    .bare()
+                    .icon("x", 15.)
+                    .about("leave it")
+                    .on_click(cx.listener(move |t, _, w, cx| {
+                        t.passed = o.n;
+                        window_focus(&t.glass, w, cx);
+                        cx.notify()
+                    })),
+            );
+        Some(
+            div()
+                .absolute()
+                .bottom(u(12. - 16. * (1. - rise)))
+                .right(u(14.))
+                .opacity(rise.clamp(0., 1.))
+                .child(scaled(0.9 + 0.1 * rise, card)),
+        )
+    }
     /// One beside the chats: it has a head as they have, and the rest is the screen.
     fn beside(&mut self, n: u32, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let l = look(cx);
@@ -1005,6 +1094,7 @@ impl Terminal {
         let rows = seen.cursor.map_or(0, |c| c.0 + 1) as f32;
         let up = (self.letter.height * rows - high).max(px(0.));
         let asks = self.asks(cx);
+        let failed = self.failed(n, k, &l, window, cx);
         let glass = self
             .pane(k, up, &seen, &l, cx)
             .aria_label("a terminal of your own")
@@ -1023,6 +1113,7 @@ impl Terminal {
                     .pr(u(right))
                     .relative()
                     .child(glass)
+                    .children(failed)
                     .children(asks.map(|d| {
                         d.absolute()
                             .bottom(u(12.))

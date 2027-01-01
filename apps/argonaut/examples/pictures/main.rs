@@ -846,6 +846,17 @@ mod unix {
             s.s.keys("ctrl-shift-w");
             s.wait(900).save("panel-one");
         }
+        if wants("fix") {
+            let mut s = Set::new(&dir, 1100., 860.);
+            s.feed(scenes::begin()).feed([scenes::finished()]).wait(900);
+            s.feed([scenes::broken()]).wait(900);
+            s.s.keys("ctrl-`");
+            s.wait(900);
+            let id = s.shell(0);
+            s.feed([scenes::prompt(&id)]).wait(600);
+            s.feed([scenes::fails(&id)]).wait(120).save("fix-comes");
+            s.wait(800).save("fix");
+        }
         if wants("voice") {
             let mut s = Set::new(&dir, 1000., 760.);
             s.feed(scenes::begin()).feed([scenes::finished()]).wait(900);

@@ -1,6 +1,9 @@
 //! Commands in real terminals: one step of the agent the user has chosen it for, and what the user runs by hand.
 //! The screen is kept as cells: control sequences change it and reach nothing else.
-use crate::*;
+use crate::{
+    shellmarks::{Marks, Over},
+    *,
+};
 use nix::{
     poll::{PollFd, PollFlags, PollTimeout, poll},
     pty::{Winsize, openpty},
@@ -39,6 +42,8 @@ struct History {
     title: String,
     /// what it has asked its terminal, and gets with the keys
     answers: Vec<u8>,
+    /// what a shell says of its commands
+    marks: Marks,
 }
 const SPOOL_LIMIT: usize = 4 * 1024 * 1024;
 impl vt100::Callbacks for History {
@@ -49,6 +54,13 @@ impl vt100::Callbacks for History {
             .filter(|c| !c.is_control())
             .take(120)
             .collect()
+    }
+    fn unhandled_osc(&mut self, screen: &mut vt100::Screen, params: &[&[u8]]) {
+        if !screen.alternate_screen() {
+            let (row, _) = screen.cursor_position();
+            let row = self.first + screen.scrollback_len() as u64 + u64::from(row);
+            self.marks.read(params, row)
+        }
     }
     /// Who is there, and where the cursor stands. A shell waits for that before its first line.
     fn unhandled_csi(
@@ -117,6 +129,8 @@ pub struct Start<'a> {
     pub own: bool,
     /// Its text is wanted when it is over.
     pub told: bool,
+    /// more of its environment
+    pub env: Vec<(OsString, OsString)>,
     pub size: (u16, u16),
 }
 /// The running terminals, shared by the owner loop and the runs.
@@ -234,12 +248,16 @@ impl Live {
                 (page.len() as u64).max(u64::from(r) + 1)
             };
         let cursor = (top == bottom && !screen.hide_cursor()).then_some([r, c]);
+        let over = history.marks.over.as_ref().map(
+            |o| json!({"n":o.n,"command":export::redact(&o.command),"code":o.code,"bad":o.bad()}),
+        );
         json!({"terminal":{
             "chat":self.chat,"step":step,"seq":self.seq,"cols":cols,"rows":rows,
             "cwd":self.cwd,"elapsed":self.started.elapsed().as_secs(),
             "first":first,"bottom":bottom,"end":end,"top":top,"requested":requested,
             "alternate":screen.alternate_screen(),"cursor":cursor,"lines":page,
-            "title":history.title,"arrows":screen.application_cursor(),"pastes":screen.bracketed_paste()
+            "title":history.title,"arrows":screen.application_cursor(),"pastes":screen.bracketed_paste(),
+            "over":over
         }})
     }
 }
@@ -270,6 +288,15 @@ impl Board {
             .live
             .get_mut(step)
             .map(|l| recent(&mut l.parser, most))
+    }
+    /// The last command of a shell that is over, where it ran, and what it has written. Keys in it are hidden.
+    pub fn over(&self, step: &str, most: u64) -> Option<(Over, String, String)> {
+        let mut inner = self.0.lock().unwrap();
+        let live = inner.live.get_mut(step)?;
+        let over = live.parser.callbacks().marks.over.clone()?;
+        let (from, to) = over.rows;
+        let text = between(&mut live.parser, from.max(to.saturating_sub(most)), to);
+        Some((over, live.cwd.clone(), text))
     }
     pub fn there(&self, step: &str) -> bool {
         self.0.lock().unwrap().live.contains_key(step)
@@ -365,6 +392,7 @@ impl Board {
             fenced: job.room.is_some(),
             own: false,
             told: true,
+            env: vec![],
             size: (90, 24),
         };
         self.start(start, events).await
@@ -393,7 +421,8 @@ impl Board {
         let mut cmd = tokio::process::Command::new(&how.words[0]);
         if own {
             cmd.env("COLORTERM", "truecolor")
-                .env("TERM_PROGRAM", "argonaut");
+                .env("TERM_PROGRAM", "argonaut")
+                .envs(how.env);
         } else {
             tools::clean(&mut cmd)
         }
@@ -589,6 +618,35 @@ fn plain(parser: &mut Parser, mut capture: String) -> String {
     let head: String = text.chars().take(16_000).collect();
     let tail: String = text.chars().skip(n - 8000).collect();
     format!("{head}\n[... {n} characters in all, the middle is left out ...]\n{tail}")
+}
+/// Rows by their numbers, without the last one.
+fn between(parser: &mut Parser, from: u64, to: u64) -> String {
+    let first = parser.callbacks().first;
+    let screen = parser.screen_mut();
+    let (rows, cols) = area(screen);
+    let bottom = first + screen.scrollback_len() as u64;
+    let (mut at, mut out) = (from.max(first), String::new());
+    while at < to {
+        let top = at.min(bottom);
+        screen.set_scrollback((bottom - top) as usize);
+        let skip = (at - top) as usize;
+        let n = usize::from(rows)
+            .saturating_sub(skip)
+            .min((to - at) as usize);
+        if n == 0 {
+            break;
+        }
+        for (i, row) in screen.rows(0, cols).enumerate().skip(skip).take(n) {
+            out += &row;
+            if !screen.row_wrapped(i as u16) {
+                out.push('\n')
+            }
+        }
+        at += n as u64
+    }
+    screen.set_scrollback(0);
+    let lines: Vec<_> = out.trim().lines().map(str::trim_end).collect();
+    export::redact(&lines.join("\n"))
 }
 /// The end of what is there, for a look at it while it goes on. Of a program that has the whole screen, the screen.
 fn recent(parser: &mut Parser, most: u64) -> String {
