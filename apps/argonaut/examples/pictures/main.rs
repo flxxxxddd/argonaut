@@ -10,8 +10,12 @@ fn main() {
 #[cfg(unix)]
 mod unix {
     use argonaut::{host::Host, page::Page, renew, voice::Stage};
-    use argonaut_ui::{look::Files, shots::Shots};
-    use gpui::{Entity, prelude::*};
+    use argonaut_ui::{
+        look::{self, Files, Look},
+        motion::Ease,
+        shots::Shots,
+    };
+    use gpui::{Entity, Rgba, prelude::*};
     use serde_json::Value;
 
     use crate::scenes;
@@ -75,6 +79,15 @@ mod unix {
                 .expect("no window");
             self
         }
+        /// The list of the chats comes or goes.
+        fn list(&mut self) -> &mut Self {
+            let (page, w) = (self.page.clone(), self.s.window());
+            self.s
+                .cx
+                .update_window(w, |_, w, cx| page.update(cx, |p, cx| p.toggle_list(w, cx)))
+                .expect("no window");
+            self
+        }
         fn beside(&mut self, chat: &'static str) -> &mut Self {
             let (page, w) = (self.page.clone(), self.s.window());
             self.s
@@ -115,30 +128,173 @@ mod unix {
         }
     }
 
-    /// Pictures one after the other, 25 a second, into a file that moves.
+    /// Pictures one after the other, 30 a second, into a file that moves. A second file says for each of them where the
+    /// camera looks, where the pointer is and what colour the light has; `scripts/film.py` puts all of it together.
     struct Film {
         set: Set,
         out: std::process::Child,
+        track: std::fs::File,
+        /// how many there are
+        n: u64,
+        began: u64,
+        /// the middle of what is seen and how wide it is; the same for the pointer: where, and how much of it is there
+        eye: Flight<3>,
+        hand: Flight<3>,
+        press: bool,
+        paint: (usize, usize, u64, u64),
+        /// the terminals go on by themselves
+        tick: Option<usize>,
     }
+    #[derive(Clone, Copy)]
+    struct Flight<const N: usize> {
+        from: [f32; N],
+        to: [f32; N],
+        at: u64,
+        long: u64,
+        ease: Ease,
+    }
+    impl<const N: usize> Flight<N> {
+        fn at(to: [f32; N]) -> Self {
+            Flight {
+                from: to,
+                to,
+                at: 0,
+                long: 0,
+                ease: Ease::Linear,
+            }
+        }
+        fn now(&self, n: u64) -> [f32; N] {
+            if n >= self.at + self.long {
+                return self.to;
+            }
+            let k = self.ease.at((n - self.at) as f32 / self.long as f32);
+            std::array::from_fn(|i| self.from[i] + (self.to[i] - self.from[i]) * k)
+        }
+        fn go(&mut self, n: u64, to: [f32; N], ms: u64, ease: Ease) {
+            *self = Flight {
+                from: self.now(n),
+                to,
+                at: n,
+                long: ms * 3 / 100,
+                ease,
+            }
+        }
+    }
+    /// bg, bgAlt, fg, accent, accentFg, outline, muted
+    const PAINTS: [[&str; 7]; 3] = [
+        [
+            "#131219", "#211f2c", "#e9e6f5", "#b3aaf9", "#1c1638", "#6d6791", "#a5a0bd",
+        ],
+        [
+            "#0e1516", "#1a2728", "#e0f2ef", "#62e0cd", "#04302a", "#4b7d78", "#94b3af",
+        ],
+        [
+            "#1a1112", "#2c1f21", "#f8e8e6", "#ff9a86", "#3d120a", "#92645d", "#c6a5a1",
+        ],
+    ];
     impl Film {
         fn new(set: Set, name: &str) -> Self {
             let out = std::process::Command::new("ffmpeg")
                 .args(["-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgba"])
-                .args(["-s", "2560x1600", "-r", "25", "-i", "-"])
-                .args(["-vf", "scale=1280:-1:flags=lanczos", "-c:v", "libx264rgb"])
-                .args(["-qp", "0", "-preset", "ultrafast"])
+                .args(["-s", "2560x1600", "-r", "30", "-i", "-"])
+                .args(["-c:v", "libx264rgb", "-qp", "0", "-preset", "ultrafast"])
                 .arg(format!("{}/{name}.mkv", set.dir))
                 .stdin(std::process::Stdio::piped())
                 .spawn()
                 .expect("ffmpeg");
-            Film { set, out }
+            let track = format!("{}/{name}.txt", set.dir);
+            Film {
+                set,
+                out,
+                track: std::fs::File::create(track).expect("no track"),
+                n: 0,
+                began: argonaut::time::now(),
+                eye: Flight::at([640., 400., 1400.]),
+                hand: Flight::at([640., 900., 0.]),
+                press: false,
+                paint: (0, 0, 0, 0),
+                tick: None,
+            }
+        }
+        /// The moment of the film in milliseconds since 1970.
+        fn now(&self) -> u64 {
+            self.began + self.n * 100 / 3
+        }
+        /// The camera goes there: the middle of the picture, and how much of the window is as wide as it.
+        fn look(&mut self, x: f32, y: f32, wide: f32, ms: u64, ease: Ease) -> &mut Self {
+            self.eye.go(self.n, [x, y, wide], ms, ease);
+            self
+        }
+        fn point(&mut self, x: f32, y: f32, seen: f32, ms: u64) -> &mut Self {
+            self.hand.go(self.n, [x, y, seen], ms, Ease::InOut);
+            self
+        }
+        fn click(&mut self, (x, y): (f32, f32)) -> &mut Self {
+            self.set.s.press(x, y);
+            self.press = true;
+            self.roll(100).set.s.release(x, y);
+            self.press = false;
+            self
+        }
+        fn dye(&mut self, to: usize, ms: u64) -> &mut Self {
+            self.paint = (self.paint.1, to, self.n, ms * 3 / 100);
+            self
+        }
+        fn colours(&mut self) -> String {
+            let (from, to, at, long) = self.paint;
+            let k = match long {
+                0 => 1.,
+                _ => Ease::InOut.at((self.n - at) as f32 / long as f32),
+            };
+            let of = |i: usize| {
+                let [a, b] = [from, to].map(|p| look::hex(PAINTS[p][i]).expect("a colour"));
+                let c = Rgba::from(look::mix(a, b, k));
+                let byte = |v: f32| (v * 255.).round() as u8;
+                format!("#{:02x}{:02x}{:02x}", byte(c.r), byte(c.g), byte(c.b))
+            };
+            let names = [
+                "bg", "bgAlt", "fg", "accent", "accentFg", "outline", "muted",
+            ];
+            let all: serde_json::Map<_, _> = names
+                .iter()
+                .enumerate()
+                .map(|(i, n)| (n.to_string(), of(i).into()))
+                .collect();
+            let accent = of(3);
+            let palette = serde_json::json!({"mode": "dark", "colors": all});
+            self.set.s.cx.update(|cx| {
+                let was = cx.global::<Look>();
+                let choice = look::Choice {
+                    mode: Some("dark".into()),
+                    ..Default::default()
+                };
+                let mut new = Look::from(choice, &palette, &Value::Null, true);
+                (new.ui, new.mono) = (was.ui.clone(), was.mono.clone());
+                cx.set_global(new)
+            });
+            accent
         }
         fn roll(&mut self, ms: u64) -> &mut Self {
-            for _ in 0..ms / 40 {
-                self.set.s.wait(40);
+            for _ in 0..ms * 3 / 100 {
+                argonaut::time::hold(self.now());
+                let accent = self.colours();
+                if let Some(t) = &mut self.tick {
+                    *t += 1;
+                    let t = *t;
+                    self.set.feed(scenes::busy(t));
+                }
+                // three of them are a tenth of a second
+                self.set.s.wait(33 + (self.n % 3 == 2) as u64);
                 let img = self.set.s.picture();
                 let to = self.out.stdin.as_mut().expect("open");
                 std::io::Write::write_all(to, img.as_raw()).expect("ffmpeg has ended");
+                let ([x, y, wide], [hx, hy, seen]) = (self.eye.now(self.n), self.hand.now(self.n));
+                let line = format!(
+                    "{x} {y} {wide} {hx} {hy} {seen} {} {accent}\n",
+                    self.press as u8
+                );
+                std::io::Write::write_all(&mut self.track, line.as_bytes()).expect("no track");
+                self.n += 1
             }
             self
         }
@@ -150,6 +306,166 @@ mod unix {
             drop(self.out.stdin.take());
             assert!(self.out.wait().expect("ffmpeg").success());
         }
+    }
+    /// The film of the README. Its end is its begin: three chats that work, and the camera close to the last of them.
+    fn film(dir: &str) {
+        /// how long all of it is: the lights on the composer go round in 4.2 seconds, so they end where they began
+        const LONG: u64 = 16_800;
+        /// what the terminals show in the first picture
+        const TICK: usize = 600;
+        let close = [1068., 590., 560.];
+        let mut s = Set::new(dir, 1280., 800.);
+        // in the morning, whenever it is drawn
+        let day = 86_400_000;
+        let began = argonaut::time::now() / day * day + 7 * day / 24;
+        argonaut::time::hold(began);
+        s.feed(scenes::begin())
+            .feed([scenes::crew(&["a", "b", "c"])]);
+        s.feed([scenes::mate("a", began - 9000)]).list();
+        for id in ["b", "c"] {
+            s.beside(id).feed([scenes::mate(id, began - 9000)]);
+        }
+        s.feed(scenes::busy(TICK)).wait(1500);
+        let mut f = Film::new(s, "film");
+        (f.began, f.tick, f.eye) = (began, Some(TICK), Flight::at(close));
+
+        // near, and then all of it
+        f.roll(200)
+            .look(640., 400., 1400., 1200, Ease::InOut)
+            .roll(900);
+        f.dye(1, 450)
+            .roll(650)
+            .dye(2, 450)
+            .roll(650)
+            .dye(0, 450)
+            .roll(500);
+
+        // a question
+        f.set.command("close").command("close").command("new");
+        f.tick = None;
+        f.look(640., 520., 940., 800, Ease::InOut).roll(900);
+        for c in scenes::ASKED.chars() {
+            f.set.s.text(c);
+            f.roll(34);
+        }
+        f.roll(170).set.s.keys("enter");
+        let asked = f.now();
+        f.feed(scenes::crew(&["a"]))
+            .roll(130)
+            .look(640., 540., 800., 700, Ease::InOut);
+        for (step, ms) in [(1, 700), (2, 400), (3, 270), (4, 270), (5, 270)] {
+            f.feed(scenes::story(step, 0, asked)).roll(ms);
+        }
+        // what it has changed
+        let row = (470., 601.);
+        f.point(560., 690., 0., 0)
+            .point(row.0, row.1, 1., 430)
+            .roll(470);
+        f.click(row).roll(1000);
+        // it asks, and may
+        let run = (338., 587.);
+        f.feed(scenes::story(6, 0, asked)).roll(170);
+        f.point(run.0, run.1, 1., 430).roll(600);
+        f.click(run)
+            .point(run.0 + 60., run.1 + 90., 0., 400)
+            .roll(70);
+        f.feed(scenes::story(7, 0, asked));
+        for i in 0..36 {
+            f.feed(scenes::tested(i)).roll(34);
+        }
+        f.feed(scenes::story(8, 0, asked)).roll(270);
+        for said in (0..scenes::answer_length()).step_by(11).skip(1) {
+            f.feed(scenes::story(8, said, asked)).roll(34);
+        }
+        f.feed(scenes::story(9, scenes::answer_length(), asked))
+            .roll(500);
+
+        // two more beside it, and near again
+        let left = LONG * 3 / 100 - f.n;
+        let was = f.began + LONG - 9000;
+        f.look(640., 400., 1400., 900, Ease::InOut).roll(300);
+        f.tick = Some(TICK - left as usize);
+        f.set.beside("b");
+        f.feed(scenes::crew(&["b"]))
+            .feed(scenes::mate("b", was))
+            .roll(450);
+        f.set.beside("c");
+        f.feed(scenes::crew(&["b", "c"]))
+            .feed(scenes::mate("c", was))
+            .roll(700);
+        let [x, y, wide] = close;
+        let left = (LONG * 3 / 100 - f.n) * 100 / 3;
+        let near = 1300.min(left);
+        f.roll(left - near)
+            .look(x, y, wide, near, Ease::InOut)
+            .roll(near);
+        println!("{} pictures", f.n);
+        f.end();
+    }
+
+    /// What an engine says while a command runs in each of three chats, for a window that is tried by hand: the
+    /// begin of it, and then a line every 20 ms.
+    fn lines(dir: &str) {
+        let chats = ["a", "b", "c"];
+        let mut start = scenes::begin();
+        start.push(scenes::all_busy(&chats));
+        start.extend(chats.iter().flat_map(|c| scenes::shells(c, 1, 10)));
+        let goes = (0..3000).map(|i| scenes::screen(chats[i % 3], 0, i));
+        for (name, all) in [("start", start), ("goes", goes.collect())] {
+            let text: String = all.iter().map(|l| format!("{l}\n")).collect();
+            std::fs::write(format!("{dir}/{name}.jsonl"), text).expect("not written")
+        }
+    }
+    /// How long a frame takes to be thought out, for windows that are busy in different ways. What the graphics card
+    /// does with it is not in it.
+    fn pace(dir: &str) {
+        let say = |name: &str, s: &mut Set, each: &mut dyn FnMut(&mut Set, usize)| {
+            s.wait(1500);
+            let mut took = vec![];
+            for i in 0..240 {
+                each(s, i);
+                took.push(s.s.frame().as_secs_f64() * 1000.)
+            }
+            took.sort_by(f64::total_cmp);
+            let all: f64 = took.iter().sum::<f64>() / took.len() as f64;
+            println!(
+                "{name:<28} mean {all:>6.2} ms   half {:>6.2}   worst of 20 {:>6.2}   most {:>6.2}",
+                took[120], took[228], took[239]
+            )
+        };
+        let set = || {
+            let mut s = Set::new(dir, 1440., 900.);
+            s.feed(scenes::begin());
+            s
+        };
+        let still = &mut |_: &mut Set, _| {};
+        let mut s = set();
+        say("a new chat", &mut s, still);
+        s.feed([scenes::finished()]);
+        say("a chat that is done", &mut s, still);
+        for (n, before, name) in [
+            (1, 0, "one terminal"),
+            (3, 0, "three terminals"),
+            (3, 60, "three, below a long talk"),
+        ] {
+            let mut s = set();
+            s.feed([scenes::all_busy(&["a"])]);
+            s.feed(scenes::shells("a", n, before));
+            say(name, &mut s, still);
+            let name = format!("{name}, that write");
+            say(&name, &mut s, &mut |s, i| {
+                s.feed((0..n).map(|t| scenes::screen("a", t, i)));
+            });
+        }
+        let mut s = set();
+        s.feed([scenes::all_busy(&["a", "b", "c"])]);
+        s.feed(scenes::shells("a", 1, 10));
+        s.beside("b").feed(scenes::shells("b", 1, 10));
+        s.beside("c").feed(scenes::shells("c", 1, 10));
+        say("three chats, one each", &mut s, &mut |s, i| {
+            s.feed(["a", "b", "c"].map(|c| scenes::screen(c, 0, i)));
+        });
+        s.save("pace");
     }
 
     pub fn main() {
@@ -163,45 +479,14 @@ mod unix {
             s.s.keys("h e l l o");
             s.wait(500).save("start-written");
         }
+        if want.iter().any(|w| w == "pace") {
+            pace(&dir)
+        }
+        if want.iter().any(|w| w == "lines") {
+            lines(&dir)
+        }
         if want.iter().any(|w| w == "film") {
-            let mut s = Set::new(&dir, 1280., 800.);
-            s.feed(scenes::begin()).wait(200);
-            let mut f = Film::new(s, "film");
-            f.roll(1400);
-            for c in scenes::ASKED.chars() {
-                f.set.s.text(c);
-                f.roll(40);
-            }
-            f.roll(440);
-            f.set.s.keys("enter");
-            f.roll(200);
-            for (step, ms) in [
-                (1, 1000),
-                (2, 640),
-                (3, 440),
-                (4, 440),
-                (5, 760),
-                (6, 1500),
-                (7, 1300),
-                (8, 360),
-            ] {
-                f.feed(scenes::story(step, 0)).roll(ms);
-                if step == 6 {
-                    // "run"
-                    f.set.s.point(462., 587.);
-                    f.roll(320).set.s.press(462., 587.);
-                    f.roll(160).set.s.release(462., 587.);
-                    f.roll(80);
-                }
-            }
-            let all = scenes::answer_length();
-            for said in (0..all).step_by(7).skip(1) {
-                f.feed(scenes::story(8, said)).roll(40);
-            }
-            f.feed(scenes::story(9, all)).roll(1800);
-            f.set.beside("b").feed(scenes::runs());
-            f.roll(3400);
-            f.end();
+            film(&dir)
         }
         if wants("renew") {
             use renew::Stage::*;

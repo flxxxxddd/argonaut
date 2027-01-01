@@ -111,9 +111,9 @@ pub const ASKED: &str = "why does the engine not build? fix it";
 pub fn answer_length() -> usize {
     ANSWER.chars().count()
 }
-/// The same work as it goes on: `step` says how far it is, `said` how much of the answer is there.
-pub fn story(step: usize, said: usize) -> Value {
-    let at = now();
+/// The same work as it goes on: `step` says how far it is, `said` how much of the answer is there,
+/// and `at` when it was asked.
+pub fn story(step: usize, said: usize, at: u64) -> Value {
     let cmd = |state: &str, more: Value| {
         let mut p = tool("s3", "", json!({}), more);
         p["state"] = state.into();
@@ -153,8 +153,14 @@ pub fn story(step: usize, said: usize) -> Value {
     match step {
         ..6 => {}
         6 => parts.push(cmd("ask", json!({}))),
-        7 => parts.push(cmd("running", json!({"began": at - 1000, "output": "   Compiling engine v0.3.0\n    Finished in 12.1s\nrunning 41 tests\n"}))),
-        _ => parts.push(cmd("done", json!({"code": 0, "took": 14.2, "output": "test result: ok. 41 passed\n"}))),
+        7 => parts.push(cmd(
+            "running",
+            json!({"began": at, "terminal": true, "output": ""}),
+        )),
+        _ => parts.push(cmd(
+            "done",
+            json!({"code": 0, "took": 14.2, "output": "test result: ok. 41 passed\n"}),
+        )),
     }
     if said > 0 {
         let text: String = ANSWER.chars().take(said).collect();
@@ -401,4 +407,209 @@ pub fn printed() -> Value {
                 tool("s2", "", json!({}), json!({"why": "Write the lines", "command": long, "output": "30 lines", "code": 0})),
             ]}
     ]}})
+}
+/// An answer is on its way in all of these.
+pub fn all_busy(ids: &[&str]) -> Value {
+    let mut rows = chats();
+    for r in &mut rows {
+        r["busy"] = ids.iter().any(|id| r["id"] == *id).into()
+    }
+    json!({"chats": rows})
+}
+/// A chat where several commands run at once, each on a screen of its own that is full.
+pub fn shells(chat: &str, n: usize, before: usize) -> Vec<Value> {
+    let mut messages = vec![];
+    for i in 0..before {
+        messages.push(json!({"id": format!("q{i}"), "role": "user", "at": now(), "text": format!("and what about part {i}?")}));
+        let parts = finished()["dialog"]["messages"][1]["parts"].clone();
+        messages.push(json!({"id": format!("a{i}"), "role": "assistant", "at": now(), "model": "xvii/claude-opus-5-6", "name": "Claude Opus 5.6", "took": 9.0, "parts": parts}));
+    }
+    let steps: Vec<Value> = (0..n)
+        .map(|i| json!({"type": "tool", "id": format!("{chat}-t{i}"), "name": "", "why": format!("Watch log {i}"), "state": "running", "terminal": true, "at": now(), "began": now() - 9000, "command": format!("tail -f /tmp/log-{i}"), "output": ""}))
+        .collect();
+    messages.push(json!({"id": "m1", "role": "user", "at": now(), "text": "watch all of them"}));
+    messages.push(json!({"id": "m2", "role": "assistant", "at": now(), "model": "xvii/claude-opus-5-6", "name": "Claude Opus 5.6", "busy": "runs a command", "run": {"id": "r", "seq": 3, "steps": 2}, "parts": steps}));
+    let mut out = vec![
+        json!({"dialog": {"id": chat, "model": "alias:smart", "mode": "agent", "messages": messages}}),
+    ];
+    out.extend((0..n).map(|i| screen(chat, i, 0)));
+    out
+}
+/// What one of them shows after `tick` lines.
+pub fn screen(chat: &str, i: usize, tick: usize) -> Value {
+    let line = |n: usize| {
+        json!([
+            {"t": format!("{:>6} ", n), "f": 8},
+            {"t": "INFO ", "f": 2, "s": 1},
+            {"t": format!("request {} took {} ms ", n * 7, n % 90), "f": null},
+            {"t": "path=/v1/messages status=200", "f": "#8aadf4"},
+        ])
+    };
+    let lines: Vec<Value> = (0..24).map(|r| line(tick + r)).collect();
+    json!({"terminal": {"chat": chat, "step": format!("{chat}-t{i}"), "seq": tick + 1, "cols": 90, "rows": 24, "cwd": "/home/me/projects/engine", "elapsed": 9, "first": 0, "bottom": tick, "end": tick, "top": tick, "cursor": [23, 4], "lines": lines}})
+}
+
+// ── the film ──
+/// The list of three chats, while some of them work.
+pub fn crew(works: &[&str]) -> Value {
+    const NAMES: [(&str, &str); 3] = [
+        ("a", "Why the engine does not build"),
+        ("b", "Make the parser faster"),
+        ("c", "Look after the servers"),
+    ];
+    let chat = |(id, title): &(&str, &str)| json!({"id": id, "title": title, "updated": now(), "count": 4, "busy": works.contains(id)});
+    json!({"chats": NAMES.iter().map(chat).collect::<Vec<_>>()})
+}
+/// Each of them runs a command: the tests, a measurement, and something that looks after servers.
+pub fn mate(id: &str, began: u64) -> Value {
+    let (asked, said, why, command) = match id {
+        "a" => (
+            "fix the build, then run all tests",
+            "It builds again. Now all of the tests.",
+            "Run every test",
+            "cargo test --workspace",
+        ),
+        "b" => (
+            "make the parser twice as fast",
+            "Two loops are one now. Let me measure it.",
+            "Measure it",
+            "cargo bench parser",
+        ),
+        _ => (
+            "tell me when a server is slow",
+            "I watch all four of them.",
+            "Watch the servers",
+            "./watch --all",
+        ),
+    };
+    json!({"dialog": {"id": id, "model": "alias:smart", "mode": "agent", "project": "/home/me/projects/engine", "messages": [
+        {"id": "m1", "role": "user", "at": began, "text": asked},
+        {"id": "m2", "role": "assistant", "at": began, "model": "xvii/claude-opus-5-6", "name": "Claude Opus 5.6", "busy": "runs a command",
+            "run": {"id": "r", "seq": 3, "steps": 2}, "parts": [
+                {"type": "text", "text": said},
+                {"type": "tool", "id": format!("{id}-t"), "name": "", "why": why, "state": "running", "terminal": true, "at": began, "began": began, "command": command, "output": ""}]}
+    ]}})
+}
+const DIM: u8 = 8;
+const ROWS: usize = 15;
+fn letters(t: impl Into<String>, f: impl Into<Value>, bold: bool) -> Value {
+    json!({"t": t.into(), "f": f.into(), "s": bold as u8})
+}
+fn shown(chat: &str, tick: usize, lines: Vec<Vec<Value>>) -> Value {
+    json!({"terminal": {"chat": chat, "step": format!("{chat}-t"), "seq": tick + 1, "cols": 46, "rows": ROWS, "cwd": "/home/me/projects/engine", "elapsed": tick.saturating_sub(330) / 30, "first": 0, "bottom": tick, "end": tick, "top": tick, "cursor": [ROWS - 1, 0], "lines": lines}})
+}
+/// The command of the story, on a screen of its own.
+pub fn tested(tick: usize) -> Value {
+    let mut all = busy(tick * 2)[0].clone();
+    let t = &mut all["terminal"];
+    (t["chat"], t["step"], t["elapsed"]) = ("a".into(), "s3".into(), (tick / 9).into());
+    let rows = t["lines"].as_array().expect("lines").len();
+    // it fills from above
+    let lines = t["lines"].as_array_mut().expect("lines");
+    for r in lines.iter_mut().skip((tick * 2).min(rows)) {
+        *r = json!([])
+    }
+    all
+}
+/// A number that only looks like chance.
+fn chance(n: usize) -> usize {
+    let n = (n as u64 + 7).wrapping_mul(0x9E37_79B9_7F4A_7C15);
+    ((n ^ (n >> 29)).wrapping_mul(0xBF58_476D_1CE4_E5B9) >> 40) as usize
+}
+/// What their terminals show. `tick` is a thirtieth of a second.
+pub fn busy(tick: usize) -> Vec<Value> {
+    const OF: [&str; 7] = ["parser", "pack", "cache", "index", "query", "wire", "store"];
+    const DOES: [&str; 8] = [
+        "reads_a_long_file",
+        "keeps_its_order",
+        "gives_up_in_time",
+        "finds_every_word",
+        "is_the_same_again",
+        "holds_when_full",
+        "tells_what_is_wrong",
+        "starts_anew",
+    ];
+    let tests = (0..ROWS).map(|r| {
+        let n = tick / 2 + r;
+        vec![
+            letters("test ", DIM, false),
+            letters(
+                format!("{}::{} ", OF[chance(n) % 7], DOES[chance(n * 3 + 1) % 8]),
+                Value::Null,
+                false,
+            ),
+            letters("... ", DIM, false),
+            letters("ok", 2, true),
+        ]
+    });
+    let bars = (0..ROWS).map(|r| {
+        const NAMES: [&str; 5] = ["tokens", "tree", "names", "types", "whole"];
+        if r % 3 == 2 {
+            return vec![];
+        }
+        let i = r / 3;
+        if r % 3 == 0 {
+            let ms = 41.8
+                / (1.
+                    + (tick.saturating_sub(490) as f32 / 18. - i as f32 * 0.4).clamp(0., 4.) * 0.3);
+            return vec![
+                letters(format!("{:<9}", NAMES[i]), Value::Null, true),
+                letters(format!("{ms:>6.1} ms "), 6, false),
+                letters(format!("{:>+5.0}%", (ms / 41.8 - 1.) * 100.), 2, true),
+            ];
+        }
+        let full = (((tick as f32 * 0.9 + i as f32 * 9.) % 60.) * 0.75) as usize;
+        let full = full.min(36);
+        const WARM: [&str; 5] = ["#8aadf4", "#91d7e3", "#a6da95", "#eed49f", "#f5a97f"];
+        vec![
+            letters("━".repeat(full), WARM[i], true),
+            letters("━".repeat(36 - full), DIM, false),
+        ]
+    });
+    let load = (0..ROWS).map(|r| {
+        const AT: [&str; 4] = ["ams-1", "ams-2", "fra-1", "hel-1"];
+        if r % 4 == 3 || r / 4 > 3 {
+            return vec![];
+        }
+        let i = r / 4;
+        let wave = |x: f32| {
+            let x = x + i as f32 * 5.;
+            ((x * 0.31).sin() + (x * 0.17 + 2.).sin() * 0.8 + 1.8) / 3.6
+        };
+        if r % 4 == 0 {
+            let ms = 12. + wave(tick as f32 * 0.25 + 30.) * 30.;
+            let mut line = vec![
+                letters("● ", 2, false),
+                letters(format!("{}  ", AT[i]), Value::Null, true),
+            ];
+            line.extend([
+                letters(
+                    format!("{ms:>4.0} ms  "),
+                    if ms > 36. { 3 } else { 6 },
+                    false,
+                ),
+                letters(
+                    format!("{} requests", 900 + chance(tick / 8 + i) % 300),
+                    DIM,
+                    false,
+                ),
+            ]);
+            return line;
+        }
+        // two rows of blocks, the upper one is what does not fit into the lower one
+        let row: String = (0..36)
+            .map(|x| {
+                let high = wave(x as f32 + tick as f32 * 0.25) * 16.;
+                let part = if r % 4 == 1 { high - 8. } else { high };
+                [' ', '▁', '▂', '▃', '▄', '▅', '▆', '▇', '█'][part.round().clamp(0., 8.) as usize]
+            })
+            .collect();
+        const INK: [&str; 4] = ["#c6a0f6", "#8aadf4", "#8bd5ca", "#f5bde6"];
+        vec![letters(row, INK[i], false)]
+    });
+    vec![
+        shown("a", tick, tests.collect()),
+        shown("b", tick, bars.collect()),
+        shown("c", tick, load.collect()),
+    ]
 }

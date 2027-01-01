@@ -1,22 +1,13 @@
 #!/usr/bin/env bash
-# Draws the moving picture of the README again, into assets/screenshots/film.webp. It needs ffmpeg and Pillow.
+# Draws the moving picture of the README again, into assets/screenshots/film.webp. It needs ffmpeg, Pillow and numpy.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 work=$(mktemp -d "${TMPDIR:-/tmp}/argonaut-film.XXXXXX")
 trap 'rm -rf -- "$work"' EXIT
 
-cargo run -q -p argonaut --features shots --example pictures -- "$work" film
-python3 -I - "$work/film.mkv" assets/screenshots/film.webp <<'P'
-import subprocess, sys
-from PIL import Image
-
-film, to = sys.argv[1:]
-size = (1280, 800)
-raw = subprocess.run(["ffmpeg", "-v", "error", "-i", film, "-f", "rawvideo", "-pix_fmt", "rgb24", "-"],
-                     stdout=subprocess.PIPE, check=True).stdout
-n = size[0] * size[1] * 3
-first, *rest = [Image.frombytes("RGB", size, raw[i:i + n]) for i in range(0, len(raw), n)]
-# whole pictures now and then: without them the rest of what has moved stays as spots
-first.save(to, save_all=True, append_images=rest, duration=40, loop=0, quality=84, method=4, allow_mixed=True, kmin=9, kmax=25)
-P
+mkdir "$work/look"
+echo '{"mode":"dark"}' | tee "$work/look/look.json" >"$work/look/own.json"
+echo '{}' >"$work/look/shell.json"
+LOOK=$work/look cargo run -q --release -p argonaut --features shots --example pictures -- "$work" film
+python3 -I scripts/film.py "$work/film.mkv" "$work/film.txt" assets/screenshots/film.webp
 ls -l assets/screenshots/film.webp

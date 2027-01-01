@@ -1,8 +1,20 @@
 //! When something was, in the words of the computer it is read on.
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+/// What the clock says in a picture: a film is drawn slower than it runs.
+#[cfg(feature = "shots")]
+static HELD: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+#[cfg(feature = "shots")]
+pub fn hold(ms: u64) {
+    HELD.store(ms, std::sync::atomic::Ordering::Relaxed)
+}
+
 /// Milliseconds since 1970.
 pub fn now() -> u64 {
+    #[cfg(feature = "shots")]
+    if let ms @ 1.. = HELD.load(std::sync::atomic::Ordering::Relaxed) {
+        return ms;
+    }
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap_or(Duration::ZERO)
