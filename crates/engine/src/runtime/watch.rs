@@ -251,6 +251,9 @@ impl Owner {
         let Some(j) = all.iter_mut().find(|j| j["id"] == *id) else {
             return Ok(());
         };
+        if let Some(why) = self.broke() {
+            return emit(json!({"note":why}));
+        }
         let new = token();
         let at = millis();
         let Ok((key, model, profile)) = self.job_binding(j) else {

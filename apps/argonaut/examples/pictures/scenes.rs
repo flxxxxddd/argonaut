@@ -161,6 +161,130 @@ pub fn many(later: bool) -> Vec<Value> {
     ]}));
     out
 }
+/// The first answers there are.
+pub fn first_day() -> Value {
+    let all = json!({"answers": 3, "input": 48_200, "output": 2_100, "cached": 30_000, "cost": 0.21, "steps": 9, "added": 12, "removed": 4});
+    let with = |k: &str, v: Value| {
+        let mut all = all.clone();
+        all[k] = v;
+        all
+    };
+    let mut day = with("day", "2026-12-30".into());
+    day["models"] = json!([{"model": "xvii/claude-opus-5-6", "tokens": 50_300, "cost": 0.21}]);
+    let mut hours = vec![vec![0u64; 24]; 7];
+    hours[2][15] = 3;
+    json!({"spending": {
+        "today": "2026-12-30", "total": all, "days": [day], "models": [with("id", "xvii/claude-opus-5-6".into())],
+        "hours": hours, "currency": "USD", "projects": [with("path", "".into())], "chats": [with("chat", "a".into())],
+        "streak": 1, "longestStreak": 1, "longest": 74.2, "longestChat": "a", "month": 0.21, "stop": true
+    }})
+}
+/// A year of work that never was.
+pub fn spending(days: i64) -> Value {
+    // the same dice each time
+    let mut seed = 7u64;
+    let mut dice = move || {
+        seed = seed
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1_442_695_040_888_963_407);
+        (seed >> 33) as f64 / (1u64 << 31) as f64
+    };
+    let today = argonaut_client::spent::number("2026-12-30").unwrap();
+    let models = [
+        ("xvii/claude-opus-5-6", 0.52, 11.0),
+        ("xvii/claude-haiku-5-5", 0.2, 1.1),
+        ("xvii/gpt-5.5", 0.14, 7.0),
+        ("home/qwen3-coder", 0.09, 0.),
+        ("xvii/gemini-3-pro", 0.05, 5.),
+    ];
+    let whole = |v: &mut Value, a: &Value| {
+        for (k, n) in a.as_object().unwrap() {
+            if k == "cost" {
+                v[k] = json!(v[k].as_f64().unwrap_or(0.) + n.as_f64().unwrap())
+            } else if let Some(n) = n.as_u64() {
+                v[k] = json!(v[k].as_u64().unwrap_or(0) + n)
+            }
+        }
+    };
+    let (mut rows, mut total, mut by, mut hours) = (
+        vec![],
+        json!({}),
+        vec![json!({}); models.len()],
+        vec![vec![0u64; 24]; 7],
+    );
+    for ago in (0..330i64).rev() {
+        let d = today - ago;
+        let week = argonaut_client::spent::weekday(d);
+        let free = dice() < if week > 4 { 0.62 } else { 0.14 } || (150..163).contains(&ago);
+        let grows = 0.25 + 0.75 * (330 - ago) as f64 / 330.;
+        if free && ago > 11 {
+            continue;
+        }
+        let n = (dice() * dice() * 52. * grows) as u64 + 2;
+        let tokens = n as f64 * (38_000. + 60_000. * dice());
+        let mut parts = vec![];
+        for (i, (id, part, price)) in models.iter().enumerate() {
+            let t = (tokens * part * (0.4 + 1.2 * dice())) as u64;
+            let cost = t as f64 * price / 9e6;
+            parts.push(json!({"model": id, "tokens": t, "cost": cost}));
+            if ago < days {
+                whole(
+                    &mut by[i],
+                    &json!({"answers": (n as f64 * part) as u64, "input": t * 96 / 100, "output": t * 4 / 100, "cached": t * 70 / 100, "cost": cost, "steps": n * 3}),
+                )
+            }
+        }
+        let sum: u64 = parts.iter().map(|p| p["tokens"].as_u64().unwrap()).sum();
+        let cost: f64 = parts.iter().map(|p| p["cost"].as_f64().unwrap()).sum();
+        let (y, m, day) = argonaut_client::spent::date(d);
+        let mut row = json!({"answers": n, "input": sum * 96 / 100, "output": sum * 4 / 100, "cached": sum * 70 / 100, "cost": cost, "steps": n * 7, "added": n * 31, "removed": n * 12});
+        if ago < days {
+            whole(&mut total, &row);
+        }
+        row["day"] = format!("{y}-{m:02}-{day:02}").into();
+        row["models"] = parts.into();
+        rows.push(row);
+        for _ in 0..n {
+            let h = 9. + 15. * (dice() + dice() + dice()) / 3. + if week > 4 { 2. } else { 0. };
+            hours[week as usize][h as usize % 24] += 1
+        }
+    }
+    let models: Vec<_> = models
+        .iter()
+        .zip(by)
+        .map(|(m, mut v)| {
+            v["id"] = m.0.into();
+            v
+        })
+        .collect();
+    let part = |of: f64| {
+        let mut v = json!({});
+        for (k, n) in total.as_object().unwrap() {
+            v[k] = match k.as_str() {
+                "cost" => json!(n.as_f64().unwrap() * of),
+                _ => json!((n.as_f64().unwrap() * of) as u64),
+            }
+        }
+        v
+    };
+    let place = |path: &str, of: f64| {
+        let mut v = part(of);
+        v["path"] = path.into();
+        v
+    };
+    let chat = |id: &str, of: f64| {
+        let mut v = part(of);
+        v["chat"] = id.into();
+        v
+    };
+    json!({"spending": {
+        "today": "2026-12-30", "total": total, "days": rows, "models": models, "hours": hours, "currency": "USD",
+        "projects": [place("/home/me/projects/engine", 0.41), place("/home/me/projects/parser", 0.27), place("/home/me/work/shop", 0.19), place("", 0.13)],
+        "chats": [chat("a", 0.17), chat("h", 0.12), chat("c", 0.1), chat("d", 0.06), chat("g", 0.05), chat("f", 0.03)],
+        "saved": 412.6, "streak": 12, "longestStreak": 31, "longest": 2840.0, "longestChat": "h",
+        "guessed": 61, "month": 82.4, "limit": 100.0, "stop": true, "back": days
+    }})
+}
 /// The same as it comes when it is opened: what a step has printed is not there.
 pub fn unprinted() -> Value {
     let mut v = finished();

@@ -129,6 +129,14 @@ impl Shots {
             ..Default::default()
         })
     }
+    /// Turns the wheel over a place, down with a negative `by`.
+    pub fn scroll(&mut self, x: f32, y: f32, by: f32) {
+        self.event(ScrollEvent {
+            position: point(px(x), px(y)),
+            delta: ScrollDelta::Pixels(point(px(0.), px(by))),
+            ..Default::default()
+        })
+    }
     pub fn press(&mut self, x: f32, y: f32) {
         self.point(x, y);
         self.event(MouseDownEvent {

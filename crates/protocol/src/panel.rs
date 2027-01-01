@@ -524,6 +524,58 @@ wire! {
         pub q: Text,
         pub hits: Vec<Hit>,
     }
+    /// All that was used, on all days and in all chats.
+    pub struct Spending {
+        pub today: Text,
+        /// what the sums are about, nothing for all of it. The days are always all there.
+        pub back: Option<u64>,
+        pub total: Spent,
+        pub days: Vec<Spent>,
+        pub models: Vec<Spent>,
+        pub chats: Vec<Spent>,
+        pub projects: Vec<Spent>,
+        /// answers by the day of the week, a monday first, and the hour
+        pub hours: Vec<Vec<u64>>,
+        pub currency: Text,
+        /// answers without a price, and with one that the server has not said itself
+        pub unpriced: u64,
+        pub guessed: u64,
+        /// what the cache has made cheaper
+        pub saved: f64,
+        pub streak: u64,
+        #[serde(rename = "longestStreak")]
+        pub longest_streak: u64,
+        /// the longest answer, in seconds
+        pub longest: f64,
+        #[serde(rename = "longestChat")]
+        pub longest_chat: Text,
+        pub month: f64,
+        pub limit: Option<f64>,
+        pub stop: bool,
+    }
+    /// What was used on a day, by a model, in a chat or in a folder: one of these says which.
+    pub struct Spent {
+        pub day: Text,
+        pub id: Text,
+        pub provider: Text,
+        pub model: Text,
+        pub chat: Text,
+        pub path: Text,
+        pub models: Vec<Share>,
+        pub answers: u64,
+        pub input: u64,
+        pub output: u64,
+        pub cached: u64,
+        pub cost: f64,
+        pub steps: u64,
+        pub added: u64,
+        pub removed: u64,
+    }
+    pub struct Share {
+        pub model: Text,
+        pub tokens: u64,
+        pub cost: f64,
+    }
     pub struct Sought {
         pub chat: Text,
         pub q: Text,

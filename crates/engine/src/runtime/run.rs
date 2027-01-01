@@ -170,6 +170,9 @@ impl Owner {
         if !resumable {
             return emit(json!({"note":"There is nothing to go on with"}));
         }
+        if let Some(why) = self.broke() {
+            return emit(json!({"note":why}));
+        }
         let last = messages.last_mut().unwrap();
         // Gone on once: the same place is not offered again.
         remove(last, "halt");

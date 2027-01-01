@@ -68,6 +68,7 @@ pub static ALL: &[Slash] = &[
     slash("stop", "player-stop", "cancel now").rare(),
     slash("find", "search", "find words in this chat, also in what was printed").or(&["search"]).takes("[words]"),
     slash("overview", "apps", "all chats at once: who works, who waits for you").or(&["tiles"]),
+    slash("spent", "gauge", "what all answers have used: days, models, money").or(&["stats", "cost"]),
     slash("limits", "clock", "steps, minutes and tokens of a run").rare(),
     slash("diff", "history", "what was changed here, and take it back").or(&["undo"]),
     slash("fork", "route", "a second chat from the last answer"),

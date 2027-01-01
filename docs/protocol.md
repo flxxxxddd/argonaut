@@ -105,6 +105,16 @@ to read more for that: all of the command is in `what`, and it does not run as r
 when one is clicked is in it: `text`, `with` and `project`, or `chat`, one to open. `{"do":"ideas","used":"ID"}` tells that
 it was of use, and it comes sooner from then on.
 
+### What was used
+
+`{"do":"spending","days":30}` is answered with `spending`: the sums of the last so many days, of all time without `days`.
+`days` in the answer are all days there are, the oldest first, and `hours` are answers by weekday, from Monday, and hour.
+The engine keeps one line for each answer, with numbers and no words, and it stays when the chat is deleted. An answer whose
+server does not say a price is counted by the public one of its model (`guessed`), or not at all (`unpriced`).
+
+`month` sets a limit for a month, `null` takes it away. When it is reached, `stop` decides: nothing new begins, and a
+question comes back as `back`, or it is only told. An answer that runs already is never cut off.
+
 ### How full it is
 
 `inspection` says what the next request would take along. Its `view` is the earlier part as the model sees it, if it is
@@ -126,6 +136,7 @@ pieces that are told and not used yet.
 | settings | `provider` `check` `fetch` `alias` `star` `model` `effort` `web` `fence` `link` `doctor` |
 | a few words without a chat | `quick` |
 | what could be asked now | `ideas` |
+| what was used | `spending` |
 
 A command that shows something and one that changes it are often the same: without the field that changes something it only
 answers what is there.

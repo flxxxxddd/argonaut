@@ -70,6 +70,23 @@ mod unix {
             self.s.wait(ms);
             self
         }
+        fn dark(&mut self) -> &mut Self {
+            let palette = serde_json::json!({"mode": "dark", "colors": {
+                "bg": "#14141b", "bgAlt": "#1d1d27", "fg": "#e6e4f0", "accent": "#a99cf5",
+                "accentFg": "#16131f", "outline": "#33323f", "muted": "#9794a8",
+            }});
+            self.s.cx.update(|cx| {
+                let was = cx.global::<Look>();
+                let choice = look::Choice {
+                    mode: Some("dark".into()),
+                    ..Default::default()
+                };
+                let mut new = Look::from(choice, &palette, &Value::Null, true);
+                (new.ui, new.mono) = (was.ui.clone(), was.mono.clone());
+                cx.set_global(new)
+            });
+            self
+        }
         fn command(&mut self, name: &'static str) -> &mut Self {
             let (page, w) = (self.page.clone(), self.s.window());
             self.s
@@ -522,6 +539,61 @@ mod unix {
             s.s.keys("home right");
             s.wait(300).save("tiles-chosen").s.keys("enter");
             s.wait(140).save("tiles-go");
+        }
+        if wants("usage") {
+            let mut s = Set::new(&dir, 1280., 860.);
+            s.feed(scenes::begin()).feed(scenes::many(false)).wait(900);
+            s.s.keys("ctrl-u");
+            s.wait(60).feed([scenes::spending(400)]);
+            s.wait(260).save("usage-come").wait(1700).save("usage");
+            s.s.point(700., 420.);
+            s.wait(500).save("usage-over");
+            for name in ["usage-1", "usage-2", "usage-3"] {
+                s.s.scroll(640., 600., -560.);
+                s.wait(900).save(name);
+            }
+        }
+        if wants("usage-dark") {
+            let mut s = Set::new(&dir, 1280., 860.);
+            s.dark().feed(scenes::begin()).feed(scenes::many(false));
+            s.wait(900).s.keys("ctrl-u");
+            s.wait(60).feed([scenes::spending(400)]);
+            s.wait(2000).s.point(900., 660.);
+            s.wait(500).save("usage-dark");
+            s.s.scroll(640., 600., -700.);
+            s.wait(900).s.point(500., 260.);
+            s.wait(500).save("usage-dark-1");
+        }
+        if wants("usage-month") {
+            let mut s = Set::new(&dir, 1280., 860.);
+            s.dark().feed(scenes::begin()).feed(scenes::many(false));
+            s.wait(900).s.keys("ctrl-u");
+            s.wait(60).feed([scenes::spending(400)]);
+            s.wait(1500).s.click(724., 49.);
+            s.wait(300).s.click(998., 49.);
+            s.feed([scenes::spending(30)]).wait(120);
+            s.s.scroll(640., 600., -700.);
+            s.wait(1200).s.click(1188., 423.);
+            s.s.point(300., 250.);
+            s.wait(900).save("usage-month");
+        }
+        if wants("usage-first") {
+            let mut s = Set::new(&dir, 1280., 860.);
+            s.feed(scenes::begin()).feed(scenes::many(false));
+            s.wait(900).s.keys("ctrl-u");
+            s.wait(60).feed([scenes::first_day()]);
+            s.wait(2000).save("usage-first");
+            s.s.scroll(640., 600., -700.);
+            s.wait(900).save("usage-first-1");
+        }
+        if wants("usage-slim") {
+            let mut s = Set::new(&dir, 560., 860.);
+            s.feed(scenes::begin()).feed(scenes::many(false)).wait(900);
+            s.s.keys("ctrl-u");
+            s.wait(60).feed([scenes::spending(400)]);
+            s.wait(2000).save("usage-slim");
+            s.s.scroll(280., 600., -700.);
+            s.wait(900).save("usage-slim-1");
         }
         if wants("seek") {
             let mut s = Set::new(&dir, 1180., 720.);

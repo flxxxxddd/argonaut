@@ -87,6 +87,7 @@ events! {
     Back(Back) = "back",
     Note(Text) = "note",
     Usage(Box<Used>) = "usage",
+    Spending(Box<Spending>) = "spending",
     /// numbers or words, what was sent as `req`
     Ack(Value) = "ack",
     Engine(Engine) = "engine",

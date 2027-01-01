@@ -7,6 +7,7 @@ mod inspect;
 mod know;
 mod link;
 mod pieces;
+mod purse;
 mod queue;
 mod run;
 mod search;
@@ -87,6 +88,7 @@ struct Owner {
     queue: queue::Queue,
     link: link::Link,
     ideas: ideas::Ideas,
+    ledger: spending::Ledger,
     chats: chats::Chats,
     refreshing: bool,
     add_pending: bool,
@@ -332,6 +334,7 @@ impl Owner {
             "fence" => return self.fence(&c),
             "link" => return self.linked(&c),
             "ideas" => return self.ideas(&c),
+            "spending" => return self.spending(&c),
             "tiles" => {
                 let of = |id: &V| self.chats.items.get(s(id)).map(tiles::tile);
                 let tiles: Vec<_> = list(&c["chats"]).iter().take(60).filter_map(of).collect();
@@ -445,7 +448,13 @@ impl Owner {
             return Ok(());
         }
         if matches!(s(&c["do"]), "wipe" | "delete" | "edit" | "retry") {
-            self.search.invalidate()
+            self.search.invalidate();
+            // what goes was paid all the same
+            for (id, chat) in &self.chats.items {
+                if c["do"] == "wipe" || *id == s(&c["chat"]) {
+                    self.ledger.keep(chat)
+                }
+            }
         }
         if matches!(s(&c["do"]), "quick" | "quick-stop") {
             self.quick(&c);
@@ -531,6 +540,7 @@ pub fn serve(paths: Paths, detached: bool) -> io::Result<()> {
         queue: queue::Queue::default(),
         link: link::Link::default(),
         ideas: ideas::Ideas::default(),
+        ledger: spending::Ledger::load(&paths.state),
         chats: chats::Chats::load(&paths.state)?,
         refreshing: false,
         add_pending: false,
@@ -625,6 +635,7 @@ pub fn serve(paths: Paths, detached: bool) -> io::Result<()> {
             Event::Planned(n, c, result, entry) => owner.planned(n, c, result, entry)?,
             Event::Spent(entry) => {
                 if let Some(entry) = entry {
+                    owner.ledger.aside("", &entry);
                     accounting::record(&mut owner.spent, entry)
                 }
             }

@@ -86,6 +86,7 @@ pub static ALL: &[Action] = &[
     on("answers", "retry", "refresh", "main-shift-r", "write the last answer anew", "regenerate заново"),
 
     on("window", "tiles", "apps", "main-o main-shift-o", "all chats at once", "overview mission control tiles обзор плитки все чаты"),
+    on("window", "usage", "gauge", "main-u main-shift-u", "what was used: tokens, money, days", "usage cost spending statistics расходы статистика токены деньги лимит"),
     on("window", "list", "layout-sidebar", "main-b", "the list of chats", "sidebar список"),
     on("window", "palette", "wand", "main-p main-shift-p", "find anything and do it", "command palette commands палитра команды всё"),
     on("window", "find", "search", "main-k", "find a chat", "search поиск чат"),

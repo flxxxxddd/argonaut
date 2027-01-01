@@ -127,6 +127,9 @@ pub enum Command {
     /// What could be asked now. With `used` one of them was clicked, and nothing comes back.
     Ideas { #[serde(skip_serializing_if = "none")] used: Option<Text> },
     Notify { on: bool },
+    /// What all answers have used, the sums for so many days back. `month` is a limit, and with `stop` nothing new
+    /// begins once it is reached.
+    Spending { #[serde(skip_serializing_if = "none")] days: Option<u64>, #[serde(skip_serializing_if = "none")] month: Maybe<f64>, #[serde(skip_serializing_if = "none")] stop: Option<bool> },
     Web(WebSet),
     Fence(FenceSet),
     Link(LinkAct),

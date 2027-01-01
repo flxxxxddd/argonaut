@@ -18,6 +18,11 @@ The format is that of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), 
   you looked elsewhere.
 - Search inside a chat: ctrl or ⌘ and F, or `/find`. Every place is lit, enter goes to the next one and shift and enter
   back, and what the commands have printed is looked through as well, also where it was not opened yet.
+- What was used, on a page of its own: ctrl or ⌘ and U, or `/spent`. A square for each day of the year, bars by day or
+  week for each model, the hours you work at, the folders and chats it went to, and a shelf of books that says how much has
+  been written: 3 × War and Peace, perhaps. Point at anything for its numbers.
+- A limit for a month, on the same page. It is told at 80% and when it is reached, and if you want, nothing new begins after
+  it. A server that does not say its prices is counted by the public ones.
 - A new chat can begin in a folder: the button under the greeting, or the palette. It used to take a first question.
 - An empty chat suggests what makes sense now: a service that has failed, a full disk, changes in the project you worked in
   last, an error or a picture in the clipboard, a chat that waits for you, what you ask often. All of that is looked up on

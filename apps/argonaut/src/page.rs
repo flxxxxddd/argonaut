@@ -23,6 +23,7 @@ use crate::{
     talk::rows::RowKey,
     terminal::{Terminal, Whose},
     tiles::Tiles,
+    usage::Usage,
     voice::Ear,
 };
 
@@ -39,11 +40,13 @@ pub const TOP: f32 = 14.;
 #[derive(Clone)]
 pub enum Full {
     Tiles(Entity<Tiles>),
+    Usage(Entity<Usage>),
 }
 impl Full {
     fn focus(&self, cx: &App) -> FocusHandle {
         match self {
             Full::Tiles(t) => t.focus_handle(cx),
+            Full::Usage(u) => u.focus_handle(cx),
         }
     }
 }
@@ -523,11 +526,17 @@ impl Page {
         {
             return t.update(cx, |t, cx| t.answer(id == "allow", cx));
         }
-        if self.full.is_some() && !matches!(id, "tiles" | "list" | "close" | "stop" | "palette") {
+        if self.full.is_some()
+            && !matches!(
+                id,
+                "tiles" | "usage" | "list" | "close" | "stop" | "palette"
+            )
+        {
             self.uncover(window, cx)
         }
         match id {
             "tiles" => self.command("overview", "", window, cx),
+            "usage" => self.command("spent", "", window, cx),
             "close" if self.full.is_some() => self.uncover(window, cx),
             "new" | "below" | "beside" | "free" | "retry" => self.command(id, "", window, cx),
             "close" if self.settings.is_some() => self.shut_settings(window, cx),
@@ -705,7 +714,7 @@ impl Page {
         if !matches!(hit.go, Go::Setting(..) | Go::Key("settings")) {
             self.settings = None
         }
-        if !matches!(hit.go, Go::Key("tiles")) {
+        if !matches!(hit.go, Go::Key("tiles" | "usage")) {
             self.uncover(window, cx)
         }
         self.home(window, cx);
@@ -923,6 +932,14 @@ impl Page {
         let tiles = cx.new(|cx| Tiles::new(host, me, window, cx));
         self.cover(Full::Tiles(tiles), cx)
     }
+    fn usage(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if matches!(self.full, Some(Full::Usage(_))) {
+            return self.uncover(window, cx);
+        }
+        let (host, me) = (self.host.clone(), cx.weak_entity());
+        let usage = cx.new(|cx| Usage::new(host, me, window, cx));
+        self.cover(Full::Usage(usage), cx)
+    }
     fn cover(&mut self, with: Full, cx: &mut Context<Self>) {
         self.close_pane(cx);
         self.settings = None;
@@ -1038,6 +1055,7 @@ impl Page {
                 self.shut(id, window, cx)
             }
             "overview" => self.overview(window, cx),
+            "spent" => self.usage(window, cx),
             "find" => {
                 let (c, words) = (front, rest.to_owned());
                 if let Some(c) = c {
@@ -1305,6 +1323,7 @@ impl Render for Page {
         }
         let full = self.gone.clone().map(|f| match f {
             Full::Tiles(t) => t.into_any_element(),
+            Full::Usage(u) => u.into_any_element(),
         });
         // the page goes back a little while another one comes over it
         let under = (1. - set) * (1. - over);

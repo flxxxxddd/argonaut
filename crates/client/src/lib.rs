@@ -9,6 +9,7 @@ pub mod keys;
 pub mod names;
 pub mod palette;
 pub mod slash;
+pub mod spent;
 mod talk;
 mod wire;
 pub mod words;

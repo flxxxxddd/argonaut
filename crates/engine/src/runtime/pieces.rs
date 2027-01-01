@@ -69,6 +69,7 @@ impl Owner {
             return Ok(());
         };
         if let Some(e) = t.spent {
+            self.ledger.aside(&t.chat, &e);
             accounting::aside(&mut chat["service"], e)
         }
         layers::settle(chat);
@@ -128,6 +129,7 @@ impl Owner {
         let Some(chat) = self.chats.items.get_mut(id) else {
             return Ok(());
         };
+        self.ledger.aside(id, &e);
         accounting::aside(&mut chat["service"], e);
         self.chats.save(&self.chats.items[id])
     }

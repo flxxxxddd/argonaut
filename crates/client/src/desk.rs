@@ -8,7 +8,7 @@ use std::{
 
 use argonaut_protocol::{
     Command, Config, Event, FenceNow, Found, Health as Row_, Idea, Line, LinkNow, Linking, Quick,
-    Row, ServerCheck, Text, Tile, Told,
+    Row, ServerCheck, Spending, Text, Tile, Told,
 };
 
 use crate::{
@@ -72,6 +72,7 @@ pub struct Shared {
     pub health: Option<Health>,
     /// what goes on in the chats, when it was last asked
     pub tiles: Vec<Tile>,
+    pub spending: Option<Arc<Spending>>,
     /// chats that were done while one looked elsewhere
     pub done: HashSet<Text>,
     /// the engine knows what could be asked now
@@ -217,6 +218,7 @@ impl Desk {
                 thinks: false,
                 ideas: None,
                 tiles: vec![],
+                spending: None,
                 done: HashSet::new(),
                 thought: None,
                 watched: false,
@@ -608,6 +610,7 @@ impl Desk {
                 d.thought = None
             }
             Event::Tiles(t) => d.tiles = t,
+            Event::Spending(s) => d.spending = Some(Arc::new(*s)),
             Event::Ideas(new) => d.ideas = Some(settled(d.ideas.take(), new)),
             Event::Config(c) => {
                 d.config = Arc::new(*c);

@@ -190,6 +190,7 @@ impl Owner {
         if let Some(e) = entry
             && let Some(mut chat) = self.chats.items.get(s(&c["chat"])).cloned()
         {
+            self.ledger.aside(s(&c["chat"]), &e);
             accounting::aside(&mut chat["service"], e);
             self.chats.save(&chat)?;
             self.chats.items.insert(s(&c["chat"]).into(), chat);

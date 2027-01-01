@@ -731,6 +731,21 @@ impl Render for Context_ {
             all = all.child(more)
         }
         let shorter = self.shorter(i, &l, window, cx);
+        let page = self.to.page.clone();
+        let whole = btn("usage")
+            .bare()
+            .icon("gauge", 16.)
+            .text("what all chats have used")
+            .on_click(move |_, w, cx| {
+                let page = page.clone();
+                w.defer(cx, move |w, cx| {
+                    page.update(cx, |p, cx| {
+                        p.close_pane(cx);
+                        p.command("spent", "", w, cx)
+                    })
+                    .ok();
+                })
+            });
         col()
             .w_full()
             .gap(u(14.))
@@ -739,6 +754,7 @@ impl Render for Context_ {
             .children(w.map(|w| self.made(w, &l)))
             .children(shorter)
             .child(all)
+            .child(row().child(whole))
     }
 }
 

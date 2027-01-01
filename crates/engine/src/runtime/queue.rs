@@ -379,6 +379,10 @@ impl Owner {
         }
         m["took"] =
             json!((at.saturating_sub(m["at"].as_u64().unwrap_or(at)) as f64 / 100.).round() / 10.);
+        let paid = spending::row(id, m);
+        self.paid(paid)?;
+        let chat = self.chats.items.get_mut(id).unwrap();
+        let m = last(chat);
         let pending = remove(m, "queued").unwrap_or_default();
         if stopped {
             m["note"] = json!(if paused { "paused" } else { "stopped" });
@@ -428,6 +432,8 @@ impl Owner {
                     restore(c, "chat was deleted")?
                 } else if self.queue.waiting.len() >= 64 {
                     restore(c, "attachment queue is full")?
+                } else if let Some(why) = self.broke() {
+                    restore(c, &why)?
                 } else if c["mode"] == "autonomous" && !self.may_run_alone(id) {
                     restore(
                         c,
@@ -448,6 +454,9 @@ impl Owner {
             "edit" | "retry" => {
                 if self.queue.active.contains_key(id) {
                     return Ok(true);
+                }
+                if let Some(why) = self.broke() {
+                    return emit(json!({"note":why})).map(|_| true);
                 }
                 if let Some(mut chat) = self.chats.items.get(id).cloned() {
                     let msgs = chat["messages"].as_array_mut().unwrap();

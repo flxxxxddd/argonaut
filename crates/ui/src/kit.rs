@@ -704,7 +704,9 @@ impl RenderOnce for Seg {
                         .flex()
                         .items_center()
                         .justify_center()
-                        .cursor_pointer(),
+                        .cursor_pointer()
+                        // the window is not moved by it where it stands on a handle
+                        .on_mouse_down(MouseButton::Left, |_, w, _| w.prevent_default()),
                     hot.0,
                 )
                 .child(

@@ -30,4 +30,5 @@ pub mod talk;
 pub mod terminal;
 pub mod tiles;
 pub mod time;
+pub mod usage;
 pub mod voice;

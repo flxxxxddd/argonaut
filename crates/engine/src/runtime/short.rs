@@ -148,6 +148,7 @@ impl Owner {
     ) -> io::Result<()> {
         if let Some(mut chat) = self.chats.items.get(&id).cloned() {
             if let Some(entry) = entry {
+                self.ledger.aside(&id, &entry);
                 accounting::record(&mut chat["service"], entry)
             }
             if chat["named"] != true && chat["messages"][0]["id"] == first && !title.is_empty() {
