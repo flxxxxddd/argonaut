@@ -716,7 +716,9 @@ impl Render for Column {
         let wide = (stand.wide - if stand.alone { 0. } else { 28. }).clamp(0., 780.);
         let empty = self.talk(cx).is_none_or(|t| t.messages.is_empty());
         let k = own(&"column".into(), window);
-        let begun = motion::turn(key((k, "begun")), !empty, 420., Ease::Out);
+        // a chat that is on its way is no new one, and is not greeted
+        let comes = self.talk(cx).is_some_and(Talk::comes);
+        let begun = motion::turn(key((k, "begun")), !empty || comes, 420., Ease::Out);
         let head = crate::head::head(self, stand, &to, window, cx).into_any_element();
         let start = (begun < 1.)
             .then(|| crate::start::start(self, wide, stand.high, begun, &to, window, cx));

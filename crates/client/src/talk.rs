@@ -510,6 +510,10 @@ impl Talk {
             desk.tell(Command::Open { chat: id.into() })
         }
     }
+    /// Another chat was asked for, and is not here yet.
+    pub fn comes(&self) -> bool {
+        !self.wants.is_empty()
+    }
     /// A new chat. The one that was here stays saved.
     pub fn fresh(&mut self, desk: &Shared, now: Instant) {
         self.wants = "".into();

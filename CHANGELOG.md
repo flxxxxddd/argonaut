@@ -10,11 +10,17 @@ The format is that of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), 
 - A chat gets its name when it is clear what it is about: a greeting says nothing, the next question may. The name is in
   the language of the question, and a branch has one of its own.
 - "Or go on with" shows whole names, and only the newest of a chat and its branches.
+- The window is calmer with several busy chats: what turns and glows without an end is drawn sixty times a second at
+  most, in even steps, and costs about a quarter less. It looks the same.
 
 ### Fixed
 
 - An open step no longer shows half of a second button between the command and what it has printed, and the two scroll
   each by itself.
+- A held key does a thing once: Tab, Escape, Enter and the keys that open or close something no longer flicker. Letters
+  and arrows repeat as before.
+- A chat that is still being read no longer shows the greeting for a moment.
+- The glow around the composer has no dark teeth at its corners.
 
 ## [0.1.0] - 2027-01-01
 
