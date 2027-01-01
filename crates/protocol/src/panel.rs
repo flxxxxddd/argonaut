@@ -656,6 +656,26 @@ wire! {
         /// so many of those that were asked for are still to come
         pub left: u64,
     }
+    /// What goes on with a question to several models: it has begun (`chats`), it is over (`took`), or one of them is gone.
+    pub struct Race {
+        pub id: Text,
+        pub of: Text,
+        pub chats: Vec<Text>,
+        /// The chat that goes on, without a name when none is left.
+        pub took: Option<Text>,
+        /// the chat that one has become
+        pub was: Text,
+        pub gone: Vec<Text>,
+        /// what was written into the project, and what could not be
+        pub files: Vec<Text>,
+        pub left: Vec<Text>,
+        /// what was asked, when none was taken
+        pub text: Text,
+        /// one could not be taken: these files have changed in the project too, in the same places
+        pub chat: Text,
+        pub conflicts: Vec<Text>,
+        pub problem: Text,
+    }
     /// a step whose output has the words, and how often
     pub struct Printed {
         pub step: Text,
@@ -711,6 +731,8 @@ wire! {
         pub git: bool,
         /// it takes chats of other agents
         pub bring: bool,
+        /// it asks several models at once
+        pub race: bool,
         pub v: Option<u64>,
         pub at: Option<Place>,
     }

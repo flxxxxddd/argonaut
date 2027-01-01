@@ -77,6 +77,15 @@ impl Ledger {
             }
         }
     }
+    /// The answers of one chat are in another from now on.
+    pub fn hand_over(&mut self, from: &str, to: &str) {
+        let own = self.rows.iter().filter(|r| r["chat"] == from);
+        let own: Vec<V> = own.filter(|r| r["id"].is_string()).cloned().collect();
+        for mut r in own {
+            r["chat"] = json!(to);
+            self.add(Some(r))
+        }
+    }
     /// What was used beside an answer: a title, a shorter view, a few words without a chat.
     pub fn aside(&mut self, chat: &str, e: &accounting::Entry) {
         let mut used = json!({});

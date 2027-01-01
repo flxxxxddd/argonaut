@@ -32,6 +32,39 @@ pub(super) struct Queue {
     waiting: VecDeque<(V, u64)>,
     preparing: bool,
 }
+/// What a question takes along beside its words.
+pub(super) fn dress(chat: &V, c: &V, m: &mut V) {
+    // An approved handoff goes along with the first question, once.
+    if let Some(h) = chat
+        .get("handoff")
+        .filter(|_| list(&chat["messages"]).is_empty())
+    {
+        let text = format!(
+            "Handed over from an earlier chat, approved by the user:\n{}",
+            s(&h["text"])
+        );
+        if m["context"].is_null() {
+            m["context"] = json!([])
+        }
+        m["context"]
+            .as_array_mut()
+            .unwrap()
+            .insert(0, json!({"name":"handoff","text":text}))
+    }
+    if c["mode"].is_string() {
+        m["mode"] = json!(policy::Mode::of(&c["mode"]).name())
+    }
+    if !s(&c["effort"]).is_empty() {
+        m["effort"] = c["effort"].clone()
+    }
+}
+/// What a chat is called until a model finds a name for it.
+pub(super) fn first_title(question: &V) -> String {
+    [s(&question["text"]), s(&question["files"][0]["name"])]
+        .into_iter()
+        .find_map(|v| v.lines().find(|l| !l.trim().is_empty()))
+        .map_or("new chat".into(), |l| chats::first_words(l, 60))
+}
 fn last(c: &mut V) -> &mut V {
     c["messages"].as_array_mut().unwrap().last_mut().unwrap()
 }
@@ -75,32 +108,7 @@ impl Owner {
         self.prepare_next();
         let user = match result {
             Ok(mut m) => {
-                // An approved handoff goes along with the first question, once.
-                if let Some(h) = self
-                    .chats
-                    .items
-                    .get(&id)
-                    .filter(|c| list(&c["messages"]).is_empty())
-                    .and_then(|c| c.get("handoff"))
-                {
-                    let text = format!(
-                        "Handed over from an earlier chat, approved by the user:\n{}",
-                        s(&h["text"])
-                    );
-                    if m["context"].is_null() {
-                        m["context"] = json!([])
-                    }
-                    m["context"]
-                        .as_array_mut()
-                        .unwrap()
-                        .insert(0, json!({"name":"handoff","text":text}))
-                }
-                if c["mode"].is_string() {
-                    m["mode"] = json!(policy::Mode::of(&c["mode"]).name())
-                }
-                if !s(&c["effort"]).is_empty() {
-                    m["effort"] = c["effort"].clone()
-                }
+                dress(self.chats.items.get(&id).unwrap_or(&V::Null), &c, &mut m);
                 m
             }
             Err(e) => return restore(&c, &e),
@@ -131,10 +139,7 @@ impl Owner {
             return restore(&c, "queued message cancelled");
         }
         let mut chat = if fresh {
-            let title = [s(&user["text"]), s(&user["files"][0]["name"])]
-                .into_iter()
-                .find_map(|v| v.lines().find(|l| !l.trim().is_empty()))
-                .map_or("new chat".into(), |l| chats::first_words(l, 60));
+            let title = first_title(&user);
             let model = if s(&c["model"]).is_empty() {
                 &self.cfg["model"]
             } else {
@@ -276,6 +281,7 @@ impl Owner {
         let (trusted, free) = (chat["trusted"] == true, chats::Chats::free(chat));
         // Its commands have no fence around them: then they read any file, and so may the tools for reading.
         let open = s(&chat["project"]).is_empty() || !fence::Fence::of(&self.cfg).on;
+        let copy = super::race::copies(chat);
         let current = last(chat);
         if let Some(q) = remove(current, "queued") {
             u.message["queued"] = q
@@ -290,13 +296,14 @@ impl Owner {
         let asks = matches!(u.point, Point::Ask(_));
         // A diff inside the project is as ordinary as a command. The rest is not. Behind the fence
         // a command is ordinary, outside of it each one is asked for. Files with keys are always asked for.
-        let mut eligible = false;
+        let (mut eligible, mut spare) = (false, false);
         if let Some(p) = current["parts"].as_array_mut().and_then(|p| p.last_mut()) {
             let edit = p["change"].is_object() && p["change"]["outside"] == false;
             let read = p["reach"] == "outside" && open;
             eligible = p["root"] != true
                 && p["place"] != "outside"
                 && (p.get("args").is_none() || edit || read);
+            spare = copy && edit && eligible;
             // Only there a window offers to trust the chat, so the button never does nothing.
             if asks && eligible {
                 p["plain"] = json!(true)
@@ -309,7 +316,7 @@ impl Owner {
             return self.finish(id, End::Stopped);
         }
         let within = matches!(u.point, Point::Ask(true));
-        let passes = asks && u.ack.is_some() && (trusted && eligible || free && within);
+        let passes = asks && u.ack.is_some() && (trusted && eligible || free && within || spare);
         // What goes by itself does not flash its buttons first.
         if !(passes && self.typed) {
             run::show(id, &view, &mut run.shown, self.deltas)?;
@@ -322,20 +329,18 @@ impl Owner {
             return self.chats.rows();
         }
         if let Some(ack) = u.ack {
-            if asks {
+            if asks && !passes {
                 self.chats.rows()?;
-                if !passes {
-                    let p = list(&view["parts"]).last().unwrap();
-                    run.wait = Some(Wait {
-                        step: s(&p["id"]).into(),
-                        plain: eligible,
-                        within,
-                        ack,
-                    });
-                    let id = id.clone();
-                    self.notice(&id, "waits");
-                    return Ok(());
-                }
+                let p = list(&view["parts"]).last().unwrap();
+                run.wait = Some(Wait {
+                    step: s(&p["id"]).into(),
+                    plain: eligible,
+                    within,
+                    ack,
+                });
+                let id = id.clone();
+                self.notice(&id, "waits");
+                return Ok(());
             }
             let _ = ack.send(!matches!(u.point, Point::Boundary) || !(queued || run.pause));
         }

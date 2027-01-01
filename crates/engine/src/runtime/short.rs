@@ -73,6 +73,10 @@ impl Owner {
     /// A name for a chat, once it is clear what it is about: a greeting says nothing, the next question may.
     pub(super) fn title(&self, id: &str) {
         let c = &self.chats.items[id];
+        // only the one that is taken needs a name
+        if race::runs(c) {
+            return;
+        }
         // what a branch has taken along is in the name of its chat already
         let own = c["branched"].as_u64().unwrap_or(0) as usize;
         let own = list(&c["messages"]).get(own..).unwrap_or(&[]);

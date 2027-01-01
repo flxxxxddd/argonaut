@@ -600,6 +600,7 @@ impl Page {
                     cx,
                 )
             }
+            "several" => self.command("several", "", window, cx),
             "speak" => {
                 if let Some(c) = self.front_column(cx) {
                     c.update(cx, |c, cx| c.speak(window, cx))
@@ -1070,7 +1071,8 @@ impl Page {
             _ if name == "terminal" && !d.shells_too => "not in this version",
             _ if name == "git" && !d.gits || name == "import" && !d.brings => "not in this version",
             _ if name == "git" && t.project.is_empty() => "this chat works in no folder",
-            _ if is(&["beside", "below", "terminal"]) && d.full() => {
+            _ if name == "several" && !t.alone(d).is_empty() => t.alone(d),
+            _ if is(&["beside", "below", "terminal", "several"]) && d.full() => {
                 "there is no room for one more"
             }
             _ if is(&["find", "seek"]) && t.messages.is_empty() => "nothing was said here yet",
@@ -1195,6 +1197,12 @@ impl Page {
                 let (c, words) = (front, rest.to_owned());
                 if let Some(c) = c {
                     c.update(cx, |c, cx| c.seek(&words, window, cx))
+                }
+            }
+            "several" => {
+                self.show("model", window, cx);
+                if let Some(p) = &self.pane {
+                    p.update(cx, |p, cx| p.several(cx))
                 }
             }
             "effort" if !rest.is_empty() => {

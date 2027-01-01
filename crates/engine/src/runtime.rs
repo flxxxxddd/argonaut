@@ -13,6 +13,7 @@ mod named;
 mod pieces;
 mod purse;
 mod queue;
+mod race;
 mod run;
 pub(crate) use run::GO_ON;
 mod search;
@@ -20,6 +21,7 @@ mod servers;
 mod shell;
 mod short;
 mod turn;
+mod twin;
 mod view;
 mod watch;
 mod workers;
@@ -73,6 +75,7 @@ enum Event {
     /// said to one window only
     Answer(u64, V),
     Brought(u64, bring::Brought),
+    Raced(Box<race::Ready>),
 }
 struct Owner {
     /// The client can take the changed end of a message instead of all of it.
@@ -101,6 +104,8 @@ struct Owner {
     /// the files of the project that was asked about last; while they are read, who waits for them
     listing: Option<crate::mentions::Listing>,
     lists: Option<Option<V>>,
+    /// questions to several models that are still being prepared
+    races: Vec<String>,
     /// steps in a repository go one after another
     git: Arc<std::sync::Mutex<()>>,
     chats: chats::Chats,
@@ -318,7 +323,7 @@ impl Owner {
         if c["do"] == "hello" {
             self.deltas = c["deltas"] == true;
             self.typed = c["tools"] == true;
-            let mut hello = json!({"deltas":self.deltas,"tools":self.typed,"shells":true,"ideas":true,"recipes":true,"git":true,"bring":true});
+            let mut hello = json!({"deltas":self.deltas,"tools":self.typed,"shells":true,"ideas":true,"recipes":true,"git":true,"bring":true,"race":true});
             if let Some(hub) = protocol::Hub::get() {
                 // One old window decides for all: everyone understands whole messages.
                 self.deltas = hub.deltas(protocol::asker(), self.deltas);
@@ -332,7 +337,13 @@ impl Owner {
             }
             return emit(json!({"hello":hello}));
         }
+        let waits = self.chats.items.get(s(&c["chat"])).is_some_and(race::runs);
         match s(&c["do"]) {
+            "send" if waits => return queue::restore(&c, race::FIRST),
+            "edit" | "fork" | "project" | "model" | "plan" | "handoff-create" if waits => {
+                return emit(json!({"note":race::FIRST}));
+            }
+            "race" => return self.race(&c),
             "answer" | "plan" | "reply-draft" => return self.decide(&c),
             "project" => return self.project(&c),
             "mode" => return self.choose(&c),
@@ -490,6 +501,11 @@ impl Owner {
             });
             return Ok(());
         }
+        match s(&c["do"]) {
+            "delete" => self.race_left(s(&c["chat"])),
+            "wipe" => self.races_gone(),
+            _ => {}
+        }
         match self.chats.command(&c) {
             Ok(true) => return Ok(()),
             Err(_) => return emit(json!({"note":"Could not update chat storage"})),
@@ -561,6 +577,7 @@ pub fn serve(paths: Paths, detached: bool) -> io::Result<()> {
         listing: None,
         git: Arc::default(),
         lists: None,
+        races: vec![],
         chats: chats::Chats::load(&paths.state)?,
         refreshing: false,
         add_pending: false,
@@ -607,6 +624,7 @@ pub fn serve(paths: Paths, detached: bool) -> io::Result<()> {
         });
     }
     owner.refresh(false);
+    owner.sweep();
     owner.link_start();
     while let Some(event) = rx.blocking_recv() {
         protocol::asked_by(match &event {
@@ -696,6 +714,7 @@ pub fn serve(paths: Paths, detached: bool) -> io::Result<()> {
             Event::Link(j) => owner.link_news(j)?,
             Event::Ideas(_, facts) => owner.thought(*facts)?,
             Event::Named(_, answer, l) => owner.listed(answer, l)?,
+            Event::Raced(ready) => owner.raced(*ready)?,
         }
         owner.link_step();
     }

@@ -2,6 +2,7 @@
 use argonaut_client::{
     names::{self, Row, Shown, Want},
     protocol::{Command, Text},
+    race::SEVERAL,
     words::one_line,
 };
 use argonaut_ui::{
@@ -12,7 +13,7 @@ use argonaut_ui::{
 };
 use gpui::{prelude::*, *};
 
-use crate::host::Host;
+use crate::{host::Host, parts::faces, side::changes::tick};
 
 /// Which of them are wanted.
 #[derive(Clone, Default)]
@@ -25,10 +26,14 @@ pub struct Asks {
     pub only: Option<Text>,
     /// those that draw. servers do not say which: the names do, and what is typed looks through all
     pub images: bool,
+    /// several can be chosen at once, and these are to begin with
+    pub several: Option<Vec<Text>>,
 }
 #[derive(Clone, Debug)]
 pub enum Picked {
     Model(Text),
+    /// these, or none when it is one model again
+    Several(Vec<Text>),
     Escape,
 }
 pub struct Models {
@@ -41,6 +46,8 @@ pub struct Models {
     was: Vec<Row>,
     /// the one that the keyboard is at
     at: Option<usize>,
+    /// those with a tick, while several are chosen
+    ticked: Option<Vec<Text>>,
     _subs: [Subscription; 2],
 }
 impl EventEmitter<Picked> for Models {}
@@ -75,6 +82,7 @@ impl Models {
             list: Flow::new(2., 0.),
             was: vec![],
             at: None,
+            ticked: None,
             _subs,
         };
         m.follow(cx);
@@ -90,13 +98,50 @@ impl Models {
         self.asks = asks;
         self.follow(cx)
     }
+    /// More than one is chosen, or one again.
+    pub fn several(&mut self, on: bool, cx: &mut Context<Self>) {
+        if on == self.ticked.is_some() {
+            return;
+        }
+        let first = self.asks.several.clone().unwrap_or_default();
+        self.ticked = on.then(|| {
+            let cfg = &self.host.read(cx).desk.config;
+            let here = |m: &Text| cfg.route(m).is_some_and(|(s, _)| cfg.server(s).is_some());
+            first.into_iter().filter(here).take(SEVERAL).collect()
+        });
+        cx.emit(Picked::Several(self.ticked.clone().unwrap_or_default()));
+        cx.notify()
+    }
+    /// A click on one of them.
+    fn take(&mut self, model: &Text, cx: &mut Context<Self>) {
+        let Some(all) = &mut self.ticked else {
+            return cx.emit(Picked::Model(model.clone()));
+        };
+        match all.iter().position(|m| m == model) {
+            Some(i) => {
+                all.remove(i);
+            }
+            None if all.len() < SEVERAL => all.push(model.clone()),
+            None => return,
+        }
+        let all = all.clone();
+        cx.emit(Picked::Several(all));
+        // the next one is looked for from the start
+        if !self.words(cx).is_empty() {
+            self.find.update(cx, |f, cx| f.set("", cx));
+            self.follow(cx)
+        }
+        cx.notify()
+    }
     /// How high all of it would be.
     pub fn high(&self) -> f32 {
-        54. + if self.was.is_empty() {
+        let list = if self.was.is_empty() {
             50.
         } else {
             self.list.high()
-        } + 2.
+        };
+        let under = if self.asks.several.is_some() { 54. } else { 0. };
+        56. + list + under
     }
     fn words(&self, cx: &App) -> String {
         self.find.read(cx).text().trim().to_owned()
@@ -137,7 +182,11 @@ impl Models {
                 self.follow(cx)
             }
             AreaEvent::Submit => match self.at.and_then(|i| self.was.get(i)) {
-                Some(Row::Model(m)) => cx.emit(Picked::Model(m.model.clone())),
+                Some(Row::Model(m)) => {
+                    let model = m.model.clone();
+                    self.take(&model, cx)
+                }
+                _ if self.ticked.is_some() => cx.emit(Picked::Escape),
                 _ => self.add(cx),
             },
             AreaEvent::Escape if !self.words(cx).is_empty() => {
@@ -186,15 +235,17 @@ impl Models {
     }
     fn model(&self, m: &Shown, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let l = look(cx);
-        let chosen = self.asks.value == m.model;
+        let ticked = self.ticked.as_ref().map(|t| t.contains(&m.model));
+        let full = self.ticked.as_ref().is_some_and(|t| t.len() >= SEVERAL);
+        let chosen = ticked.is_none() && self.asks.value == m.model;
         let here = self
             .at
             .and_then(|i| self.was.get(i))
             .is_some_and(|r| matches!(r, Row::Model(x) if x.model == m.model));
-        let base = if here {
-            l.accent.alpha(0.19)
-        } else {
-            transparent_black()
+        let base = match () {
+            _ if here => l.accent.alpha(0.19),
+            _ if ticked == Some(true) => l.accent.alpha(0.12),
+            _ => transparent_black(),
         };
         let ink = if chosen { l.accent_fg } else { l.fg };
         let own = self.asks.only.is_some() && m.own;
@@ -254,6 +305,10 @@ impl Models {
                 .on_click(move |_, _, cx| host.update(cx, |h, cx| h.tell(drop.clone(), cx)))
         };
         let model = m.model.clone();
+        let tick = ticked.map(|on| {
+            let k = key(("ticked", &m.model, cx.entity_id()));
+            div().pr(u(8.)).child(tick(k, on, !full, &l))
+        });
         tile(
             "model",
             Tile::new(base, l.round(15.)).selected(chosen),
@@ -301,12 +356,107 @@ impl Models {
                             }),
                     )
                     .when(own && hot, |d| d.child(drop()))
-                    .when(!m.alias, |d| d.child(star(hot)))
+                    .when(!m.alias && tick.is_none(), |d| d.child(star(hot)))
+                    .children(tick)
             },
         )
         .size_full()
-        .on_click(cx.listener(move |_, _, _, cx| cx.emit(Picked::Model(model.clone()))))
+        .on_click(cx.listener(move |m, _, _, cx| m.take(&model, cx)))
         .into_any_element()
+    }
+    /// Under the list: from one model to several, and who they are.
+    fn foot(&self, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
+        self.asks.several.as_ref()?;
+        let l = look(cx);
+        let k = key(("several", cx.entity_id()));
+        // one goes, the other comes
+        let shown = motion::since(k, self.ticked.is_some())
+            .map_or(1., |t| motion::part(t, 0., 260., Ease::Out));
+        let inside = match &self.ticked {
+            None => tile(
+                "several",
+                Tile::new(l.control, l.round(15.)),
+                window,
+                cx,
+                |d, hot| {
+                    let k = key((k, "spread"));
+                    let apart = motion::turn(k, hot, 260., Ease::Back(2.));
+                    d.flex()
+                        .items_center()
+                        .px(u(13.))
+                        .gap(u(13.))
+                        .child(icon_as("columns", 18., l.accent, 1. + 0.14 * apart, 0.))
+                        .child(
+                            col()
+                                .flex_1()
+                                .min_w_0()
+                                .child(label("ask several at once").text_size(u(13.)))
+                                .child(
+                                    quiet("side by side, and you take the best answer", &l)
+                                        .text_size(u(11.)),
+                                ),
+                        )
+                        .child(icon("chevron-right", 15., l.muted))
+                },
+            )
+            .size_full()
+            .on_click(cx.listener(|m, _, _, cx| m.several(true, cx)))
+            .into_any_element(),
+            Some(all) => {
+                let cfg = &self.host.read(cx).desk.config;
+                let brands: Vec<_> = all.iter().map(|m| names::brand(cfg.target(m))).collect();
+                let (word, more) = match all.len() {
+                    0 => ("no model yet".into(), "tick two to four of them"),
+                    1 => ("one model".into(), "tick one more at least"),
+                    n if n < SEVERAL => (format!("{n} models"), "each of them is paid for"),
+                    n => (format!("{n} models"), "that is as many as there can be"),
+                };
+                row()
+                    .size_full()
+                    .pl(u(10.))
+                    .pr(u(6.))
+                    .gap(u(10.))
+                    .rounded(u(l.round(15.)))
+                    .bg(l.accent.alpha(0.12))
+                    .when(!brands.is_empty(), |d| {
+                        d.child(faces("faces", &brands, 24., l.under(l.float), &l, window))
+                    })
+                    .child(
+                        col()
+                            .flex_1()
+                            .min_w_0()
+                            .child(swap("count", word, l.fg))
+                            .child(swap("more", more, l.muted).size(11.)),
+                    )
+                    .child(
+                        btn("one")
+                            .square(34.)
+                            .bare()
+                            .icon("x", 15.)
+                            .about("one model again")
+                            .on_click(cx.listener(|m, _, _, cx| m.several(false, cx))),
+                    )
+                    .child(
+                        btn("done")
+                            .high(34.)
+                            .selected(true)
+                            .text("done")
+                            .enabled(all.len() > 1)
+                            .on_click(cx.listener(|_, _, _, cx| cx.emit(Picked::Escape))),
+                    )
+                    .into_any_element()
+            }
+        };
+        Some(
+            div()
+                .flex_none()
+                .mt(u(8.))
+                .w_full()
+                .h(u(46.))
+                .opacity(shown)
+                .child(inside)
+                .into_any_element(),
+        )
     }
 }
 impl Render for Models {
@@ -357,6 +507,7 @@ impl Render for Models {
             .on_click(cx.listener(|m, _, _, cx| m.add(cx)))
         });
         let nothing = self.was.is_empty() && add.is_none();
+        let foot = self.foot(window, cx);
         col()
             .w_full()
             .h(u(high))
@@ -390,5 +541,6 @@ impl Render for Models {
                     }),
             )
             .children(add)
+            .children(foot)
     }
 }

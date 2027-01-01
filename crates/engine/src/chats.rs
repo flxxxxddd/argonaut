@@ -316,6 +316,13 @@ impl Chats {
         }
         Ok(())
     }
+    pub(crate) fn set_trusted(&mut self, id: &str, on: bool) -> io::Result<()> {
+        if let Some(c) = self.items.get_mut(id) {
+            allow(id, "trusted", on)?;
+            c["trusted"] = json!(on)
+        }
+        Ok(())
+    }
     pub fn rows(&self) -> io::Result<()> {
         let mut rows: Vec<_> = self
             .items
@@ -326,6 +333,9 @@ impl Chats {
                 row["count"] = json!(msgs.iter().filter(|m| m["role"] == "user").count());
                 if let Some(from) = c["link"]["from"].as_str() {
                     row["from"] = json!(from)
+                }
+                if let Some(race) = c["race"]["id"].as_str() {
+                    row["race"] = json!(race)
                 }
                 row["busy"] = json!(
                     msgs.last()
@@ -372,6 +382,10 @@ impl Chats {
                     v.clone()
                 }
             }
+        }
+        if c["race"].is_object() {
+            out["race"] = pick(&c["race"], &["id", "of", "at", "n", "mode"]);
+            out["race"]["copy"] = json!(c["race"]["tree"].is_string())
         }
         if let Some(reply) = c.get("reply")
             && msgs.last().is_some_and(|m| {
@@ -434,10 +448,9 @@ impl Chats {
                 self.rows()?
             }
             "trust" => {
-                if let Some(c) = self.items.get_mut(id) {
+                if self.items.contains_key(id) {
                     let on = cmd["on"] == true;
-                    allow(id, "trusted", on)?;
-                    c["trusted"] = json!(on);
+                    self.set_trusted(id, on)?;
                     emit(json!({"trusted":{"chat":id,"on":on}}))?
                 }
             }

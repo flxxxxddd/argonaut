@@ -49,6 +49,11 @@ The format is that of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), 
   folders and titles; press one and it is open, or choose many and they come together. Steps, diffs and pictures come
   along, and what the other agent had already retold of a long chat is taken over, so the model knows what it knew there.
   Their files are only read. One that has grown over there since is taken again, and what you wrote here stays.
+- One question to several models: ctrl or ⌘, shift and A, or `/several`, and tick two to four of them. Their answers grow
+  beside each other, and below each stands how long it took, what it cost and what it has changed; the quickest and the
+  cheapest are marked. Take the best one and the chat goes on with it, the others go. Who is to change files does so in a
+  copy of the project of its own, with what you have not committed in it, and only the changes of the one you take come
+  into the project, where they can be undone like any other. What you have changed there meanwhile stays.
 - "Fix it", when a command of yours has failed: under one that began with `!`, and in a terminal of your own. The agent
   gets the command with what it printed, and looks for the reason. fish, zsh and a bash from 4.4 on tell how a command
   has ended, none of your files are changed for it, and one that you stopped yourself counts as no failure.

@@ -585,3 +585,167 @@ fn a_chat_of_another_agent_is_opened_when_it_is_here() {
     r.hear(json!({"hello":{"tools":true,"deltas":true}}));
     assert!(r.desk.bringing.coming.is_empty() && !r.desk.brings);
 }
+
+fn rival(id: &str, at: usize, model: &str, busy: bool) -> Value {
+    json!({"id":id,"title":"why","updated":2,"model":model,"count":2,"busy":busy,"asks":false,"race":"r1","at":at})
+}
+fn rival_dialog(id: &str, at: usize, model: &str, took: Option<f64>, cost: &str) -> Value {
+    let mut messages = vec![json!({"id":"q","role":"user","text":"why","parts":[text("why")]})];
+    if let Some(took) = took {
+        messages.push(
+            json!({"id":"m","role":"assistant","parts":[text("so")],"took":took,
+            "receipt":{"cost":{"currency":"USD","source":"s","amount":cost}}}),
+        )
+    }
+    json!({"dialog":{"id":id,"messages":messages,"model":model,"trusted":true,"project":"/p",
+        "race":{"id":"r1","of":"aa","at":at,"n":3,"mode":"agent","copy":true}}})
+}
+/// Three models answer what was asked in the chat "aa", beside another chat.
+fn race() -> Room {
+    let mut r = Room::new();
+    r.hear(json!({"hello":{"tools":true,"deltas":true,"race":true}}));
+    r.open("bb", json!([]));
+    r.desk.beside("aa");
+    r.hear(json!({"dialog":{"id":"aa","messages":[],"model":"a/large","trusted":false}}));
+    r.said();
+    let front = r.desk.front;
+    r.desk.with(front, |t, _, _| {
+        for m in ["a/quick", "a/large", "a/slow", "a/other", "a/too-many"] {
+            t.also(&m.into())
+        }
+        assert_eq!(t.many().len(), 4);
+        t.also(&"a/other".into())
+    });
+    assert!(r.send("why"));
+    let said = r.said();
+    assert_eq!(said[0]["do"], "race");
+    assert_eq!(said[0]["act"], "start");
+    assert_eq!(
+        (&said[0]["chat"], &said[0]["text"]),
+        (&json!("aa"), &json!("why"))
+    );
+    assert_eq!(said[0]["models"], json!(["a/quick", "a/large", "a/slow"]));
+    r
+}
+fn started() -> Room {
+    let mut r = race();
+    r.hear(json!({"race":{"id":"r1","of":"aa","chats":["x0","x1","x2"]}}));
+    let asked: Vec<_> = r
+        .said()
+        .into_iter()
+        .filter(|c| c["do"] == "open")
+        .map(|c| c["chat"].clone())
+        .collect();
+    assert_eq!(asked, ["x0", "x1", "x2"]);
+    r.hear(
+        json!({"chats":[rival("x0",0,"a/quick",true),rival("x1",1,"a/large",true),
+        rival("x2",2,"a/slow",true),row("aa",false),row("bb",false)]}),
+    );
+    for (i, m) in ["a/quick", "a/large", "a/slow"].into_iter().enumerate() {
+        r.hear(rival_dialog(&format!("x{i}"), i, m, None, ""))
+    }
+    r
+}
+fn open_now(r: &Room) -> Vec<String> {
+    let of = |id| r.desk.talk(id).unwrap().current.to_string();
+    r.desk.order().into_iter().map(of).collect()
+}
+#[test]
+fn several_models_answer_beside_each_other() {
+    let mut r = started();
+    assert_eq!(open_now(&r), ["bb", "x0", "x1", "x2"]);
+    assert_eq!(&*r.desk.front().current, "x0");
+    let id = |r: &Room, chat: &str| r.desk.at(chat).unwrap();
+    // nothing more is asked of one of them, and none can be taken yet
+    assert!(!r.send("more"));
+    assert!(!r.desk.front().may_be_taken(&r.desk));
+    r.hear(
+        json!({"chats":[rival("x0",0,"a/quick",false),rival("x1",1,"a/large",false),
+        rival("x2",2,"a/slow",true),row("aa",false),row("bb",false)]}),
+    );
+    r.hear(rival_dialog("x0", 0, "a/quick", Some(900.), "0.02"));
+    r.hear(rival_dialog("x1", 1, "a/large", Some(4000.), "0.01"));
+    assert!(r.desk.front().may_be_taken(&r.desk));
+    // who was the first is only known when all are done
+    assert_eq!(r.desk.rank(id(&r, "x0")), Default::default());
+    r.hear(
+        json!({"chats":[rival("x0",0,"a/quick",false),rival("x1",1,"a/large",false),
+        rival("x2",2,"a/slow",false),row("aa",false),row("bb",false)]}),
+    );
+    r.hear(rival_dialog("x2", 2, "a/slow", Some(5000.), "0.01"));
+    assert!(r.desk.rank(id(&r, "x0")).quickest);
+    // two that cost the same are both not the cheapest
+    assert!((0..3).all(|i| !r.desk.rank(id(&r, &format!("x{i}"))).cheapest));
+    r.hear(rival_dialog("x2", 2, "a/slow", Some(5000.), "0.03"));
+    let second = r.desk.rank(id(&r, "x1"));
+    assert!(second.cheapest && !second.quickest);
+    r.said();
+
+    let one = id(&r, "x1");
+    r.desk.with(one, |t, d, _| {
+        t.take_it(true, d);
+        // once is enough
+        t.take_it(true, d)
+    });
+    let said = r.said();
+    assert_eq!(said.len(), 1);
+    assert_eq!(
+        (&said[0]["act"], &said[0]["chat"]),
+        (&json!("take"), &json!("x1"))
+    );
+    // the project has changed in the same places
+    r.hear(json!({"race":{"id":"r1","chat":"x1","conflicts":["src/a.rs"]}}));
+    let t = r.desk.talk(one).unwrap();
+    assert!(!t.taking && t.clash == ["src/a.rs".into()]);
+    r.desk.with(one, |t, d, _| t.take_it(false, d));
+    assert!(r.desk.talk(one).unwrap().clash.is_empty());
+    r.said();
+    r.hear(
+        json!({"race":{"id":"r1","took":"x1","was":"aa","gone":["x0","x2"],"files":["src/a.rs"]}}),
+    );
+    assert_eq!(open_now(&r), ["bb", "x1"]);
+    assert_eq!(&*r.desk.front().current, "x1");
+    assert!(r.desk.front().note.contains("src/a.rs"));
+    assert!(r.desk.back().is_none());
+}
+#[test]
+fn none_of_them_was_good() {
+    let mut r = started();
+    r.said();
+    // one goes, the others stay
+    let one = r.desk.at("x1").unwrap();
+    r.desk.with(one, |t, d, _| t.drop_it(d));
+    assert_eq!(r.said()[0]["act"], "drop");
+    r.hear(json!({"race":{"id":"r1","gone":["x1"]}}));
+    assert_eq!(open_now(&r), ["bb", "x0", "x2"]);
+    // then all of them: it is as it was, with the question to be written anew
+    r.hear(json!({"race":{"id":"r1","gone":["x0","x2"],"took":"aa","text":"why"}}));
+    r.hear(json!({"dialog":{"id":"aa","messages":[],"model":"a/large","trusted":false}}));
+    assert_eq!(open_now(&r), ["bb", "aa"]);
+    assert_eq!(r.desk.front().draft, "why");
+}
+#[test]
+fn a_question_to_several_that_was_not_taken_comes_back() {
+    let mut r = race();
+    assert!(r.desk.front().draft.is_empty() && r.desk.front().several.is_empty());
+    r.hear(json!({"back":{"text":"why","files":[],"with":[]},"note":"no room on the disk"}));
+    assert_eq!(r.desk.front().draft, "why");
+    assert_eq!(r.desk.front().many().len(), 3);
+    // another window asked: nothing moves here
+    r.hear(json!({"race":{"id":"r2","of":"aa","chats":["y0","y1"]}}));
+    assert_eq!(open_now(&r), ["bb", "aa"]);
+    // and there has to be room for all of them
+    r.desk.beside("c");
+    r.desk.beside("d");
+    r.desk.beside("e");
+    let id = r.desk.at("aa").unwrap();
+    r.desk.face(id);
+    r.said();
+    assert!(!r.send("why"));
+    assert!(
+        r.desk.front().note.contains("room for 1"),
+        "{}",
+        r.desk.front().note
+    );
+    assert!(r.said().is_empty() && r.desk.front().draft == "why");
+}

@@ -38,6 +38,7 @@ impl Owner {
                 "\n\nThe project of this chat is {}. Paths of the file tools are relative to it, and run_command starts in it.",
                 root.display()
             );
+            r.extra += &race::note(chat);
             let fence = fence::Fence::of(&self.cfg);
             if fence.on && r.mode.acts() {
                 r.extra += &fence.note(r.mode == policy::Mode::Free)

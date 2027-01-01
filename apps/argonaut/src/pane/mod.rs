@@ -64,6 +64,12 @@ impl Pane {
         }
         cx.notify()
     }
+    /// Several models are ticked from the start.
+    pub fn several(&mut self, cx: &mut Context<Self>) {
+        if let Sheet::Models(e) = &self.sheet {
+            e.update(cx, |m, cx| m.several(true, cx))
+        }
+    }
     fn sheet(kind: &str, to: &Hands, window: &mut Window, cx: &mut Context<Self>) -> Sheet {
         let to = to.clone();
         let (sheet, focus) = match kind {
@@ -83,15 +89,34 @@ impl Pane {
                 (Sheet::Context(e), focus)
             }
             _ => {
+                let desk = &to.host.read(cx).desk;
+                let talk = desk.talk(to.id);
+                let value = talk.map_or(Text::default(), |t| t.model.clone());
+                let now = talk.map_or(vec![], |t| t.several.clone());
+                // those of the last time, or this one and one more
+                let several = match &desk.config.agent.race {
+                    _ if !now.is_empty() => now.clone(),
+                    last if last.len() > 1 => last.clone(),
+                    _ => vec![value.clone()],
+                };
+                let may = desk.races && talk.is_some_and(|t| t.race.is_none());
                 let asks = Asks {
                     aliases: true,
-                    value: to.talk(cx).map_or(Text::default(), |t| t.model.clone()),
+                    value,
+                    several: may.then_some(several),
                     ..Asks::default()
                 };
-                let e = cx.new(|cx| Models::new(to.host.clone(), asks, window, cx));
+                let e = cx.new(|cx| {
+                    let mut m = Models::new(to.host.clone(), asks, window, cx);
+                    m.several(may && !now.is_empty(), cx);
+                    m
+                });
                 let hears = cx.subscribe_in(&e, window, move |_, _, e, window, cx| {
                     if let Picked::Model(model) = e {
                         to.act(cx, |t, d, now| t.pick(model, d, now));
+                    }
+                    if let Picked::Several(all) = e {
+                        to.act(cx, |t, _, _| t.several = all.clone());
                     }
                     if matches!(e, Picked::Model(_) | Picked::Escape) {
                         done(&to, window, cx)

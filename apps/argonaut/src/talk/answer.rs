@@ -262,6 +262,8 @@ fn acts(
     let m = &r.message;
     let host = to.host.read(cx);
     let (typed, cfg) = (host.desk.typed, host.desk.config.clone());
+    // one of several answers is taken first
+    let races = to.talk(cx).is_some_and(|t| t.race.is_some());
     let k = own(&"acts".into(), window);
     let shown = motion::turn(key((k, "shown")), r.last || near, 150., Ease::Linear);
     let (id, from) = (m.id.clone(), m.id.clone());
@@ -285,7 +287,7 @@ fn acts(
                 .enabled(!e.busy)
                 .on_click(to.column(move |c, _, cx| c.retry(&id, cx))),
         )
-        .when(typed && m.took.is_some(), |d| {
+        .when(typed && m.took.is_some() && !races, |d| {
             d.child(
                 small("fork", "route", 15., "a second chat from here")
                     .enabled(!e.busy)

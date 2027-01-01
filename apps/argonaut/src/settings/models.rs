@@ -100,6 +100,7 @@ impl Servers {
         }
         let cfg = &desk.config;
         let asks = Asks {
+            several: None,
             value: cfg.target(&cfg.model).into(),
             aliases: false,
             only: self.server(cx).map(|p| p.id),

@@ -73,6 +73,8 @@ wire! {
         pub project: Text,
         /// the other computer that has written last
         pub from: Text,
+        /// the question it answers together with others
+        pub race: Text,
     }
     /// What goes on in a chat, in a few words.
     pub struct Tile {
@@ -107,6 +109,20 @@ wire! {
         pub workers: Text,
         pub mute: bool,
         pub reply: Option<Reply>,
+        pub race: Option<Racing>,
+    }
+    /// One of several chats with the same question, each with another model. One of them is taken.
+    pub struct Racing {
+        pub id: Text,
+        /// the chat where it was asked; empty for a new one
+        pub of: Text,
+        /// its place among them, from 0, and how many there were
+        pub at: usize,
+        pub n: usize,
+        /// how the chat works once it is taken
+        pub mode: Mode,
+        /// it has a copy of the project for itself
+        pub copy: bool,
     }
     pub struct Parent {
         pub chat: Text,
@@ -159,6 +175,8 @@ wire! {
         pub mode: Option<Mode>,
         /// the plan this message has approved
         pub plan: Option<Approved>,
+        /// the other models that were asked, when the answer of this one was taken
+        pub beat: Vec<Beaten>,
         // of the agent
         pub parts: Vec<Arc<Part>>,
         pub model: Text,
@@ -178,6 +196,10 @@ wire! {
         pub receipt: Option<Usage>,
         pub unsent: Vec<Arc<Message>>,
         pub queued: Vec<Arc<Message>>,
+    }
+    pub struct Beaten {
+        pub model: Text,
+        pub took: Option<f64>,
     }
     pub struct File {
         pub path: Text,

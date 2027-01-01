@@ -598,7 +598,8 @@ impl Column {
                     .as_ref()
                     .filter(|e| e.0 == k.0)
                     .map(|e| e.1.clone());
-                let e = talk::ask::ask(&r.message, editing.as_ref(), busy, &to, window, cx);
+                let fixed = busy || t.race.is_some();
+                let e = talk::ask::ask(&r.message, editing.as_ref(), fixed, &to, window, cx);
                 Some(e.into_any_element())
             }
             Is::Thought => {
@@ -712,6 +713,41 @@ impl Column {
         let low = motion::turn(key((k, "low")), !end, 160., Ease::Linear);
         fade(26. * top, 26. * low, l.under(l.panel))
     }
+    /// Where one writes, or what one of several answers has come to. From one to the other it grows.
+    fn foot_of(
+        &mut self,
+        to: &Hands,
+        spots: &Spots,
+        wide: f32,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let races = self.talk(cx).is_some_and(|t| t.race.is_some());
+        let k = own(&"foot-of".into(), window);
+        let since = motion::since(key((k, "kind")), races).filter(|t| *t < 420.);
+        let foot = match races {
+            true => self.rival(to, wide, window, cx),
+            false => self.composer(self.shown, to, spots, wide, window, cx),
+        };
+        let (high, foot) = crate::parts::tall("foot-high", foot, window, cx);
+        let ms = if since.is_some() { 380. } else { 0. };
+        let now = motion::go(key((k, "high")), high, ms, Ease::Back(1.1));
+        let Some(t) = since else {
+            return foot.into_any_element();
+        };
+        let shown = motion::part(t, 60., 260., Ease::Out);
+        div()
+            .w_full()
+            .h(u(now))
+            .relative()
+            .child(
+                foot.absolute()
+                    .left_0()
+                    .bottom(u(-14. * (1. - shown)))
+                    .opacity(shown),
+            )
+            .into_any_element()
+    }
     fn floats(&self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let l = look(cx);
         let some = !self.rows.is_empty();
@@ -806,8 +842,12 @@ impl Render for Column {
         });
         let most = (stand.high - foot_high - 150.).max(160.);
         let dock = self.docked(most, wide, &to, window, cx);
-        let menu = self.slash_menu(&to, window, cx);
-        let foot = self.composer(self.shown, &to, &spots, wide, window, cx);
+        let races = self.talk(cx).is_some_and(|t| t.race.is_some());
+        let menu = match races {
+            false => self.slash_menu(&to, window, cx),
+            true => None,
+        };
+        let foot = self.foot_of(&to, &spots, wide, window, cx);
         let id = self.id;
         col()
             .size_full()

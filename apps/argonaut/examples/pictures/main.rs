@@ -685,6 +685,76 @@ mod unix {
                 .wait(900)
                 .save("git-slim-deep");
         }
+        if wants("several") {
+            let mut s = Set::new(&dir, 1180., 800.);
+            s.feed(scenes::begin()).wait(700);
+            s.command("several").wait(900).save("several-menu");
+            s.s.click(900., 363.);
+            s.wait(160).save("several-tick");
+            s.types("qwen").wait(300).s.keys("enter");
+            s.wait(500).save("several-three");
+            s.s.keys("escape");
+            s.wait(700);
+            s.types("the list jumps when a row is opened, find out why and fix it");
+            s.wait(900).save("several-ask");
+            s.s.keys("enter");
+            s.wait(500).save("several-off");
+        }
+        if wants("race-slim") {
+            let mut s = Set::new(&dir, 1060., 760.);
+            s.feed(scenes::begin()).wait(700);
+            s.command("model").wait(900).save("several-foot");
+            s.s.keys("escape");
+            s.feed(scenes::race([true; 3])).wait(300);
+            for id in ["x0", "x1", "x2"] {
+                s.beside(id).feed(scenes::race([true; 3])).wait(300);
+            }
+            s.wait(900).save("race-slim");
+            s.s.keys("ctrl-w");
+            s.wait(600).save("race-slim-two");
+            let mut s = Set::new(&dir, 560., 760.);
+            s.feed(scenes::begin()).wait(700);
+            for id in ["x0", "x1"] {
+                s.beside(id).feed(scenes::race([true; 3])).wait(300);
+            }
+            s.wait(900).save("race-phone");
+        }
+        if wants("race") {
+            for dark in [false, true] {
+                let n = |name: &str| format!("race-{name}{}", if dark { "-dark" } else { "" });
+                let mut s = Set::new(&dir, 1500., 820.);
+                if dark {
+                    s.dark();
+                }
+                s.feed(scenes::begin()).wait(700);
+                s.command("several").wait(500);
+                for name in ["sonnet", "qwen"] {
+                    s.types(name).wait(200).s.keys("enter");
+                    s.wait(200);
+                }
+                s.s.keys("escape");
+                s.wait(300);
+                s.types("fix it");
+                s.s.keys("enter");
+                s.wait(300);
+                s.feed([serde_json::json!({"race": {"id": "r1", "of": "", "chats": ["x0", "x1", "x2"]}})]);
+                s.feed(scenes::race([false; 3]))
+                    .wait(200)
+                    .save(&n("begins"));
+                s.wait(900).save(&n("works"));
+                s.feed(scenes::race([false, true, false]));
+                s.wait(900).save(&n("first"));
+                s.feed(scenes::race([true; 3])).wait(1200).save(&n("done"));
+                s.feed([serde_json::json!({"race": {"id": "r1", "chat": "x1", "conflicts": ["src/rows.rs"]}})]);
+                s.wait(600).save(&n("clash"));
+                // the cross of the first one
+                s.s.click(459., 769.);
+                s.wait(500).save(&n("leave"));
+                s.feed([serde_json::json!({"race": {"id": "r1", "took": "x1", "gone": ["x0", "x2"], "files": ["src/rows.rs"]}})]);
+                s.feed([scenes::taken()]).wait(160).save(&n("taking"));
+                s.wait(900).save(&n("taken"));
+            }
+        }
         if wants("import") {
             let mut s = Set::new(&dir, 1180., 820.);
             s.feed(scenes::begin()).feed([scenes::finished()]).wait(900);

@@ -1,5 +1,5 @@
 //! The name of the chat, and the ways out of it.
-use argonaut_client::{grid::Seat, words::price};
+use argonaut_client::{grid::Seat, names, words::price};
 use argonaut_ui::{motion::key, *};
 use gpui::{prelude::*, *};
 
@@ -28,13 +28,27 @@ pub fn head(
         .here(desk)
         .map(|r| argonaut_client::words::one_line(&r.title));
     let title = title.filter(|t| !t.is_empty());
+    // all that answer the same have the same name: who it is says more
+    let race = t.race.as_ref();
+    let title = match race {
+        Some(_) => Some(names::label(&desk.config, &t.model)),
+        None => title,
+    };
+    let place = race.map_or(String::new(), |r| {
+        let how = if r.copy {
+            " · in a copy of the project"
+        } else {
+            ""
+        };
+        format!("answer {} of {}{how}", r.at + 1, r.n)
+    });
     let trouble = t.trouble(desk);
     let down = if desk.up {
         String::new()
     } else {
         desk.down.clone()
     };
-    let note = [t.note.to_string(), down, trouble, t.about(desk)]
+    let note = [t.note.to_string(), down, trouble, place, t.about(desk)]
         .into_iter()
         .find(|n| !n.is_empty())
         .unwrap_or_default();
@@ -43,8 +57,8 @@ pub fn head(
         .as_ref()
         .and_then(|i| i.usage.as_ref()?.conversation.as_ref())
         .map_or(String::new(), |u| price(u.cost.as_ref()));
-    let trusted = t.trusted;
-    let changes = desk.gits && !t.project.is_empty() && stand.wide > 560.;
+    let trusted = t.trusted && race.is_none();
+    let changes = race.is_none() && desk.gits && !t.project.is_empty() && stand.wide > 560.;
     let k = own(&"head".into(), window);
     let ink = motion::dye(
         key((k, "ink")),

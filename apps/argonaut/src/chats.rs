@@ -2,6 +2,7 @@
 use std::time::Duration;
 
 use argonaut_client::{
+    names,
     protocol::{Command, Row, Text},
     words::one_line,
 };
@@ -293,6 +294,15 @@ impl Chats {
             t => t,
         };
         let carried = SharedString::from(title.clone());
+        // several have the same name while they answer the same
+        let rival = (!c.race.is_empty() && !sure).then(|| {
+            let cfg = &desk.config;
+            (
+                names::brand(cfg.target(&c.model)),
+                names::label(cfg, &c.model),
+            )
+        });
+        let who = rival.as_ref().map(|r| r.1.clone());
         let tools = |d: Div| {
             let pick = |f: fn(&mut Chats, &Row, &mut Window, &mut Context<Chats>)| {
                 let (me, c) = (me.clone(), c.clone());
@@ -368,6 +378,15 @@ impl Chats {
             _ => d
                 .gap(u(8.))
                 .pr(u(7.))
+                .when_some(who.clone().filter(|_| bit.is_empty()), |d, who| {
+                    d.child(
+                        said(who)
+                            .max_w(u(104.))
+                            .text_size(u(11.))
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(quiet_ink),
+                    )
+                })
                 // it was last written in on another computer
                 .when(!c.from.is_empty() && bit.is_empty(), |d| {
                     d.child(
@@ -405,6 +424,7 @@ impl Chats {
                     .pl(u(12.))
                     .pr(u(5.))
                     .gap(u(8.))
+                    .children(rival.map(|(brand, _)| icon(brand, 16., ink)))
                     .child(
                         col()
                             .flex_1()

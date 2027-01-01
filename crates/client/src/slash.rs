@@ -54,6 +54,7 @@ pub static ALL: &[Slash] = &[
     slash("zoom", "maximize", "all of the room for this chat, and back").rare(),
     slash("close", "x", "close this one, the chat stays saved"),
     slash("model", "sparkles", "pick a model"),
+    slash("several", "columns", "one question to several models, and take the best answer").or(&["race", "compare"]),
     slash("effort", "bulb", "reasoning effort of this server and model").or(&["reasoning"]).takes("[value]"),
     slash("capabilities", "server", "what the server says of the model").rare(),
     slash("plan", "list-check", "plan mode on or off, nothing is run").takes("[exit]"),

@@ -553,6 +553,13 @@ impl Review {
             .talk(cx)
             .map_or(String::new(), |t| t.refused.to_string());
         let sent = self.sent;
+        if self.to.talk(cx).is_some_and(|t| t.race.is_some()) {
+            return col().w_full().child(
+                label("take this one, and then it can be approved")
+                    .text_size(u(12.))
+                    .text_color(l.muted),
+            );
+        }
         let calm = cx.listener(|c, _, w, cx| c.calm(w, cx));
         let line = || row().w_full().flex_wrap().gap(u(6.));
         let acts = match self.doing {

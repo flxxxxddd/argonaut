@@ -85,6 +85,8 @@ events! {
     Bring(Bring) = "bring",
     /// what has become of one of them
     Brought(Brought) = "brought",
+    /// what goes on with a question to several models
+    Race(Race) = "race",
     Tiles(Vec<Tile>) = "tiles",
     ServerCheck(ServerCheck) = "checked",
     /// a server was saved, this is its id

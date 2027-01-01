@@ -25,6 +25,7 @@ brings the hands, and keeps them on a leash you hold.
 - **Has a terminal for you too.** `!` before a line runs it at once, and a shell stands under or beside the chat. The agent
   sees what came out when you want it to.
 - **Plans and asks.** In plan mode nothing changes until you have approved the plan. Questions come as cards, one at a time.
+- **Asks several models at once.** Up to four answer side by side, each in a copy of the project. You take the best one.
 - **Shares the work.** Helpers read side by side, or change a copy of the project. You take their changes or throw them away.
 - **Reads the web**, through the server of the model or a SearXNG of your own.
 - **Remembers what fits.** A long chat is retold ahead of time, in pieces, by a quick model. The whole text stays.

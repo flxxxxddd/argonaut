@@ -6,10 +6,7 @@ use policy::{Mode, Scope};
 impl Owner {
     pub(super) fn scope(&self, chat: &V) -> Scope {
         Scope {
-            root: chat["project"]
-                .as_str()
-                .map(std::path::PathBuf::from)
-                .filter(|p| p.is_dir()),
+            root: race::place(chat),
             home: self.paths.home.clone(),
             settings: self.paths.config.clone(),
         }

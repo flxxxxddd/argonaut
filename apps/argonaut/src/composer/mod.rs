@@ -2,6 +2,7 @@
 pub mod add;
 pub mod files;
 pub mod recipe;
+mod rival;
 pub mod send;
 pub mod slash;
 
@@ -22,7 +23,12 @@ use argonaut_ui::{
 };
 use gpui::{prelude::*, *};
 
-use crate::{column::Column, hands::Hands, spots::Spots};
+use crate::{
+    column::Column,
+    hands::Hands,
+    parts::{faces, faces_wide},
+    spots::Spots,
+};
 
 /// The state of the composer of one chat.
 pub struct Foot {
@@ -44,6 +50,8 @@ pub struct Foot {
     pub flown: Option<std::time::Instant>,
     /// the last way with a colour of its own
     marked: Way,
+    /// one of several answers is to go, when that is said once more
+    leaves: Option<Task<()>>,
     _hears: [Subscription; 2],
 }
 impl Foot {
@@ -75,6 +83,7 @@ impl Foot {
             blanks,
             flown: None,
             marked: Way::Mode(Mode::Plan),
+            leaves: None,
             _hears: [hears, follows],
         }
     }
@@ -109,10 +118,14 @@ pub enum Way {
     Mode(Mode),
     /// a command that is run as it is
     Shell,
+    /// so many models answer it, and each may have the project for itself
+    Several(usize, bool),
 }
 impl Way {
     fn about(self) -> String {
         match self {
+            Way::Several(n, false) => format!("{n} models answer"),
+            Way::Several(n, true) => format!("{n} models · each in a copy of the project"),
             Way::Mode(m) => format!("{} mode", m.word()),
             Way::Shell => "terminal · it runs at once".into(),
         }
@@ -121,6 +134,7 @@ impl Way {
         match self {
             Way::Mode(m) => way(m, l),
             Way::Shell => ("terminal-2", l.fg, l.bg.alpha(1.)),
+            Way::Several(..) => ("columns", l.accent, l.accent_fg),
         }
     }
 }
@@ -291,10 +305,23 @@ impl Column {
         let free = typed && mode == Mode::Free;
         let text = self.foot.area.read(cx).text().to_owned();
         let shell = self.by_hand(&text, cx).is_some();
-        let marked = planning || free || shell;
+        let many: Vec<&'static str> = t
+            .many()
+            .iter()
+            .map(|m| names::brand(cfg.target(m)))
+            .collect();
+        let several = !many.is_empty() && !shell;
+        let marked = planning || free || shell || several;
         if marked {
-            self.foot.marked = if shell { Way::Shell } else { Way::Mode(mode) }
+            let acts = matches!(mode, Mode::Agent | Mode::Autonomous | Mode::Free);
+            let copies = typed && !t.project.is_empty() && acts;
+            self.foot.marked = match () {
+                _ if shell => Way::Shell,
+                _ if several => Way::Several(many.len(), copies),
+                _ => Way::Mode(mode),
+            }
         }
+        let sets_off = t.sets_off();
         let focused = self.foot.area.read(cx).focused(window);
         let full = !text.trim().is_empty() || !t.extra.is_empty() || !t.files.is_empty();
         let empty = t.messages.is_empty();
@@ -347,6 +374,9 @@ impl Column {
             _ if ear == Some(true) => "one moment".into(),
             _ if ear.is_some() => "say it, then let go".into(),
             _ if !self.foot.says.is_empty() => self.foot.says.clone(),
+            _ if sets_off => "one moment, the models are set off".into(),
+            _ if several && broad => "ask all of them, and take the best answer".into(),
+            _ if several => "ask all of them".into(),
             _ if planning => "what to look into or change, nothing is run yet".into(),
             _ if free && !busy => "what to do, nothing will be asked on the way".into(),
             _ if busy => "write the next one, it waits for its turn".into(),
@@ -386,7 +416,9 @@ impl Column {
                     .text(if broad { mode.word() } else { "" })
                     .base(if shown == "mode" {
                         l.control
-                    } else if marked && !shell {
+                    } else if several && (planning || free) {
+                        way(mode, &l).1.alpha(0.16)
+                    } else if (planning || free) && !shell {
                         mark.alpha(0.16)
                     } else {
                         transparent_black()
@@ -421,7 +453,8 @@ impl Column {
                 .on_click(opens("context")),
             )
         });
-        let think = (weighs && roomy && thinks).then(|| {
+        // each of several thinks as hard as it does by itself
+        let think = (weighs && roomy && thinks && many.is_empty()).then(|| {
             let word = if effort.is_empty() {
                 "server default"
             } else {
@@ -441,8 +474,12 @@ impl Column {
                     .on_click(opens("effort")),
             )
         });
-        let name = names::label(&cfg, &model);
-        let alias = model.starts_with("alias:");
+        let several = many.len() > 1;
+        let name = match many.len() {
+            0 => names::label(&cfg, &model),
+            n => format!("{n} models"),
+        };
+        let alias = several || model.starts_with("alias:");
         let line = swap(
             "model-name",
             if alias {
@@ -454,15 +491,21 @@ impl Column {
         );
         let room =
             wide - 22. - if roomy { 250. } else { 170. } - if busy && full { 42. } else { 0. };
-        let whole = line.width(window) + 68.;
+        let signs = if several {
+            faces_wide(many.len(), 24.)
+        } else {
+            18.
+        };
+        let whole = line.width(window) + 50. + signs;
         // a name of which only dots are left says less than its sign alone
         let want = match whole.min(230.).min(room) {
-            w if w < whole.min(110.) => 40.,
+            w if w < whole.min(92. + signs) => 22. + signs,
             w => w,
         };
         let wide_name = motion::go(key((k, "name")), want, 260., Ease::Out);
         let arrow = 180. * motion::turn(key((k, "arrow")), shown == "model", 280., Ease::Back(1.7));
         let brand = names::brand(cfg.target(&model));
+        let brands = several.then(|| faces("faces", &many, 24., l.card, &l, window));
         let which = spots.mark(
             self.id,
             "model",
@@ -477,8 +520,11 @@ impl Column {
                         .pl(u(11.))
                         .pr(u(9.))
                         .gap(u(8.))
-                        .child(icon(brand, 18., l.fg))
-                        .when(wide_name > 70., |d| {
+                        .map(|d| match brands {
+                            Some(brands) => d.child(brands),
+                            None => d.child(icon(brand, 18., l.fg)),
+                        })
+                        .when(wide_name > 52. + signs, |d| {
                             d.child(div().flex_1().min_w_0().child(line)).child(icon_as(
                                 "chevron-down",
                                 14.,
@@ -489,14 +535,18 @@ impl Column {
                         })
                 },
             )
-            .aria_label(format!("model: {name}"))
+            .aria_label(match several {
+                true => name.clone(),
+                false => format!("model: {name}"),
+            })
             .h(u(38.))
             .w(u(wide_name))
             .on_click(opens("model")),
         );
         let dye = mix(l.accent, mark, lit.mark);
         let face = if marked { face } else { l.accent_fg };
-        let go = send::send(full, busy, dye, face, self.foot.flown, to, window, cx);
+        let (can, runs) = (full && !sets_off, busy && !sets_off);
+        let go = send::send(can, runs, dye, face, self.foot.flown, to, window, cx);
         let name = self.foot.marked.about();
         let gap = 16. + measure(&name, 12., FontWeight::SEMIBOLD, window);
         let gap = motion::go(key((k, "gap")), gap, 260., Ease::Out);

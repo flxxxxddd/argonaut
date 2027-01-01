@@ -6,7 +6,7 @@ use std::{
     os::unix::fs::PermissionsExt,
     path::{Path, PathBuf},
 };
-const MAX: u64 = 2_000_000;
+pub(crate) const MAX: u64 = 2_000_000;
 const UNAVAILABLE: &str = "Cannot check storage for undo. Nothing was written.";
 const BAD_LIMIT: &str = "Cannot read the checkpoint limit. Nothing was written.";
 
@@ -100,8 +100,12 @@ pub struct Edit {
     pub removed: usize,
     before: Vec<u8>,
     after: Vec<u8>,
+    /// the file goes
+    gone: bool,
+    /// for a new file, when it is not an ordinary one
+    mode: Option<u32>,
 }
-fn content(path: &Path) -> Result<Option<Vec<u8>>, String> {
+pub(crate) fn content(path: &Path) -> Result<Option<Vec<u8>>, String> {
     match fs::symlink_metadata(path) {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
         Ok(m) if m.is_file() && m.len() <= MAX => fs::read(path)
@@ -111,7 +115,7 @@ fn content(path: &Path) -> Result<Option<Vec<u8>>, String> {
         _ => Err("This is not a plain file.".into()),
     }
 }
-fn save(path: &Path, data: &[u8], mode: Option<u32>) -> std::io::Result<()> {
+pub(crate) fn save(path: &Path, data: &[u8], mode: Option<u32>) -> std::io::Result<()> {
     let dir = path.parent().ok_or(std::io::ErrorKind::InvalidInput)?;
     let mut tmp = tempfile::Builder::new()
         .prefix(".argonaut-")
@@ -278,7 +282,21 @@ impl Edit {
             removed,
             after: after.into_bytes(),
             before,
+            gone: false,
+            mode: None,
         })
+    }
+    /// From one state of a file to another, also when there is none before or after.
+    pub(crate) fn turns(
+        path: &Path,
+        before: Option<Vec<u8>>,
+        after: Option<Vec<u8>>,
+        mode: Option<u32>,
+    ) -> Self {
+        let (existed, gone) = (before.is_some(), after.is_none());
+        let mut edit = Self::between(path, before.unwrap_or_default(), after.unwrap_or_default());
+        (edit.existed, edit.gone, edit.mode) = (existed, gone, mode);
+        edit
     }
     pub(crate) fn between(path: &Path, before: Vec<u8>, after: Vec<u8>) -> Self {
         let (old, new) = (
@@ -295,6 +313,8 @@ impl Edit {
             removed: count(similar::ChangeTag::Delete),
             before,
             after,
+            gone: false,
+            mode: None,
         }
     }
     /// Only what was shown: a file that changed meanwhile is left alone.
@@ -313,7 +333,8 @@ impl Edit {
         unchanged()?;
         let mode = fs::metadata(&self.path)
             .ok()
-            .map(|m| m.permissions().mode() & 0o7777);
+            .map(|m| m.permissions().mode() & 0o7777)
+            .or(self.mode);
         let dir = folder(paths, chat);
         let copy = "The copy for undo could not be saved. Nothing was written.";
         if !plain(chat) || !plain(step) {
@@ -333,7 +354,10 @@ impl Edit {
                 return Err(copy.into());
             }
         }
-        let prepared = json!({"step":step,"path":self.path,"existed":self.existed,"mode":mode,"before":hex(&self.before),"after":hex(&self.after),"added":self.added,"removed":self.removed,"at":millis(),"state":"prepared"});
+        let mut prepared = json!({"step":step,"path":self.path,"existed":self.existed,"mode":mode,"before":hex(&self.before),"after":hex(&self.after),"added":self.added,"removed":self.removed,"at":millis(),"state":"prepared"});
+        if self.gone {
+            prepared["gone"] = json!(true)
+        }
         let mut done = prepared.clone();
         done["state"] = json!("done");
         // Atomic replacement briefly keeps both compact JSON records on disk.
@@ -356,7 +380,12 @@ impl Edit {
             fs::create_dir_all(parent).map_err(|_| "The folder could not be made.")?
         }
         unchanged()?;
-        save(&self.path, &self.after, mode).map_err(|_| "The file could not be written.")?;
+        if self.gone {
+            fs::remove_file(&self.path)
+        } else {
+            save(&self.path, &self.after, mode)
+        }
+        .map_err(|_| "The file could not be written.")?;
         // The file is written either way; undo compares contents, not this word.
         let _ = storage::store(&meta, &done);
         Ok(())
@@ -505,6 +534,17 @@ pub fn copies(paths: &Paths, busy: &dyn Fn(&str) -> bool, before: Option<u64>) -
     }
     report
 }
+/// What is kept of the edits of one chat belongs to another from now on.
+pub fn hand_over(paths: &Paths, from: &str, to: &str) {
+    let (from, to) = (folder(paths, from), folder(paths, to));
+    let Ok(_guard) = checkpoint_lock(&paths.state) else {
+        return;
+    };
+    let all = fs::read_dir(from).into_iter().flatten().flatten();
+    for e in all.filter(|_| storage::private(&to).is_ok()) {
+        let _ = fs::rename(e.path(), to.join(e.file_name()));
+    }
+}
 pub fn folder(paths: &Paths, chat: &str) -> PathBuf {
     paths.state.join("checkpoints").join(chat)
 }
@@ -534,11 +574,12 @@ fn status(r: &V) -> &'static str {
     let now = content(Path::new(s(&r["path"])));
     match now {
         Err(_) => "conflict",
+        Ok(None) if r["gone"] == true => "applied",
         Ok(None) if r["existed"] == false => "undone",
         Ok(None) => "conflict",
         Ok(Some(d)) => {
             let h = hex(&d);
-            if r["after"] == h {
+            if r["after"] == h && r["gone"] != true {
                 "applied"
             } else if r["existed"] == true && r["before"] == h {
                 "undone"
@@ -609,6 +650,8 @@ fn try_undo(paths: &Paths, chat: &str, steps: &[V], dry: bool) -> Result<Vec<V>,
                     if hex(&d) != s(&r["before"]) {
                         return Err(io::ErrorKind::InvalidData.into());
                     }
+                    // a file that was deleted may have been the last one of its folder
+                    fs::create_dir_all(path.parent().ok_or(io::ErrorKind::InvalidInput)?)?;
                     save(&path, &d, r["mode"].as_u64().map(|m| m as u32))
                 })
             } else {

@@ -60,6 +60,8 @@ wire! {
         pub effort: Efforts,
         pub profiles: Vec<crate::Profile>,
         pub cache: Option<bool>,
+        /// the models that were asked together last
+        pub race: Vec<Text>,
         pub notify: Option<bool>,
         #[serde(rename = "memoryBytes")]
         pub memory_bytes: Option<u64>,

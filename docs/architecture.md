@@ -69,6 +69,7 @@ A window that comes back says what it has seen last. It gets what it missed, or 
 | `repo` | the Git repository of a project: what has changed, and the steps from there to a server |
 | `import` | chats of Claude Code and Codex as chats of ours: `story` puts one together, `claude` and `codex` read their files |
 | `mcp` | tools of others |
+| `runtime::race`, `runtime::twin` | one question to several models, and the copies of a project they work in |
 | `link` | sealing chats and joining changes of two computers |
 | `daemon`, `protocol` | the socket, the lines |
 
@@ -97,6 +98,17 @@ much. Where there is nothing to lose it is folded from 40% on: when a chat has r
 that has read nothing from a cache for the last answer.
 The last two questions carry marks of their own, or an answer of many steps would push them out of what the cache looks
 back to.
+
+### Several models at once
+
+Each of them answers in a chat of its own, a branch of the one that was asked in. Who may change files gets a copy of the
+project: a worktree of Git beside the state of Argonaut, with the files as they are on the disk, so also what is not
+committed, and without what Git ignores. Without Git the files are copied. Nothing of it touches the branches or the index
+of the project.
+
+The one that is taken is joined with the project file by file, from three sides: as it was, as the model has left it and as
+it is there now. Either all of it is written or nothing. The steps keep their undo, and the chat takes the place, the name
+and the bills of the one it was asked in. The copies go with the last of the others, or with the next start.
 
 ## The window from inside
 

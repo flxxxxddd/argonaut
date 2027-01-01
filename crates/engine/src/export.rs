@@ -5,22 +5,14 @@ use std::{fs, io, path::Path};
 /// Stands behind the name of a chat until its branch has one of its own.
 pub(crate) const BRANCH: &str = ", branch";
 
-pub fn fork(paths: &Paths, chat: &V, at: usize) -> io::Result<V> {
-    if list(&chat["messages"])[..=at].iter().any(|m| {
-        list(&m["parts"])
-            .iter()
-            .any(|p| matches!(s(&p["state"]), "ask" | "question" | "running"))
-    }) {
-        return Err(io::Error::other("Decide or stop the pending action first"));
-    }
-    let id = token();
-    let dir = paths.state.join("files").join(&id);
-    let own = paths.state.join("files").join(s(&chat["id"]));
-    let mut messages = list(&chat["messages"])[..=at].to_vec();
+/// The files of these messages in the folder of another chat as well.
+pub(crate) fn carry(paths: &Paths, from: &str, to: &str, messages: &mut [V]) -> io::Result<()> {
+    let [own, dir] = [from, to].map(|id| paths.state.join("files").join(id));
     let result = (|| {
         for f in messages
             .iter_mut()
-            .flat_map(|m| m["files"].as_array_mut().into_iter().flatten())
+            .filter_map(|m| m.get_mut("files"))
+            .flat_map(|f| f.as_array_mut().into_iter().flatten())
         {
             let path = Path::new(s(&f["path"])).to_owned();
             if path.parent() != Some(&own) || !path.exists() {
@@ -35,10 +27,24 @@ pub fn fork(paths: &Paths, chat: &V, at: usize) -> io::Result<V> {
         }
         Ok(())
     })();
-    if let Err(e) = result {
+    if result.is_err() {
         let _ = fs::remove_dir_all(dir);
-        return Err(e);
     }
+    result
+}
+pub fn fork(paths: &Paths, chat: &V, at: usize) -> io::Result<V> {
+    fork_as(paths, chat, at, &token())
+}
+pub(crate) fn fork_as(paths: &Paths, chat: &V, at: usize, id: &str) -> io::Result<V> {
+    if list(&chat["messages"])[..=at].iter().any(|m| {
+        list(&m["parts"])
+            .iter()
+            .any(|p| matches!(s(&p["state"]), "ask" | "question" | "running"))
+    }) {
+        return Err(io::Error::other("Decide or stop the pending action first"));
+    }
+    let mut messages = list(&chat["messages"])[..=at].to_vec();
+    carry(paths, s(&chat["id"]), id, &mut messages)?;
     for m in &mut messages {
         for k in ["unsent", "halt", "queued", "plan_end"] {
             remove(m, k);

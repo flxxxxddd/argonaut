@@ -91,6 +91,10 @@ pub struct Shared {
     recipes: HashMap<Text, Arc<Recipes>>,
     /// and the last word about one of them
     pub recipe_said: Option<Arc<Recipes>>,
+    /// the engine asks several models at once
+    pub races: bool,
+    /// so many more could stand here
+    pub room: usize,
     /// the engine takes chats of other agents
     pub brings: bool,
     pub bringing: Bringing,
@@ -325,6 +329,8 @@ impl Desk {
                 thought: None,
                 keeps: false,
                 recipes: HashMap::new(),
+                races: false,
+                room: 0,
                 brings: false,
                 bringing: Bringing::default(),
                 gits: false,
@@ -545,6 +551,10 @@ impl Desk {
         }
         None
     }
+    /// These do not come back.
+    pub(crate) fn forget_closed(&mut self, gone: impl Fn(&str) -> bool) {
+        self.closed.retain(|c| !gone(&c.0))
+    }
     pub fn fresh(&mut self) {
         self.with(self.shared.front, |t, d, now| t.fresh(d, now));
     }
@@ -720,6 +730,7 @@ impl Desk {
                 d.recipes.clear();
                 d.gits = h.git;
                 d.brings = h.bring;
+                d.races = h.race;
                 d.bringing.lost();
                 for r in d.reviews.values_mut().map(Arc::make_mut) {
                     // an engine that has ended answers nothing
@@ -729,6 +740,7 @@ impl Desk {
             }
             Event::Tiles(t) => d.tiles = t,
             Event::Bring(b) => d.bringing.listed(b),
+            Event::Race(r) => self.raced(r, now),
             Event::Brought(b) => {
                 if let Some(chat) = d.bringing.heard(b) {
                     self.open(&chat)
@@ -929,6 +941,7 @@ impl Desk {
         self.follow(now)
     }
     fn follow(&mut self, now: Instant) {
+        self.shared.room = MOST.saturating_sub(self.grid.len());
         for t in &mut self.talks {
             t.follow(&mut self.shared, now)
         }

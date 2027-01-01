@@ -1,6 +1,11 @@
 //! Small pieces that several places of the window are made of.
 use argonaut_client::keys;
-use argonaut_ui::{Look, at, row, said, u};
+use argonaut_ui::{
+    Look, at, icon_as,
+    look::tint,
+    motion::{self, Ease},
+    own, row, said, u,
+};
 use gpui::{prelude::*, *};
 
 /// One key as it looks on a keyboard.
@@ -86,4 +91,39 @@ pub fn tall(
         .child(child)
         .child(measure.absolute().inset_0());
     (known, it)
+}
+
+/// Who was chosen, one over the edge of the other. A new one jumps out.
+pub fn faces(
+    id: &'static str,
+    brands: &[&'static str],
+    side: f32,
+    back: Hsla,
+    l: &Look,
+    window: &mut Window,
+) -> Div {
+    let k = own(&id.into(), window);
+    let over = side * 0.24;
+    row()
+        .flex_none()
+        .pl(u(over))
+        .children(brands.iter().enumerate().map(|(i, brand)| {
+            let size = motion::go_from(motion::key((k, i)), 0.3, 1., 320., Ease::Back(2.4));
+            div()
+                .ml(u(-over))
+                .size(u(side))
+                .flex_none()
+                .rounded_full()
+                .bg(tint(back, l.fg.alpha(0.1)))
+                .border(u(1.5))
+                .border_color(back)
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(icon_as(brand, side * 0.56, l.fg, size, 0.))
+        }))
+}
+/// How wide that is.
+pub fn faces_wide(n: usize, side: f32) -> f32 {
+    side + (n.max(1) - 1) as f32 * side * 0.76
 }

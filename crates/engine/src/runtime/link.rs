@@ -58,7 +58,10 @@ impl Owner {
     pub(super) fn link_step(&mut self) {
         let changed = self.chats.touched.take();
         let Some(tx) = &self.link.tx else { return };
+        let races = |id: &String| self.chats.items.get(id).is_some_and(race::runs);
         self.link.waits.extend(changed);
+        // what is still to be chosen from stays here
+        self.link.waits.retain(|id| !races(id));
         self.link.waits.retain(|id| {
             if self.queue.active.contains_key(id) {
                 return true;

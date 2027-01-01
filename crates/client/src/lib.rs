@@ -10,6 +10,7 @@ pub mod grid;
 pub mod keys;
 pub mod names;
 pub mod palette;
+pub mod race;
 pub mod recipe;
 pub mod review;
 pub mod slash;

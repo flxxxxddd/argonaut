@@ -29,6 +29,12 @@ the network closed for commands, pages nobody has named are asked for too.
 What this leaves open is what the fence leaves open: a command can spoil the project itself, so have it in Git, and while the
 network is open it can send out what it can read.
 
+## Several models at once
+
+When several models answer the same and may change files, each works in a copy of the project and is not asked there: the
+fence is around the copy, and the project itself can not be written. Where there is no working fence, only edits of the copy go
+by themselves, and commands are asked for. Only the changes of the answer you take come into the project, never over a line you have changed since.
+
 ## What you run yourself
 
 A line that begins with `!`, and a terminal beside a chat, are yours: no model has a say in them, there is no fence around

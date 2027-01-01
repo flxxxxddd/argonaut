@@ -136,6 +136,25 @@ when there is more in the file since.
 that was taken and has not grown is only named again. One that has grown takes the place of its copy, or comes beside it
 when something was said in the copy.
 
+### Several models at once
+
+`{"do":"race","act":"start","models":[MODEL,…]}` is a `send` to two to four models: it takes the same fields. When the
+copies of the project are there `{"race":{"id":…,"of":CHAT,"chats":[ID,…]}}` comes, one chat for each model in their
+order; `of` is the chat it was asked in, empty for a new one. When nothing comes of it, `back` brings the question. The
+rows and dialogs of these chats have a `race`, in a dialog with its place `at` of `n`, the `mode` the chat has afterwards
+and `copy`, when it works in one. Nothing else can be asked there, and they stay on this computer.
+
+| `act` | |
+|:--|:--|
+| `take` | `chat` goes on, in the place of the one that was asked in, and its changes come into the project. `files: false` leaves them |
+| `drop` | this one goes |
+| `end` | all of them go |
+
+`race` says what has become of it: the chat that goes on is `took`, the one it has become `was`, those that are `gone`, the
+`files` that were written and the ones that were `left`. When none is left `took` is the chat as it was, and `text` the
+question. With `conflicts` nothing was taken: these files have changed in the project too, in the same places. Who was
+not chosen stands in the `beat` of the question.
+
 ### Files by their names
 
 `@src/main.rs` in a question is a file of the project, `@src/main.rs:10-40` some of its lines, `@"my notes.md"` one with
@@ -181,7 +200,7 @@ pieces that are told and not used yet.
 
 | | Commands |
 |:--|:--|
-| chats | `open` `rename` `pin` `mute` `delete` `wipe` `find` `seek` `paths` `recipes` `git` `bring` `tiles` `fork` `project` `trust` `mode` |
+| chats | `open` `rename` `pin` `mute` `delete` `wipe` `find` `seek` `paths` `recipes` `git` `bring` `race` `tiles` `fork` `project` `trust` `mode` |
 | while it works | `stop` `pause` `resume` `limits` `terminal` `terminal-input` `terminal-size` |
 | by hand | `shell` `shell-open` `shell-close` |
 | what was changed | `changes` `undo` `copies` `export` `handoff` |

@@ -8,8 +8,9 @@ use std::{
 use argonaut_protocol::{
     Answered, Changes, Command, Copies, Delta, Dialog, Event, ExportPreview, Given, Handoff,
     Helped, Hooks, Idea, Inspect, Inspection, Instructions, Learned, LimitsNow, Memory, Message,
-    Mode, Parent, Part, Path, Paths, PlanMore, Profiles, ReplyDraft, Role, Schedules, Screen, Send,
-    ServerLook, Servers, Skills, Sought, State, Text, Thinking, Todo, TodoList, Verify, View,
+    Mode, Parent, Part, Path, Paths, PlanMore, Profiles, RaceAct, Racing, ReplyDraft, Role,
+    Schedules, Screen, Send, ServerLook, Servers, Skills, Sought, State, Text, Thinking, Todo,
+    TodoList, Verify, View,
 };
 use serde_json::Value;
 
@@ -152,6 +153,12 @@ pub struct Talk {
     pub workers: Text,
     pub muted: bool,
     pub branch: Option<Parent>,
+    /// it is one of several that answer the same
+    pub race: Option<Racing>,
+    /// it is taken, the engine does it
+    pub taking: bool,
+    /// why it could not be: files that were changed in the project too
+    pub clash: Vec<Text>,
 
     // ── the next question ──
     pub draft: String,
@@ -160,6 +167,10 @@ pub struct Talk {
     pub extra: Vec<Text>,
     /// effort for the next message only
     pub once: Text,
+    /// the next question goes to all of these
+    pub several: Vec<Text>,
+    /// and the one that is on its way went to these
+    pub(crate) asked: Vec<Text>,
     pub note: Text,
 
     // ── how it weighs ──
@@ -226,6 +237,11 @@ impl Talk {
             workers: "default".into(),
             muted: false,
             branch: None,
+            race: None,
+            taking: false,
+            clash: vec![],
+            several: vec![],
+            asked: vec![],
             draft: String::new(),
             files: vec![],
             extra: vec![],
@@ -471,17 +487,33 @@ impl Talk {
         let with = with.unwrap_or_else(|| self.extra.clone());
         let followup = self.runs(desk);
         let nothing = text.trim().is_empty() && with.is_empty() && self.files.is_empty();
-        if !desk.up || self.sent() && !followup || nothing {
+        if !desk.up || self.sent() && !followup || nothing || self.race.is_some() {
             return false;
+        }
+        let many = self.many().to_vec();
+        if !many.is_empty() {
+            let why = match self.alone(desk) {
+                "" if many.len() > desk.room + 1 => format!(
+                    "there is room for {} beside this one, close some of the others",
+                    desk.room
+                ),
+                why => why.into(),
+            };
+            if !why.is_empty() {
+                self.hint(why, now);
+                return false;
+            }
         }
         if with.iter().any(|w| &**w == "screenshot") {
             desk.veil.start(now, 1500);
             desk.said.push(Said::StepAside)
         }
         if !followup {
-            self.sending.start(now, 6000)
+            // a large project takes a while to be copied
+            self.sending
+                .start(now, if many.is_empty() { 6000 } else { 180_000 })
         }
-        desk.tell(Command::Send(Box::new(Send {
+        let send = Box::new(Send {
             chat: self.current.clone(),
             text: text.into(),
             files: std::mem::take(&mut self.files),
@@ -494,7 +526,15 @@ impl Talk {
             mode: desk.typed.then_some(self.mode),
             effort: (!self.once.is_empty()).then(|| self.once.clone()),
             window: None,
-        })));
+        });
+        self.asked = many.clone();
+        desk.tell(match many.is_empty() {
+            true => Command::Send(send),
+            false => Command::Race {
+                act: RaceAct::Start { models: many, send },
+            },
+        });
+        self.several.clear();
         self.extra.clear();
         self.draft.clear();
         self.once = "".into();
@@ -539,7 +579,9 @@ impl Talk {
         let files = std::mem::take(&mut self.files);
         let (draft, extra, once) = (self.draft.clone(), self.extra.clone(), self.once.clone());
         let was = std::mem::replace(&mut self.named, named);
+        let several = std::mem::take(&mut self.several);
         let sent = self.send(text, Some(vec![]), desk, now);
+        self.several = several;
         (self.files, self.draft, self.extra) = (files, draft, extra);
         (self.once, self.named) = (once, was);
         sent
@@ -839,6 +881,11 @@ impl Talk {
         self.current = id;
         self.counted = None;
         self.branch = None;
+        self.race = None;
+        self.taking = false;
+        self.clash.clear();
+        self.several.clear();
+        self.asked.clear();
         self.compact_own = "".into();
         self.export = None;
         self.learned = None;
@@ -887,12 +934,20 @@ impl Talk {
         };
         self.muted = d.mute;
         self.branch = d.parent;
+        self.race = d.race;
+        if self.race.is_none() {
+            self.taking = false;
+            self.clash.clear()
+        }
         self.compact_own = d.compact;
         self.folded = d.view.map(Arc::new)
     }
     /// A question that was not taken comes back into the composer.
     pub(crate) fn restore(&mut self, b: argonaut_protocol::Back, now: Instant) {
         self.sending.stop();
+        if !self.asked.is_empty() {
+            self.several = std::mem::take(&mut self.asked)
+        }
         self.draft = b.text.to_string();
         self.files = b.files;
         self.extra = b.with;
@@ -901,6 +956,8 @@ impl Talk {
     }
     pub(crate) fn lost(&mut self, now: Instant) {
         self.sending.stop();
+        self.asked.clear();
+        self.taking = false;
         self.compacting = None;
         self.weigh(now)
     }

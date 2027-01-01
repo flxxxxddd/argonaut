@@ -1,5 +1,9 @@
 //! What the user has said. A pencil turns it into a field, and all that comes after it is written anew.
-use argonaut_client::protocol::{Command, Message, Mode, Text, mention};
+use argonaut_client::{
+    names,
+    protocol::{Command, Message, Mode, Text, mention},
+    words::span,
+};
 use argonaut_ui::{area::Area, look::lighter, motion::key, *};
 use gpui::{prelude::*, *};
 
@@ -16,6 +20,7 @@ fn mark_of(name: &str) -> &'static str {
         "system logs" | "logs" => "heartbeat",
         "terminal" | "command" => "terminal-2",
         "updates" => "package",
+        "left out" => "info-circle",
         _ => "paperclip",
     }
 }
@@ -99,6 +104,41 @@ pub fn ask(
                 )
             },
         )
+        .when(editing.is_none() && !m.beat.is_empty(), |d| {
+            d.child(chosen(m, to, &l, cx))
+        })
+}
+
+/// Several models were asked, and the answer below is the one that was taken.
+fn chosen(m: &Message, to: &Hands, l: &Look, cx: &App) -> Div {
+    let cfg = &to.host.read(cx).desk.config;
+    row()
+        .max_w_full()
+        .min_h(u(20.))
+        .pr(u(6.))
+        .gap(u(8.))
+        .flex_wrap()
+        .justify_end()
+        .child(label("chosen over").text_size(u(12.)).text_color(l.muted))
+        .children(m.beat.iter().map(|b| {
+            let took = b.took.map_or(String::new(), |n| span(n.round()));
+            row()
+                .gap(u(5.))
+                .child(icon(names::brand(cfg.target(&b.model)), 13., l.muted))
+                .child(
+                    said(names::label(cfg, &b.model))
+                        .text_size(u(12.))
+                        .text_color(l.muted),
+                )
+                .when(!took.is_empty(), |d| {
+                    d.child(
+                        label(took)
+                            .text_size(u(12.))
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(l.muted.alpha(0.7)),
+                    )
+                })
+        }))
 }
 
 fn bubble(m: &Message, shown: f32, busy: bool, to: &Hands, l: &Look) -> Div {

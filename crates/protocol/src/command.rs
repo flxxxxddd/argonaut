@@ -59,6 +59,8 @@ pub enum Command {
     Forget { path: Text },
     Paste,
     Send(Box<Send>),
+    /// one question to several models, and what becomes of their answers
+    Race { #[serde(flatten)] act: RaceAct },
     Edit { chat: Chat, id: Text, text: String },
     Retry { chat: Chat, id: Text },
     Stop { chat: Chat },
@@ -340,6 +342,22 @@ pub enum BringAct {
     Take { ids: Vec<Text> },
     #[serde(untagged)]
     Look {},
+}
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(tag = "act", rename_all = "lowercase")]
+pub enum RaceAct {
+    /// 2 to 4 different ones, each answers in a chat of its own
+    Start {
+        models: Vec<Text>,
+        #[serde(flatten)]
+        send: Box<Send>,
+    },
+    /// This one goes on, the others go. Without `files` the project stays as it is.
+    Take { chat: Chat, files: bool },
+    /// this one goes
+    Drop { chat: Chat },
+    /// all of them go
+    End { chat: Chat },
 }
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(tag = "act", rename_all = "lowercase")]

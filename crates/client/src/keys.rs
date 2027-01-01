@@ -76,6 +76,7 @@ pub static ALL: &[Action] = &[
 
     on("writing", "write", "pencil", "main-l", "into the field to write in", "focus composer input писать поле ввода"),
     on("writing", "model", "sparkles", "main-shift-m", "pick a model", "модель"),
+    on("writing", "several", "columns", "main-shift-a", "ask several models at once", "race compare versus best answer несколько моделей сравнить"),
     on("writing", "effort", "bulb", "main-shift-e", "how hard it thinks", "reasoning effort усилие думает"),
     on("writing", "free", "flame", "main-shift-f", "free mode, and back", "yolo skip permissions свободный режим"),
     on("writing", "speak", "microphone", "alt-v", "speak, and again to write it down", "dictate voice голос диктовка"),

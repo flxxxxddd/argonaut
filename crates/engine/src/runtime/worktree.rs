@@ -35,7 +35,7 @@ pub(super) fn files(v: &V) -> Result<Vec<String>> {
     }
     Ok(names)
 }
-fn git(dir: &Path, args: &[&str], input: Option<&[u8]>) -> Result<Vec<u8>> {
+pub(super) fn git(dir: &Path, args: &[&str], input: Option<&[u8]>) -> Result<Vec<u8>> {
     let mut cmd = Command::new("git");
     cmd.env_clear()
         .env("PATH", std::env::var_os("PATH").unwrap_or_default())
@@ -213,7 +213,7 @@ fn plain(path: &Path) -> Result<Vec<u8>> {
 }
 /// Three ways: the approved commit, the project as it is now, the copy of the helper.
 /// None if both have changed the same place.
-fn joined(base: &[u8], ours: &[u8], theirs: &[u8]) -> Result<Option<Vec<u8>>> {
+pub(super) fn joined(base: &[u8], ours: &[u8], theirs: &[u8]) -> Result<Option<Vec<u8>>> {
     if ours == base {
         return Ok(Some(theirs.into()));
     }

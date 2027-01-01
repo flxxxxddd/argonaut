@@ -145,7 +145,8 @@ impl Owner {
             j["last"]["state"] = json!(if stopped { "stopped" } else { kind });
             let _ = self.keep_jobs(&all);
         }
-        if !stopped {
+        // of several that answer the same the last one says so
+        if !stopped && !self.race_goes(id) {
             self.notice(id, kind)
         }
     }

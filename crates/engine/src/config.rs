@@ -197,7 +197,7 @@ pub fn shown(cfg: &V) -> V {
             &cfg["agent"],
             &[
                 "limits", "effort", "compact", "profiles", "profile", "hooks", "memory", "notify",
-                "workers", "web", "fence", "spending",
+                "workers", "web", "fence", "spending", "race",
             ],
         )
     }

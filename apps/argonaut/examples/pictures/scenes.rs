@@ -10,7 +10,7 @@ pub fn begin() -> Vec<Value> {
     let model = |id: &str| json!({"id": id});
     vec![
         json!({"engine": 1, "compact": "auto"}),
-        json!({"hello": {"deltas": true, "tools": true, "shells": true, "ideas": true, "recipes": true, "git": true, "bring": true, "v": 1}}),
+        json!({"hello": {"deltas": true, "tools": true, "shells": true, "ideas": true, "recipes": true, "git": true, "bring": true, "race": true, "v": 1}}),
         json!({"config": {
             "model": "alias:smart",
             "stars": ["xvii/claude-sonnet-5-6"],
@@ -1208,4 +1208,71 @@ pub fn diff(project: &str, whole: bool) -> Value {
 }
 pub fn git_said(project: &str, act: &str, ok: bool, text: &str) -> Value {
     json!({"gitSaid": {"chat": "a", "project": project, "act": act, "ok": ok, "text": text}})
+}
+
+/// Three models answer the same: who is done already, and who has changed what.
+pub const RIVALS: [(&str, &str, &str); 3] = [
+    ("x0", "xvii/claude-opus-5-6", "Claude Opus 5.6"),
+    ("x1", "xvii/claude-sonnet-5-6", "Claude Sonnet 5.6"),
+    ("x2", "home/qwen3-32b", "Qwen3 32B"),
+];
+const JUMPS: &str = "the list jumps when a row is opened, find out why and fix it";
+pub fn race(done: [bool; 3]) -> Vec<Value> {
+    let mut rows: Vec<Value> = RIVALS
+        .iter()
+        .enumerate()
+        .map(|(i, (id, model, _))| {
+            json!({"id": id, "title": "The list jumps when a row opens", "updated": now(), "count": 2, "model": model,
+                "busy": !done[i], "race": "r1", "project": "/home/me/projects/engine"})
+        })
+        .collect();
+    rows.extend(chats());
+    let mut all = vec![json!({"chats": rows})];
+    all.extend((0..3).map(|i| rival(i, done[i])));
+    all
+}
+fn rival(i: usize, done: bool) -> Value {
+    let (id, model, name) = RIVALS[i];
+    let say = [
+        "The height of a row is measured **before** its text is wrapped, so the list keeps the old one until the next frame.\n\nNow it is measured again when a row opens, in `rows.rs`, and what is read stays where it is. All 41 tests pass.",
+        "`splice` tells the list only how many rows there are. I call `remeasure` for the row that was opened, and the jump is gone.",
+        "I have moved the measuring into the row itself. The list now waits for it, which costs a frame.",
+    ][i];
+    let (added, removed) = [(14, 3), (4, 1), (38, 22)][i];
+    let edit = tool(
+        &format!("e{i}"),
+        "edit_file",
+        json!({"path": "src/rows.rs"}),
+        json!({"change": {"path": "/home/me/projects/engine/src/rows.rs", "shown": "src/rows.rs", "added": added, "removed": removed},
+            "diff": "@@ -41,3 +41,4 @@\n     let row = self.rows.get(i);\n-    self.list.splice(i..i + 1, 1);\n+    self.list.splice(i..i + 1, 1);\n+    self.list.remeasure(i);\n     cx.notify()"}),
+    );
+    let mut answer = json!({"id": format!("m{i}"), "role": "assistant", "at": now() - 21_000, "model": model, "name": name,
+        "run": {"id": format!("r{i}"), "seq": 4, "steps": 3},
+        "parts": [
+            tool(&format!("s{i}"), "read_file", json!({"path": "src/rows.rs"}), json!({"why": "read a file", "command": "read_file src/rows.rs", "output": "use gpui::*;"})),
+            edit]});
+    if done {
+        answer["took"] = json!([38.4, 12.1, 71.][i]);
+        let (wrote, cost) = [(1840, "0.1240"), (620, "0.0310"), (3910, "0")][i];
+        answer["receipt"] = json!({"reported": {"input": 21_000, "output": wrote}, "cost": {"currency": "USD", "amount": cost}});
+        answer["parts"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({"type": "text", "text": say}))
+    } else {
+        answer["busy"] = json!("working")
+    }
+    json!({"dialog": {"id": id, "model": model, "mode": "free", "trusted": false, "project": "/home/me/projects/engine",
+        "race": {"id": "r1", "of": "", "at": i, "n": 3, "mode": "agent", "copy": true},
+        "messages": [{"id": "q", "role": "user", "at": now() - 22_000, "text": JUMPS}, answer]}})
+}
+/// One of them goes on.
+pub fn taken() -> Value {
+    let mut d = rival(1, true);
+    let c = &mut d["dialog"];
+    c["race"] = Value::Null;
+    c["mode"] = json!("agent");
+    c["messages"][0]["beat"] =
+        json!([{"model": RIVALS[0].1, "took": 38.4}, {"model": RIVALS[2].1, "took": 71.}]);
+    d
 }
