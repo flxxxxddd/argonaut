@@ -88,6 +88,7 @@ pub static ALL: &[Action] = &[
     on("window", "list", "layout-sidebar", "main-b", "the list of chats", "sidebar список"),
     on("window", "palette", "wand", "main-p main-shift-p", "find anything and do it", "command palette commands палитра команды всё"),
     on("window", "find", "search", "main-k", "find a chat", "search поиск чат"),
+    on("window", "seek", "search", "main-f", "find words in this chat", "search in page поиск в чате слова"),
     on("window", "side", "note", "main-shift-b", "the panel on the side", "right panel панель справа"),
     on("window", "terminal", "terminal-2", "main-j ctrl-`", "into a terminal, and back to the chat", "shell терминал"),
     on("window", "diff", "history", "main-shift-g", "what was changed", "changes правки изменения"),

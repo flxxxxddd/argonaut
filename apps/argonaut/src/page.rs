@@ -564,6 +564,7 @@ impl Page {
             "list" => self.toggle_list(window, cx),
             "palette" => self.open_palette(window, cx),
             "find" => self.find(window, cx),
+            "seek" => self.command("find", "", window, cx),
             "side" => self.aside(window, cx),
             "terminal" => self.cross(window, cx),
             "diff" | "help" => {
@@ -923,6 +924,7 @@ impl Page {
             _ if is(&["beside", "below", "terminal"]) && d.full() => {
                 "there is no room for one more"
             }
+            _ if is(&["find", "seek"]) && t.messages.is_empty() => "nothing was said here yet",
             _ if name == "back" && !d.may_go_back() => "nothing was closed here",
             _ if name == "close" && d.talks.len() == 1 => "it is the only chat",
             _ if name == "zoom" && d.grid.len() == 1 => "it is the only one",
@@ -970,6 +972,12 @@ impl Page {
             "close" => {
                 let id = self.front(cx);
                 self.shut(id, window, cx)
+            }
+            "find" => {
+                let (c, words) = (front, rest.to_owned());
+                if let Some(c) = c {
+                    c.update(cx, |c, cx| c.seek(&words, window, cx))
+                }
             }
             "effort" if !rest.is_empty() => {
                 let known = ["auto", "default"].contains(&rest)

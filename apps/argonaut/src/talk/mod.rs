@@ -5,5 +5,6 @@ pub mod helpers;
 pub mod lag;
 pub mod receipt;
 pub mod rows;
+pub mod seek;
 pub mod step;
 pub mod thought;

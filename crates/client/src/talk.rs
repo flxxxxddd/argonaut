@@ -9,7 +9,7 @@ use argonaut_protocol::{
     Answered, Changes, Command, Copies, Delta, Dialog, Event, ExportPreview, Given, Handoff,
     Helped, Hooks, Idea, Inspect, Inspection, Instructions, Learned, LimitsNow, Memory, Message,
     Mode, Parent, Part, PlanMore, Profiles, ReplyDraft, Role, Schedules, Screen, Send, ServerLook,
-    Servers, Skills, State, Text, Thinking, Todo, TodoList, Verify, View,
+    Servers, Skills, Sought, State, Text, Thinking, Todo, TodoList, Verify, View,
 };
 use serde_json::Value;
 
@@ -188,6 +188,8 @@ pub struct Talk {
     pub known: Known,
     /// steps with all of their output, once they were opened
     pub details: HashMap<Text, Arc<Part>>,
+    /// which steps have printed what is looked for
+    pub sought: Option<Arc<Sought>>,
     /// what the terminals of steps show
     pub screens: HashMap<Text, Screens>,
     /// how the last act with a helper went, by step and number
@@ -243,6 +245,7 @@ impl Talk {
             refused: "".into(),
             known: Known::default(),
             details: HashMap::new(),
+            sought: None,
             screens: HashMap::new(),
             helped: HashMap::new(),
             seq: 0,
@@ -793,6 +796,7 @@ impl Talk {
         self.refused = "".into();
         self.once = "".into();
         self.details.clear();
+        self.sought = None;
         self.screens.clear();
         self.helped.clear();
         self.ask_effort = true;
@@ -951,6 +955,7 @@ impl Talk {
                 self.details
                     .insert(d.part.id.clone(), Arc::new(d.part.clone()));
             }
+            Event::Sought(s) if mine(&s.chat) => self.sought = Some(Arc::new(s.clone())),
             Event::Screen(s) if mine(&s.chat) => {
                 self.screens.entry(s.step.clone()).or_default().take(s)
             }

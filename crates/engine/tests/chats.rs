@@ -31,6 +31,9 @@ fn reopen() {
     assert!(detail["part"].get("told").is_none());
     hub.send(json!({"do":"find","q":"HELLO проверка"}));
     assert_eq!(hub.wait("found")["hits"][0]["id"], "aa");
+    hub.send(json!({"do":"seek","chat":"aa","q":"TES"}));
+    let sought = hub.wait("sought");
+    assert_eq!(sought["steps"], json!([{"step":"dd","n":1}]));
     hub.send(json!({"do":"trust","chat":"aa","on":true}));
     assert_eq!(hub.wait("trusted")["on"], true);
     hub.send(json!({"do":"rename","chat":"aa","title":"  renamed "}));

@@ -509,6 +509,37 @@ mod unix {
             s.s.keys("enter");
             s.wait(1400).save("palette-in");
         }
+        if wants("seek") {
+            let mut s = Set::new(&dir, 1180., 720.);
+            s.feed(scenes::begin())
+                .feed([scenes::unprinted()])
+                .wait(900);
+            s.s.keys("ctrl-f");
+            s.wait(120).save("seek-comes");
+            s.types("zstd").wait(500);
+            s.feed([serde_json::json!({"sought": {"chat": "a", "q": "zstd", "steps": [{"step": "s3", "n": 1}]}})]);
+            s.wait(700).save("seek");
+            for _ in 0..4 {
+                s.s.keys("shift-enter");
+                s.wait(700);
+            }
+            s.save("seek-up").s.keys("shift-enter shift-enter");
+            s.wait(700).save("seek-far");
+            s.feed([scenes::whole()]).wait(900).save("seek-printed");
+            for _ in 0..3 {
+                s.s.keys("shift-enter");
+                s.wait(700);
+            }
+            s.save("seek-step").s.keys("escape");
+            s.wait(500).save("seek-shut");
+            let mut s = Set::new(&dir, 1180., 720.);
+            s.feed(scenes::begin()).feed([scenes::printed()]).wait(900);
+            s.s.keys("ctrl-f");
+            s.types("part-4").wait(1600).save("seek-deep");
+            s.s.keys("enter enter enter enter enter");
+            s.wait(1600).save("seek-deeper");
+            s.types("0").wait(600).save("seek-nothing");
+        }
         if want.iter().any(|w| w == "pace") {
             pace(&dir)
         }

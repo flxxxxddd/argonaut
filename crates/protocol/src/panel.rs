@@ -524,6 +524,16 @@ wire! {
         pub q: Text,
         pub hits: Vec<Hit>,
     }
+    pub struct Sought {
+        pub chat: Text,
+        pub q: Text,
+        pub steps: Vec<Printed>,
+    }
+    /// a step whose output has the words, and how often
+    pub struct Printed {
+        pub step: Text,
+        pub n: usize,
+    }
     pub struct Hit {
         pub id: Text,
         pub bit: Text,

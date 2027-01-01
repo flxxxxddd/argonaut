@@ -25,6 +25,7 @@ use crate::{
         helpers::Opened,
         lag::{Lag, MOST, lagging},
         rows::{Is, Row, RowKey},
+        seek::{Glide, Seek},
     },
     terminal::{Terminal, Whose},
     voice::Ear,
@@ -56,7 +57,9 @@ pub struct Column {
     asked: HashSet<Text>,
     terminals: HashMap<Text, Entity<Terminal>>,
     /// where one was before a jump
-    origin: Option<RowKey>,
+    pub(crate) origin: Option<RowKey>,
+    pub(crate) seek: Option<Seek>,
+    pub(crate) glide: Option<Glide>,
     flash: Option<(RowKey, Instant)>,
     editing: Option<(Text, Entity<Area>, Subscription)>,
     clock: Option<Task<()>>,
@@ -126,6 +129,8 @@ impl Column {
             asked: HashSet::new(),
             terminals: HashMap::new(),
             origin: None,
+            seek: None,
+            glide: None,
             flash: None,
             editing: None,
             clock: None,
@@ -163,7 +168,10 @@ impl Column {
     // ── what the engine has said ──
     fn follow(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.follow_draft(cx);
+        let was = (self.version, self.talk(cx).map_or(0, |t| t.details.len()));
         self.follow_rows(cx);
+        let now = (self.version, self.talk(cx).map_or(0, |t| t.details.len()));
+        self.follow_seek(was != now, cx);
         self.follow_dock(window, cx);
         self.follow_terminals(window, cx);
         self.tick(cx)
@@ -222,6 +230,8 @@ impl Column {
         self.asked.clear();
         self.terminals.clear();
         self.origin = None;
+        self.seek = None;
+        self.glide = None;
         self.flash = None;
         self.editing = None;
         self.foot.forget_history();
@@ -401,13 +411,10 @@ impl Column {
 
     // ── what is open in it ──
     pub fn flip(&mut self, k: &RowKey, what: &'static str, cx: &mut Context<Self>) {
-        let k = (k.clone(), what);
-        if !self.opened.remove(&k) {
-            self.opened.insert(k.clone());
-        }
+        self.turn((k.clone(), what));
         self.hold();
         if what == "step" {
-            self.want(&k.0, cx)
+            self.want(k, cx)
         }
         cx.notify()
     }
@@ -415,7 +422,19 @@ impl Column {
     fn opens(&self, r: &Row) -> bool {
         self.opened.contains(&(r.key(), "step")) != r.mine()
     }
-    fn want(&mut self, k: &RowKey, cx: &mut Context<Self>) {
+    pub(crate) fn is_open(&self, r: &Row, what: &'static str) -> bool {
+        match what {
+            "step" => self.opens(r),
+            _ => self.opened.contains(&(r.key(), what)),
+        }
+    }
+    /// From open to shut, or back.
+    pub(crate) fn turn(&mut self, k: (RowKey, &'static str)) {
+        if !self.opened.remove(&k) {
+            self.opened.insert(k);
+        }
+    }
+    pub(crate) fn want(&mut self, k: &RowKey, cx: &mut Context<Self>) {
         let Some(p) = self
             .rows
             .iter()
@@ -462,15 +481,24 @@ impl Column {
     }
 
     // ── places in the talk ──
+    /// The line at the top, or the last one while the end is followed.
+    pub(crate) fn place(&self) -> RowKey {
+        let top = self.list.logical_scroll_top().item_ix;
+        let row = match self.list.is_following_tail() {
+            true => self.rows.last(),
+            false => self.rows.get(top).or(self.rows.last()),
+        };
+        row.map(Row::key).unwrap_or_default()
+    }
+    pub(crate) fn flash(&mut self, k: &RowKey) {
+        self.flash = Some((k.clone(), motion::now()))
+    }
     /// To a part of the talk, and back to where one was.
     pub fn jump(&mut self, k: &RowKey, window: &Window, cx: &mut Context<Self>) {
         let Some(i) = self.rows.iter().position(|r| r.key() == *k) else {
             return;
         };
-        let was = (!self.list.is_following_tail())
-            .then(|| self.rows.get(self.list.logical_scroll_top().item_ix))
-            .flatten()
-            .map(Row::key);
+        let was = self.place();
         self.list.scroll_to(ListOffset {
             item_ix: i,
             offset_in_item: px(0.),
@@ -479,8 +507,8 @@ impl Column {
         let room = self.list.viewport_bounds().size.height;
         self.list
             .scroll_by(-(room - at(MOST, window)) * 0.3 - at(MOST, window));
-        self.origin = Some(was.unwrap_or_else(|| self.rows[self.rows.len() - 1].key()));
-        self.flash = Some((k.clone(), motion::now()));
+        self.origin = Some(was);
+        self.flash(k);
         cx.notify()
     }
     pub fn jump_step(&mut self, step: &str, window: &Window, cx: &mut Context<Self>) {
@@ -625,7 +653,7 @@ impl Column {
                         .bg(l.accent.alpha(lit)),
                 )
             })
-            .child(body)
+            .child(words::sought(self.lights(i, cx), body))
             .into_any_element()
     }
 
@@ -746,6 +774,8 @@ impl Render for Column {
         let comes = self.talk(cx).is_some_and(Talk::comes);
         let begun = motion::turn(key((k, "begun")), !empty || comes, 420., Ease::Out);
         let head = crate::head::head(self, stand, &to, window, cx).into_any_element();
+        self.glides();
+        let seek = self.seek_bar(wide.max(stand.wide.min(400.)), window, cx);
         let start = (begun < 1.)
             .then(|| crate::start::start(self, wide, stand.high, begun, &to, window, cx));
         let talks = (!empty).then(|| self.talks(window, cx));
@@ -786,7 +816,8 @@ impl Render for Column {
                             .child(div().w(u(wide)).h_full().children(talks)),
                     )
                     .children(shade.map(|s| s.top(u(12.)).bottom(u(10.))))
-                    .child(floats),
+                    .child(floats)
+                    .children(seek),
             )
             .child(
                 col()

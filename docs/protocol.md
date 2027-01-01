@@ -85,6 +85,12 @@ come as `terminal` with an empty `chat` and the `id` as `step`, and it takes `te
 same way. `ended` says that it is gone. `shell-close` ends it with all that runs in it. A question takes its last screens
 along with `"with":["shell:ID"]`.
 
+### Words in a chat
+
+A window has all that was said, but not what the steps have printed. `{"do":"seek","chat":…,"q":"words"}` is answered with
+`{"sought":{"chat":…,"q":…,"steps":[{"step":ID,"n":3}]}}`: the steps whose output or change has these words, and how
+often. Small and large letters are the same, and so are all blanks.
+
 ### What could be asked
 
 `{"do":"ideas"}` is answered with at most six suggestions for an empty chat, the most urgent first, by an engine that said
@@ -103,7 +109,7 @@ pieces that are told and not used yet.
 
 | | Commands |
 |:--|:--|
-| chats | `open` `rename` `pin` `mute` `delete` `wipe` `find` `fork` `project` `trust` `mode` |
+| chats | `open` `rename` `pin` `mute` `delete` `wipe` `find` `seek` `fork` `project` `trust` `mode` |
 | while it works | `stop` `pause` `resume` `limits` `terminal` `terminal-input` `terminal-size` |
 | by hand | `shell` `shell-open` `shell-close` |
 | what was changed | `changes` `undo` `copies` `export` `handoff` |

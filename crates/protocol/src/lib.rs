@@ -53,6 +53,7 @@ mod command;
 mod config;
 mod event;
 mod panel;
+pub mod seek;
 
 pub use chat::*;
 pub use command::*;

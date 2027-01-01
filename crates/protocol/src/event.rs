@@ -74,6 +74,7 @@ events! {
     Show(Show) = "show",
     Quick(Quick) = "quick",
     Found(Found) = "found",
+    Sought(Sought) = "sought",
     ServerCheck(ServerCheck) = "checked",
     /// a server was saved, this is its id
     Saved(Text) = "saved",

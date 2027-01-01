@@ -129,6 +129,17 @@ pub fn finished() -> Value {
             ]}
     ]}})
 }
+/// The same as it comes when it is opened: what a step has printed is not there.
+pub fn unprinted() -> Value {
+    let mut v = finished();
+    let p = &mut v["dialog"]["messages"][1]["parts"][4];
+    p["lazy"] = true.into();
+    p.as_object_mut().unwrap().remove("output");
+    v
+}
+pub fn whole() -> Value {
+    json!({"detail": {"chat": "a", "part": finished()["dialog"]["messages"][1]["parts"][4]}})
+}
 /// It runs, and asks for one command.
 pub fn asks() -> Vec<Value> {
     vec![

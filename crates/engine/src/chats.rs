@@ -203,6 +203,21 @@ pub(crate) fn searchable(c: &V) -> String {
     }
     whole
 }
+/// The steps whose output or change has these words. A window does not have that text until a step is opened.
+fn printed_with(c: &V, q: &str) -> Vec<V> {
+    let steps = list(&c["messages"]).iter().flat_map(|m| list(&m["parts"]));
+    steps
+        .filter(|p| p["type"] == "tool")
+        .filter_map(|p| {
+            let text = match s(&p["diff"]) {
+                "" => s(&p["output"]),
+                diff => diff,
+            };
+            let n = argonaut_protocol::seek::places(text, q).len();
+            (n > 0).then(|| json!({"step":p["id"],"n":n}))
+        })
+        .collect()
+}
 /// A chat as it is on the disk: without the trust, which ends with the login. A run is saved with every step, and a copy
 /// of a long chat for that took as long as the writing.
 struct Kept<'a>(&'a V);
@@ -440,6 +455,11 @@ impl Chats {
                     remove(&mut view, "told");
                     emit(json!({"detail":{"chat":id,"part":view}}))?
                 }
+            }
+            "seek" => {
+                let q: String = s(&cmd["q"]).chars().take(200).collect();
+                let steps = self.items.get(id).map_or(vec![], |c| printed_with(c, &q));
+                emit(json!({"sought":{"chat":id,"q":cmd["q"],"steps":steps}}))?
             }
             "rename" | "pin" | "model" => {
                 if let Some(mut c) = self.items.get(id).cloned() {

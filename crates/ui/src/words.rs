@@ -1,4 +1,5 @@
 //! text that can be selected and copied, across the paragraphs that belong together, and links in it
+use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::ops::Range;
 use std::rc::Rc;
@@ -81,6 +82,89 @@ pub fn unselect(cx: &mut App) {
     }
 }
 
+// ── what is looked for ──
+pub type Places = Rc<dyn Fn(&str) -> Rc<Vec<Range<usize>>>>;
+type Seen = Rc<dyn Fn(Spot, &mut Window, &mut App)>;
+/// Places that are lit in all the texts of an element.
+#[derive(Clone)]
+pub struct Sought {
+    /// where they are in a text
+    pub places: Places,
+    /// the one that is looked at, counted through the texts in the order they are drawn
+    pub at: Option<usize>,
+    /// 0 to 1: how far it has come since it is that one, and how much of the light there is
+    pub pop: f32,
+    pub shown: f32,
+    /// it is told where that one was drawn
+    pub seen: Seen,
+}
+pub struct Spot {
+    pub at: Bounds<Pixels>,
+    /// what it can be scrolled in, besides the talk
+    pub inside: Option<ScrollHandle>,
+}
+thread_local! {
+    /// what is lit while an element is painted, and how many places there were before
+    static LIT: RefCell<Option<(Sought, usize)>> = const { RefCell::new(None) };
+}
+/// Every text in it shows what is looked for.
+pub fn sought(s: Option<Sought>, inside: AnyElement) -> AnyElement {
+    match s {
+        Some(s) => Lit { s, inside }.into_any_element(),
+        None => inside,
+    }
+}
+struct Lit {
+    s: Sought,
+    inside: AnyElement,
+}
+impl Element for Lit {
+    type RequestLayoutState = ();
+    type PrepaintState = ();
+    fn id(&self) -> Option<ElementId> {
+        None
+    }
+    fn source_location(&self) -> Option<&'static core::panic::Location<'static>> {
+        None
+    }
+    fn request_layout(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> (LayoutId, ()) {
+        (self.inside.request_layout(window, cx), ())
+    }
+    fn prepaint(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        _: Bounds<Pixels>,
+        _: &mut (),
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        self.inside.prepaint(window, cx);
+    }
+    fn paint(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        _: Bounds<Pixels>,
+        _: &mut (),
+        _: &mut (),
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        LIT.set(Some((self.s.clone(), 0)));
+        self.inside.paint(window, cx);
+        LIT.set(None)
+    }
+}
+/// So many are lit in one text, besides the one that is looked at.
+const MANY: usize = 400;
+
 type Open = Rc<dyn Fn(&str, &mut Window, &mut App)>;
 
 pub struct Words {
@@ -92,6 +176,8 @@ pub struct Words {
     open: Option<Open>,
     /// where the last letter is, for a pen that writes
     pen: bool,
+    scroll: Option<ScrollHandle>,
+    lit: Option<Hsla>,
 }
 
 pub fn words(text: impl Into<SharedString>, group: u64, order: usize) -> Words {
@@ -104,6 +190,8 @@ pub fn words(text: impl Into<SharedString>, group: u64, order: usize) -> Words {
         links: vec![],
         open: None,
         pen: false,
+        scroll: None,
+        lit: None,
     }
 }
 
@@ -127,6 +215,16 @@ impl Words {
         self.open = Some(Rc::new(open));
         self
     }
+    /// what it is scrolled in, so a place in it can be brought into view
+    pub fn within(mut self, scroll: &ScrollHandle) -> Self {
+        self.scroll = Some(scroll.clone());
+        self
+    }
+    /// the light of what is looked for, where the usual one is not seen
+    pub fn lit(mut self, ink: Hsla) -> Self {
+        self.lit = Some(ink);
+        self
+    }
     /// a dot after the last letter that breathes
     pub fn pen(mut self, on: bool) -> Self {
         self.pen = on;
@@ -143,10 +241,75 @@ fn index(layout: &TextLayout, p: Point<Pixels>, text: &str) -> usize {
         .find(|i| text.is_char_boundary(*i))
         .unwrap_or(0)
 }
+/// What a piece of the text covers, line by line.
+fn lines(layout: &TextLayout, b: Bounds<Pixels>, r: &Range<usize>) -> Vec<Bounds<Pixels>> {
+    let (Some(p), Some(q)) = (
+        layout.position_for_index(r.start),
+        layout.position_for_index(r.end),
+    ) else {
+        return vec![];
+    };
+    let high = layout.line_height();
+    let mut out = vec![];
+    let mut y = p.y;
+    while y <= q.y {
+        let from = if y == p.y { p.x } else { b.left() };
+        let to = if y == q.y { q.x } else { b.right() };
+        if to > from {
+            out.push(Bounds::from_corners(point(from, y), point(to, y + high)))
+        }
+        y += high
+    }
+    out
+}
 fn word(text: &str, i: usize) -> Range<usize> {
     text.split_word_bound_indices()
         .find(|(a, w)| *a <= i && i < a + w.len())
         .map_or(i..i, |(a, w)| a..a + w.len())
+}
+
+impl Words {
+    /// What is looked for has a light under it, and the one that is looked at a stronger one.
+    fn light(&self, layout: &TextLayout, b: Bounds<Pixels>, window: &mut Window, cx: &mut App) {
+        let Some((s, before)) = LIT.with_borrow(Clone::clone) else {
+            return;
+        };
+        let places = (s.places)(&self.text);
+        if places.is_empty() {
+            return;
+        }
+        LIT.with_borrow_mut(|l| {
+            if let Some(l) = l {
+                l.1 += places.len()
+            }
+        });
+        let here = s.at.and_then(|at| at.checked_sub(before));
+        let ink = self.lit.unwrap_or(cx.global::<Look>().amber);
+        let one = window.rem_size() / 16.;
+        let seen = window.content_mask().bounds;
+        for (i, r) in places.iter().enumerate() {
+            if i >= MANY && here != Some(i) {
+                continue;
+            }
+            for (n, line) in lines(layout, b, r).into_iter().enumerate() {
+                if here == Some(i) {
+                    if n == 0 {
+                        let inside = self.scroll.clone();
+                        (s.seen)(Spot { at: line, inside }, window, cx)
+                    }
+                    let line = line.dilate(one * (1. + 5. * (1. - s.pop)));
+                    window.paint_quad(
+                        fill(line, ink.alpha(0.5 * s.shown))
+                            .corner_radii(one * 5.)
+                            .border_widths(one * 1.5)
+                            .border_color(ink.alpha(0.95 * s.shown)),
+                    )
+                } else if line.intersects(&seen) {
+                    window.paint_quad(fill(line, ink.alpha(0.24 * s.shown)).corner_radii(one * 4.))
+                }
+            }
+        }
+    }
 }
 
 impl Element for Words {
@@ -201,29 +364,12 @@ impl Element for Words {
             all.texts.insert(order, text.clone());
             all.spots.insert(order, b);
         }
-        if let Some(r) = cx.global::<Selection>().within(group, order, text.len())
-            && let (Some(p), Some(q)) = (
-                layout.position_for_index(r.start),
-                layout.position_for_index(r.end),
-            )
-        {
-            let high = layout.line_height();
-            let mut y = p.y;
-            while y <= q.y {
-                let from = if y == p.y { p.x } else { b.left() };
-                let to = if y == q.y { q.x } else { b.right() };
-                if to > from {
-                    window.paint_quad(
-                        fill(
-                            Bounds::from_corners(point(from, y), point(to, y + high)),
-                            accent.alpha(0.3),
-                        )
-                        .corner_radii(px(3.)),
-                    )
-                }
-                y += high
+        if let Some(r) = cx.global::<Selection>().within(group, order, text.len()) {
+            for line in lines(&layout, b, &r) {
+                window.paint_quad(fill(line, accent.alpha(0.3)).corner_radii(px(3.)))
             }
         }
+        self.light(&layout, b, window, cx);
         self.styled.paint(id, i, b, s, &mut (), window, cx);
         if self.pen
             && let Some(p) = layout.position_for_index(text.len())

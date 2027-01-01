@@ -305,6 +305,22 @@ fn parsed(source: &str) -> Rc<Vec<Block>> {
     })
 }
 
+/// The words of an answer without their marks, one text after the other as they are drawn.
+pub fn plain(source: &str) -> Vec<String> {
+    parsed(source)
+        .iter()
+        .flat_map(|b| match b {
+            Block::Text { line, .. } => vec![line.text.clone()],
+            Block::Code { text, .. } => vec![text.clone()],
+            Block::Table { rows, sides } => rows
+                .iter()
+                .flat_map(|r| r.iter().take(sides.len()).map(|c| c.text.clone()))
+                .collect(),
+            Block::Rule => vec![],
+        })
+        .collect()
+}
+
 // ── how it looks ──
 
 /// links that may be opened, and nothing else
@@ -605,6 +621,7 @@ fn fenced(
                     div().flex().child(
                         div().flex_none().child(
                             words(text.to_string(), group, order)
+                                .within(&scroll)
                                 .highlights(code::highlights(text, lang, l)),
                         ),
                     ),
@@ -675,14 +692,17 @@ fn table(
                         .py(u(9.))
                         .text_size(u(13.))
                         .line_height(relative(1.4))
-                        .child(text(
-                            &cell,
-                            ink,
-                            weight,
-                            group,
-                            order + 1 + r * sides.len() + c,
-                            l,
-                        ));
+                        .child(
+                            text(
+                                &cell,
+                                ink,
+                                weight,
+                                group,
+                                order + 1 + r * sides.len() + c,
+                                l,
+                            )
+                            .within(&scroll),
+                        );
                     d = match side {
                         Alignment::Right => d.text_right(),
                         Alignment::Center => d.text_center(),
@@ -794,6 +814,7 @@ impl RenderOnce for Paper {
                     .text_color(self.ink.unwrap_or(l.muted))
                     .child(
                         words(self.text.clone(), k, 0)
+                            .within(&scroll)
                             .highlights(code::highlights(&self.text, &self.lang, &l)),
                     ),
             )
@@ -876,6 +897,14 @@ mod tests {
                 "---",
                 "1Some(Box(true))done",
             ]
+        );
+    }
+
+    #[test]
+    fn its_words_come_without_marks() {
+        assert_eq!(
+            super::plain("# a **b**\n\n| c | `d` |\n|--|--|\n| e | f |\n\n```\ng\n```\n---"),
+            ["a b", "c", "d", "e", "f", "g"]
         );
     }
 

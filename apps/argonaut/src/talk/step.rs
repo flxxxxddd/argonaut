@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use argonaut_client::{
-    protocol::{Command, MemoryAct, Part, State},
+    protocol::{Command, MemoryAct, Part, State, Text},
     words::span,
 };
 use argonaut_ui::{code, marks::Kind, motion::Ease, motion::key, prose::paper, *};
@@ -194,6 +194,40 @@ pub fn step<F: Fn(&ClickEvent, &mut Window, &mut App) + 'static>(
         )
 }
 
+/// One that the user has typed is read in its line already.
+fn known(p: &Part, mine: bool) -> bool {
+    mine && p.command.lines().count() < 2 && p.command.chars().count() < 70
+}
+/// What its line says, and the texts under it in their order. Nothing for what it has printed while that is not here.
+pub fn texts(p: &Part, whole: Option<&Arc<Part>>, mine: bool) -> (Vec<Text>, Vec<Text>) {
+    let (asks, over) = (p.state == State::Ask, p.state == State::Done);
+    let known = known(p, mine);
+    let mut head = vec![];
+    if known {
+        head.push(p.command.clone())
+    }
+    if !mine {
+        head.push(p.why.clone())
+    }
+    head.extend(p.change.iter().map(|c| c.shown.clone()));
+    head.extend(p.page.iter().map(|page| page.title.clone()));
+    let mut body = vec![];
+    if !p.command.is_empty() && p.change.is_none() && !known {
+        body.push(p.command.clone())
+    }
+    if asks && !p.diff.is_empty() {
+        body.push(p.diff.clone())
+    }
+    if over && (!p.lazy || whole.is_some()) {
+        let w: &Part = whole.map_or(p, |w| w);
+        body.push(if w.diff.is_empty() {
+            w.output.clone()
+        } else {
+            w.diff.clone()
+        })
+    }
+    (head, body)
+}
 fn body(
     p: &Arc<Part>,
     f: &Face,
@@ -224,8 +258,7 @@ fn body(
             column.update(cx, |c, _| c.hold()).ok();
         }
     };
-    // one that the user has typed is read in its line already
-    let known = mine && p.command.lines().count() < 2 && p.command.chars().count() < 70;
+    let known = known(p, mine);
     col()
         .w_full()
         .gap(u(8.))

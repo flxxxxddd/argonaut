@@ -134,7 +134,7 @@ fn bubble(m: &Message, shown: f32, busy: bool, to: &Hands, l: &Look) -> Div {
             .text_size(u(14.))
             .line_height(relative(1.4))
             .font_weight(FontWeight::MEDIUM)
-            .child(words::words(m.text.to_string(), group, 0)),
+            .child(words::words(m.text.to_string(), group, 0).lit(l.accent_fg)),
     )
 }
 
