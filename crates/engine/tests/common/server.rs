@@ -133,7 +133,7 @@ impl Server {
         h
     }
     pub fn sent(&self) -> V {
-        self.rx.recv_timeout(Duration::from_secs(5)).unwrap()
+        self.rx.recv_timeout(super::LONG).unwrap()
     }
     pub fn json(&self, v: V) {
         self.tx

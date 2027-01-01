@@ -58,12 +58,27 @@ pub(super) fn show(chat: &str, view: &V, shown: &mut V, deltas: bool) -> io::Res
     } else {
         0
     };
-    let mut head = view.clone();
-    remove(&mut head, "parts");
+    // All but the parts. A long run has thousands of them, and nearly all are as they were.
+    let mut head: serde_json::Map<String, V> = view
+        .as_object()
+        .into_iter()
+        .flatten()
+        .filter(|(k, _)| *k != "parts")
+        .map(|(k, v)| (k.clone(), v.clone()))
+        .collect();
     emit(
         json!({"delta":{"chat":chat,"from":from,"previous":shown["run"]["seq"],"parts":new[from..],"message":head}}),
     )?;
-    *shown = view.clone();
+    let mut parts = match remove(shown, "parts") {
+        Some(V::Array(old)) => old,
+        _ => vec![],
+    };
+    parts.truncate(from);
+    parts.extend_from_slice(&new[from..]);
+    if view.get("parts").is_some() {
+        head.insert("parts".into(), V::Array(parts));
+    }
+    *shown = V::Object(head);
     Ok(())
 }
 impl Owner {

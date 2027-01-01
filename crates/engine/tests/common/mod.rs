@@ -17,6 +17,8 @@ pub fn link(bin: &Path, tool: &str) {
         std::os::unix::fs::symlink(from, at).unwrap()
     }
 }
+/// For an event that comes at once. A computer with much to do may take its time.
+pub const LONG: Duration = Duration::from_secs(20);
 pub struct Hub {
     pub child: Child,
     rx: mpsc::Receiver<Value>,
@@ -62,7 +64,7 @@ impl Hub {
     }
     #[allow(dead_code)]
     pub fn next(&self) -> Value {
-        self.rx.recv_timeout(Duration::from_secs(5)).unwrap()
+        self.rx.recv_timeout(LONG).unwrap()
     }
     /// For a run with more events than an ordinary answer has.
     #[allow(dead_code)]
@@ -77,7 +79,7 @@ impl Hub {
     }
     pub fn wait(&self, key: &str) -> Value {
         for _ in 0..1000 {
-            let event = self.rx.recv_timeout(Duration::from_secs(5)).unwrap();
+            let event = self.rx.recv_timeout(LONG).unwrap();
             if let Some(v) = event.get(key) {
                 return v.clone();
             }

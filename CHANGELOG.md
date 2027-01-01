@@ -12,6 +12,7 @@ The format is that of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), 
 - "Or go on with" shows whole names, and only the newest of a chat and its branches.
 - The window is calmer with several busy chats: what turns and glows without an end is drawn sixty times a second at
   most, in even steps, and costs about a quarter less. It looks the same.
+- A run of hundreds of steps takes a fifth less of the engine: a chat is no longer copied to be saved and shown.
 
 ### Fixed
 

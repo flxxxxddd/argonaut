@@ -17,7 +17,7 @@ fn legacy_events() {
     store(&root.join("cfg/argonaut/config.json"), &cfg).unwrap();
     store(
         &root.join("state/argonaut/chats/aa.json"),
-        &serde_json::from_str(include_str!("fixtures/chat.json")).unwrap(),
+        &serde_json::from_str::<serde_json::Value>(include_str!("fixtures/chat.json")).unwrap(),
     )
     .unwrap();
     let mut child = Command::new(env!("CARGO_BIN_EXE_argonaut-engine"))

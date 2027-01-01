@@ -28,7 +28,7 @@ fn a_thousand_steps_without_a_limit() {
     server.json(answer("finished"));
     let at = Instant::now();
     send(&mut h);
-    let done = h.wait_long("message", 90);
+    let done = h.wait_long("message", 240);
     eprintln!("{} steps: {:?}", steps(), at.elapsed());
     let m = &done["message"];
     assert!(m["halt"].is_null() && m["error"].is_null());

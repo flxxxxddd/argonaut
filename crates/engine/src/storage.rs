@@ -28,7 +28,7 @@ pub fn read(p: impl AsRef<Path>) -> io::Result<V> {
 pub fn private(p: &Path) -> io::Result<()> {
     fs::DirBuilder::new().recursive(true).mode(0o700).create(p)
 }
-pub fn store(p: &Path, data: &V) -> io::Result<()> {
+pub fn store(p: &Path, data: &impl serde::Serialize) -> io::Result<()> {
     let dir = p.parent().ok_or(io::ErrorKind::InvalidInput)?;
     private(dir)?;
     let mut tmp = tempfile::NamedTempFile::new_in(dir)?;

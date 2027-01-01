@@ -190,6 +190,20 @@ pub(crate) fn searchable(c: &V) -> String {
     }
     whole
 }
+/// A chat as it is on the disk: without the trust, which ends with the login. A run is saved with every step, and a copy
+/// of a long chat for that took as long as the writing.
+struct Kept<'a>(&'a V);
+impl serde::Serialize for Kept<'_> {
+    fn serialize<S: serde::Serializer>(&self, to: S) -> Result<S::Ok, S::Error> {
+        to.collect_map(
+            self.0
+                .as_object()
+                .into_iter()
+                .flatten()
+                .filter(|(k, _)| *k != "trusted"),
+        )
+    }
+}
 pub struct Chats {
     pub items: BTreeMap<String, V>,
     /// What was written or deleted since somebody last asked.
@@ -242,10 +256,11 @@ impl Chats {
         if !valid(id) {
             return Err(io::ErrorKind::InvalidInput.into());
         }
-        let mut disk = c.clone();
-        remove(&mut disk, "trusted");
         self.touched.borrow_mut().insert(id.into());
-        store(&self.state.join("chats").join(format!("{id}.json")), &disk)
+        store(
+            &self.state.join("chats").join(format!("{id}.json")),
+            &Kept(c),
+        )
     }
     pub fn rows(&self) -> io::Result<()> {
         let mut rows: Vec<_> = self
