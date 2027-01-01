@@ -240,7 +240,7 @@ dependencies = [
 
 [[package]]
 name = "argonaut"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anyhow",
  "argonaut-client",
@@ -260,7 +260,7 @@ dependencies = [
 
 [[package]]
 name = "argonaut-client"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "argonaut-platform",
  "argonaut-protocol",
@@ -270,7 +270,7 @@ dependencies = [
 
 [[package]]
 name = "argonaut-engine"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "argonaut-client",
  "argonaut-platform",
@@ -301,7 +301,7 @@ dependencies = [
 
 [[package]]
 name = "argonaut-fetch"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "ring",
  "tempfile",
@@ -310,7 +310,7 @@ dependencies = [
 
 [[package]]
 name = "argonaut-platform"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "nix",
  "tempfile",
@@ -318,7 +318,7 @@ dependencies = [
 
 [[package]]
 name = "argonaut-protocol"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "serde",
  "serde_json",
@@ -326,7 +326,7 @@ dependencies = [
 
 [[package]]
 name = "argonaut-sync"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "axum",
  "reqwest",
@@ -340,7 +340,7 @@ dependencies = [
 
 [[package]]
 name = "argonaut-ui"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anyhow",
  "gpui",
@@ -357,7 +357,7 @@ dependencies = [
 
 [[package]]
 name = "argonaut-update"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "argonaut-fetch",
  "ring",
@@ -368,7 +368,7 @@ dependencies = [
 
 [[package]]
 name = "argonaut-voice"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "argonaut-fetch",
  "argonaut-platform",

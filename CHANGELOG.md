@@ -5,6 +5,8 @@ The format is that of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), 
 
 ## [Unreleased]
 
+## [0.1.1] - 2027-01-01
+
 ### Changed
 
 - A chat gets its name when it is clear what it is about: a greeting says nothing, the next question may. The name is in
@@ -46,5 +48,6 @@ For those who used it as a part of the shell:
 - Folders are called `argonaut`. Who has `shell-ai` keeps it, and the shell and Argonaut then have the same chats.
 - Skills of a project are in `.argonaut/skills`; `.shell-ai/skills` is read as well.
 
-[Unreleased]: https://github.com/flxxxxddd/argonaut/compare/v0.1.0...main
+[Unreleased]: https://github.com/flxxxxddd/argonaut/compare/v0.1.1...main
+[0.1.1]: https://github.com/flxxxxddd/argonaut/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/flxxxxddd/argonaut/releases/tag/v0.1.0
