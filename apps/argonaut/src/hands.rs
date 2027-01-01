@@ -1,5 +1,5 @@
 //! What a piece of a chat needs to do something: whose chat it is, and where it stands.
-use std::time::Instant;
+use std::{rc::Rc, time::Instant};
 
 use argonaut_client::{
     Shared, Talk, TalkId,
@@ -7,13 +7,15 @@ use argonaut_client::{
 };
 use gpui::{App, ClickEvent, Entity, PathPromptOptions, WeakEntity, Window};
 
-use crate::{column::Column, host::Host, page::Page};
+use crate::{column::Column, host::Host, page::Page, run};
 
 #[derive(Clone)]
 pub struct Hands {
     pub host: Entity<Host>,
     pub id: TalkId,
     pub page: WeakEntity<Page>,
+    /// there is no page here: what one does goes to the large window, and the chat with it
+    pub small: bool,
     pub column: WeakEntity<Column>,
 }
 impl Hands {
@@ -57,6 +59,9 @@ impl Hands {
         cx: &mut App,
         f: impl FnOnce(&mut Page, &mut Window, &mut gpui::Context<Page>) + 'static,
     ) {
+        if self.small {
+            return run::over(cx, f);
+        }
         let page = self.page.clone();
         window.defer(cx, move |w, cx| {
             page.update(cx, |p, cx| f(p, w, cx)).ok();
@@ -66,8 +71,12 @@ impl Hands {
         &self,
         f: impl Fn(&mut Page, &mut Window, &mut gpui::Context<Page>) + 'static,
     ) -> impl Fn(&ClickEvent, &mut Window, &mut App) + 'static {
-        let page = self.page.clone();
+        let (page, small, f) = (self.page.clone(), self.small, Rc::new(f));
         move |_, w, cx| {
+            if small {
+                let f = f.clone();
+                return run::over(cx, move |p, w, cx| f(p, w, cx));
+            }
             page.update(cx, |p, cx| f(p, w, cx)).ok();
         }
     }

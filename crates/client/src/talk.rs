@@ -18,6 +18,7 @@ use crate::{Said, Shared, names, review, words::price};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct TalkId(pub(crate) u32);
+pub(crate) const FIRST: TalkId = TalkId(0);
 
 /// A moment something is due.
 #[derive(Clone, Copy, Debug, Default)]
@@ -506,7 +507,8 @@ impl Talk {
         }
         if with.iter().any(|w| &**w == "screenshot") {
             desk.veil.start(now, 1500);
-            desk.said.push(Said::StepAside)
+            desk.veiled = self.id;
+            desk.said.push(Said::StepAside(self.id))
         }
         if !followup {
             // a large project takes a while to be copied
@@ -684,6 +686,11 @@ impl Talk {
         self.project = "".into();
         self.workers = "default".into();
         self.muted = false
+    }
+    /// What is in the clipboard comes here: words into the field, files beside it.
+    pub fn paste(&mut self, desk: &mut Shared) {
+        desk.pastes = self.id;
+        desk.tell(Command::Paste)
     }
     /// The model of this chat, and of new ones.
     pub fn pick(&mut self, model: &str, desk: &mut Shared, now: Instant) {

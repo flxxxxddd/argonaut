@@ -318,9 +318,10 @@ fn a_picture_of_the_screen_has_the_window_out_of_it() {
     r.desk.with(r.desk.front, |t, d, now| {
         t.send("look", Some(vec!["screenshot".into()]), d, now)
     });
-    assert_eq!(r.desk.said, [Said::StepAside]);
+    let id = r.desk.front;
+    assert_eq!(r.desk.said, [Said::StepAside(id)]);
     r.hear(json!({"shot":true}));
-    assert_eq!(r.desk.said, [Said::StepAside, Said::StepBack]);
+    assert_eq!(r.desk.said, [Said::StepAside(id), Said::StepBack(id)]);
     r.later(9000);
     assert_eq!(r.desk.said.len(), 2, "it comes back once");
 }
@@ -748,4 +749,74 @@ fn a_question_to_several_that_was_not_taken_comes_back() {
         r.desk.front().note
     );
     assert!(r.said().is_empty() && r.desk.front().draft == "why");
+}
+
+#[test]
+fn the_small_window_has_a_chat_of_its_own() {
+    let mut r = Room::new();
+    r.hear(json!({"hello":{"tools":true,"deltas":true}}));
+    r.open("bb", json!([]));
+    let (front, small) = (r.desk.front, r.desk.small_opens(false));
+    let watches = |r: &mut Room| {
+        let said = r.said().into_iter().rfind(|c| c["do"] == "watch");
+        said.map(|w| (w["chats"].clone(), w["visible"] == true))
+    };
+    // it stands nowhere in the large one
+    assert_eq!((r.desk.count(), r.desk.front), (1, front));
+    assert_eq!(watches(&mut r), Some((json!([]), true)));
+    r.desk
+        .with(small, |t, d, now| t.send("how late?", None, d, now));
+    assert_eq!(r.said()[0]["do"], "send");
+    r.hear(json!({"dialog":{"id":"s1","messages":[{"id":"q","role":"user","text":"how late?"}],"model":"a/large"}}));
+    assert_eq!(&*r.desk.small().unwrap().current, "s1");
+    assert_eq!(&*r.desk.front().current, "bb");
+    r.desk.watch(true);
+    assert_eq!(watches(&mut r), Some((json!(["bb", "s1"]), true)));
+    r.desk.small_goes();
+    assert_eq!(watches(&mut r), Some((json!(["bb"]), true)));
+    // what is opened in the large one is opened there, also when the small one has it
+    r.desk.beside("aa");
+    r.desk.open("s1");
+    assert_eq!(open_now(&r), ["bb", ""]);
+    assert!(!r.desk.is_small(r.desk.front));
+    r.hear(json!({"dialog":{"id":"s1","messages":[{"id":"q","role":"user","text":"how late?"}],"model":"a/large"}}));
+    assert_eq!(open_now(&r), ["bb", "s1"]);
+    // it is asked anew when it has been away for a while, but not while it works
+    r.desk.small_opens(false);
+    assert_eq!(&*r.desk.small().unwrap().current, "s1");
+    r.hear(json!({"chats":[row("s1", true), row("bb", false)]}));
+    r.desk.small_opens(true);
+    assert_eq!(&*r.desk.small().unwrap().current, "s1");
+    r.hear(json!({"chats":[row("s1", false), row("bb", false)]}));
+    r.desk.small_opens(true);
+    assert!(r.desk.small().unwrap().current.is_empty());
+}
+#[test]
+fn the_small_chat_goes_over_as_it_is() {
+    let mut r = Room::new();
+    let small = r.desk.small_opens(false);
+    r.desk
+        .with(small, |t, d, now| t.send("hello", None, d, now));
+    r.hear(json!({"dialog":{"id":"s1","messages":[],"model":"a/large"}}));
+    r.desk.with(small, |t, _, now| t.write("and more", now));
+    r.said();
+    // the large one is empty, so it takes that place, and nothing is asked for again
+    assert_eq!(r.desk.small_over(), Some(small));
+    assert_eq!(open_now(&r), ["s1"]);
+    assert_eq!(r.desk.front().draft, "and more");
+    assert!(r.desk.small().is_none());
+    assert!(!r.names().contains(&"open".into()));
+    // beside another one
+    let small = r.desk.small_opens(false);
+    r.desk.with(small, |t, d, _| t.open("aa", d));
+    r.hear(json!({"dialog":{"id":"aa","messages":[],"model":"a/large"}}));
+    r.desk.small_over();
+    assert_eq!(open_now(&r), ["s1", "aa"]);
+    // one that is there already is only shown
+    let small = r.desk.small_opens(false);
+    r.desk.with(small, |t, d, _| t.open("s1", d));
+    r.hear(json!({"dialog":{"id":"s1","messages":[],"model":"a/large"}}));
+    r.desk.small_over();
+    assert_eq!(open_now(&r), ["s1", "aa"]);
+    assert_eq!(&*r.desk.front().current, "s1");
 }

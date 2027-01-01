@@ -32,6 +32,8 @@ serde_json.workspace = true
 unicode-width.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
+# the small window lies over everything there
+gpui = { workspace = true, features = ["wayland"] }
 gpui_platform = { workspace = true, features = ["wayland", "x11"] }
 [target.'cfg(not(target_os = "linux"))'.dependencies]
 gpui_platform = { workspace = true, features = ["font-kit"] }

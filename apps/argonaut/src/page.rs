@@ -334,8 +334,10 @@ impl Page {
     fn said(&mut self, said: &Said, window: &mut Window, cx: &mut Context<Self>) {
         match said {
             Said::Summon => window.activate_window(),
-            Said::StepAside => window.minimize_window(),
-            Said::StepBack => window.activate_window(),
+            // the small one does it by itself
+            Said::StepAside(id) | Said::StepBack(id) if self.host.read(cx).desk.is_small(*id) => {}
+            Said::StepAside(_) => window.minimize_window(),
+            Said::StepBack(_) => window.activate_window(),
             Said::PasteText(id) => {
                 if let Some(c) = self.column(*id, cx) {
                     c.update(cx, |c, cx| c.foot.area.update(cx, |a, cx| a.paste(cx)))
@@ -601,6 +603,7 @@ impl Page {
                 )
             }
             "several" => self.command("several", "", window, cx),
+            "small" => crate::run::quick(cx),
             "speak" => {
                 if let Some(c) = self.front_column(cx) {
                     c.update(cx, |c, cx| c.speak(window, cx))
@@ -1119,12 +1122,7 @@ impl Page {
         let Some(r) = recipe::named(all, name).cloned() else {
             return self.hint(&format!("there is no /{name} here"), cx);
         };
-        // the line that has called it is no draft
-        let written = Some(draft.trim()).filter(|d| !d.is_empty() && !d.starts_with('/'));
-        let (given, send) = match written {
-            Some(d) if given.is_empty() => (d.to_owned(), false),
-            _ => (given.to_owned(), send),
-        };
+        let (given, send) = recipe::given(&draft, given, send);
         if r.fresh && used {
             self.chat(cx, |t, _, now| t.write("", now));
             self.command("new", "", window, cx);

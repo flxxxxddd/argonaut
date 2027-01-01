@@ -1,5 +1,6 @@
 //! A new chat: light, a greeting, and what one would ask most often.
 use argonaut_client::{
+    Desk,
     protocol::{Idea, Text},
     words::{one_line, tilde},
 };
@@ -64,6 +65,14 @@ fn always() -> Vec<Idea> {
         ..Default::default()
     })
     .into()
+}
+/// What could be asked now.
+pub fn ideas(desk: &Desk, met: bool) -> Vec<Idea> {
+    match &desk.ideas {
+        Some(all) => all.to_vec(),
+        None if desk.thinks || !met => vec![],
+        None => always(),
+    }
 }
 /// So many places there are, also before the first of them is known.
 const PLACES: usize = 6;
@@ -195,12 +204,9 @@ pub fn start(
     let project = desk
         .talk(c.id)
         .map_or(Text::default(), |t| t.project.clone());
-    let open = |i: &&Idea| i.chat.is_empty() || desk.at(&i.chat).is_none();
-    let ideas: Vec<Idea> = match &desk.ideas {
-        Some(all) => all.iter().filter(open).cloned().collect(),
-        None if desk.thinks || !met => vec![],
-        None => always(),
-    };
+    let open = |i: &Idea| i.chat.is_empty() || desk.at(&i.chat).is_none();
+    let mut ideas = ideas(desk, met);
+    ideas.retain(open);
     // the head and the composer take their part
     let room = high - 42. - 120.;
     let tall = room > 430.;

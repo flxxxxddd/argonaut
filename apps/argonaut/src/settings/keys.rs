@@ -5,6 +5,7 @@ use argonaut_client::{
     keys::{self, ARROW, Action, Keys},
     recipe,
 };
+use argonaut_platform::anywhere;
 use argonaut_ui::{
     motion,
     sets::{Set, entry, set},
@@ -14,6 +15,9 @@ use gpui::{prelude::*, *};
 
 use super::parts::two;
 use crate::{hands::Hands, page::pressed, parts::caps};
+
+/// What a desktop starts for the small window, where it has the keys for that.
+const QUICK: &str = "argonaut --quick";
 
 /// Something that can have keys: what the window does, or a question of the user.
 #[derive(Clone)]
@@ -119,9 +123,18 @@ impl Shortcuts {
         let keys = &self.to.host.read(cx).keys;
         let takes = self.takes(&a.id);
         let own = a.first && keys.changed(&a.id);
+        // the only one that is heard when another program is in front
+        let far = a.id == "small";
+        let deaf = match far {
+            true => self.to.host.read(cx).deaf.clone(),
+            false => String::new(),
+        };
         let detail = match () {
             _ if takes && !self.why.is_empty() => self.why.clone(),
             _ if takes => "esc leaves it as it is, backspace takes them away".into(),
+            _ if !deaf.is_empty() => deaf.clone(),
+            _ if far && anywhere::HEARS => "from every program".into(),
+            _ if far => format!("for a key of your desktop: {QUICK}"),
             _ => String::new(),
         };
         let born = self
@@ -183,7 +196,8 @@ impl Shortcuts {
             .icon(a.icon)
             .when(!a.first, |e| e.verbatim())
             .detail(detail)
-            .danger(takes && !self.why.is_empty())
+            .danger(takes && !self.why.is_empty() || !takes && !deaf.is_empty())
+            .when(far && !anywhere::HEARS, |e| e.end(copy("quick", QUICK)))
             .when(own && !takes, |e| {
                 e.end(
                     btn(first)

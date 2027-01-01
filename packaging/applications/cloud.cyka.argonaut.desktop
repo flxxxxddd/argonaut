@@ -11,3 +11,9 @@ Categories=Development;
 Keywords=ai;agent;chat;claude;code;нейросеть;чат;агент;
 StartupNotify=true
 StartupWMClass=cloud.cyka.argonaut
+Actions=quick;
+
+[Desktop Action quick]
+Name=Ask over everything
+Name[ru]=Спросить поверх всего
+Exec=argonaut --quick

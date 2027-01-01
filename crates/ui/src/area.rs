@@ -187,6 +187,10 @@ impl Area {
     pub fn hint(&mut self, hint: impl Into<SharedString>) {
         self.hint = hint.into()
     }
+    /// how large the letters are
+    pub fn sized(&mut self, n: f32) {
+        self.size = n
+    }
     /// how tall it may get
     pub fn most(&mut self, n: f32) {
         self.most = n

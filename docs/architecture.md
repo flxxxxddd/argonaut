@@ -125,11 +125,16 @@ it can be tested without a screen. Around it:
 | `talk`, `dock` | the answers, the cards that ask |
 | `terminal`, `glass` | a command that runs or a shell of the user, and how its letters are drawn |
 | `side`, `settings` | the panel beside a chat, and the settings |
+| `small` | the small window over everything, a column with another frame around it |
 | `tiles`, `usage`, `repo` | pages over the whole window: all chats, what was used, what has changed |
 | `voice`, `renew` | speaking, new versions |
 | `run`, `single`, `frame`, `menus` | the program around it: one per user, its edge, the menu of a Mac |
 
 What a view shows it reads from the host for every frame, and what it changes goes through the host. Nothing is kept twice.
+
+**The small window** has a talk of its own on the same desk, which is why it can become a chat of the large one with nothing
+to send or to load. Under Wayland it is a layer over the whole screen, where a desktop has no layers a window without a
+frame, on a Mac a panel that does not bring the large window with it. The key of a Mac is in `platform::anywhere`.
 
 **Movement** is in `ui::motion`. A view says where something should be, `motion::go(key, to, ms, ease)`, and gets where it
 is right now. As long as something is on its way the next frame is asked for, and no frame is drawn when all is at rest.

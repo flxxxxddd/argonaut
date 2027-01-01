@@ -88,6 +88,12 @@ Chats are sealed on your computer with a key the server never gets. The server s
 they are, when they change and from which address. The code that adds a computer holds the key: who has it can read the
 chats. Settings and keys of models are never sent.
 
+## The small window
+
+The key that opens it on a Mac is registered with the system, which then tells of this one key. No other key is heard, so
+it needs no permission for that. The clipboard and a picture of the screen go along only when you press them, for one
+question, and the small window is not on the picture.
+
 ## What you say
 
 The microphone is open only while you hold or have pressed the button, five minutes at most. It is written down by whisper

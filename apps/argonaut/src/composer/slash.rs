@@ -9,7 +9,7 @@ use gpui::{prelude::*, *};
 
 use crate::{column::Column, hands::Hands};
 
-const LINE: f32 = 46.;
+pub(crate) const LINE: f32 = 46.;
 
 /// One line of the menu.
 #[derive(Clone)]
@@ -22,7 +22,7 @@ pub enum Offer {
 
 impl Column {
     /// What is offered right now.
-    fn offers(&self, window: &Window, cx: &App) -> Vec<Offer> {
+    pub(crate) fn offers(&self, window: &Window, cx: &App) -> Vec<Offer> {
         let area = self.foot.area.read(cx);
         if self.foot.dismissed || !area.focused(window) {
             return vec![];
@@ -40,7 +40,10 @@ impl Column {
         let kept = self.host.read(cx).desk.recipes(project);
         let own = recipe::rows(kept, area.text()).into_iter().cloned();
         let mut out: Vec<_> = own.map(Offer::Recipe).collect();
-        out.extend(rows(area.text()).into_iter().map(Offer::Slash));
+        // what the page does is not done in the small window
+        if !self.small {
+            out.extend(rows(area.text()).into_iter().map(Offer::Slash))
+        }
         // of those that are only said to be like it, none comes before one with this name
         let word = typing(area.text()).unwrap_or_default();
         out.sort_by_key(|o| match o {
@@ -116,7 +119,7 @@ impl Column {
             Offer::Slash(c) => self.run_slash(c.name, "", window, cx),
             Offer::Recipe(r) => {
                 let name = r.name.clone();
-                self.page(window, cx, move |p, w, cx| p.recipe(&name, "", true, w, cx))
+                self.call_recipe(&name, "", true, window, cx)
             }
             Offer::File(p) => self.take_file(p, false, cx),
         }
@@ -140,9 +143,7 @@ impl Column {
                 }
                 Offer::Recipe(r) => {
                     let name = r.name.clone();
-                    self.page(window, cx, move |p, w, cx| {
-                        p.recipe(&name, "", false, w, cx)
-                    })
+                    self.call_recipe(&name, "", false, window, cx)
                 }
                 Offer::File(p) => self.take_file(p, true, cx),
             },
@@ -182,15 +183,50 @@ impl Column {
         if rise <= 0. {
             return None;
         }
-        let all = self.offered.clone();
-        let n = all.len();
-        let at = self.foot.at.min(n - 1);
+        let n = self.offered.len();
         let high = motion::go(
             key((k, "high")),
             (n as f32 * LINE + 14.).min(330.),
             220.,
             Ease::Out,
         );
+        let list = self.offer_list(k, high - 14., to, window, cx);
+        let card = frost(&l)
+            .rounded(u(l.round(22.)))
+            .w_full()
+            .h(u(high))
+            .p(u(7.))
+            .child(list);
+        let small = 0.94 + 0.06 * rise;
+        Some(
+            div()
+                .absolute()
+                .left_0()
+                .bottom(relative(1.))
+                .w(relative(small))
+                .pb(u(8.))
+                .opacity((rise * 1.6).clamp(0., 1.))
+                .child(
+                    div()
+                        .relative()
+                        .top(u(14. * (1. - rise)))
+                        .child(scaled(small, card)),
+                )
+                .into_any_element(),
+        )
+    }
+    /// The lines of it, with a light behind the one that is picked. `room` is how high they are seen.
+    pub(crate) fn offer_list(
+        &mut self,
+        k: u64,
+        room: f32,
+        to: &Hands,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let l = look(cx);
+        let all = self.offered.clone();
+        let at = self.foot.at.min(all.len().saturating_sub(1));
         let glide = motion::go(key((k, "glide")), at as f32 * LINE, 170., Ease::Out);
         let scroll = window
             .use_keyed_state("slash-scroll", cx, |_, _| ScrollHandle::new())
@@ -199,7 +235,7 @@ impl Column {
         // the line that is picked stays in sight
         if motion::since(key((k, "at")), at) == Some(0.) {
             let one = at_(1., window);
-            let (top, room) = (at as f32 * LINE, high - 14.);
+            let top = at as f32 * LINE;
             let now = -f32::from(scroll.offset().y) / one;
             let to = now.min(top).max(top + LINE - room);
             scroll.set_offset(point(px(0.), px(-to * one)))
@@ -234,48 +270,26 @@ impl Column {
                     }))
             })
             .collect();
-        let card = frost(&l)
-            .rounded(u(l.round(22.)))
-            .w_full()
-            .h(u(high))
-            .p(u(7.))
-            .child(
-                div()
-                    .id("slash-list")
-                    .size_full()
-                    .overflow_y_scroll()
-                    .track_scroll(&scroll)
-                    .relative()
-                    .child(
-                        div()
-                            .absolute()
-                            .left_0()
-                            .right_0()
-                            .top(u(glide))
-                            .h(u(LINE))
-                            .rounded(u(l.round(15.)))
-                            .bg(l.accent.alpha(0.16)),
-                    )
-                    .child(col().w_full().children(lines)),
-            );
-        let small = 0.94 + 0.06 * rise;
-        Some(
-            div()
-                .absolute()
-                .left_0()
-                .bottom(relative(1.))
-                .w(relative(small))
-                .pb(u(8.))
-                .opacity((rise * 1.6).clamp(0., 1.))
-                .child(
-                    div()
-                        .relative()
-                        .top(u(14. * (1. - rise)))
-                        .child(scaled(small, card)),
-                )
-                .into_any_element(),
-        )
+        div()
+            .id("slash-list")
+            .size_full()
+            .overflow_y_scroll()
+            .track_scroll(&scroll)
+            .relative()
+            .child(lit(glide, LINE, &l))
+            .child(col().w_full().children(lines))
     }
+}
+/// What lies behind the line that is picked.
+pub(crate) fn lit(top: f32, high: f32, l: &Look) -> Div {
+    div()
+        .absolute()
+        .left_0()
+        .right_0()
+        .top(u(top))
+        .h(u(high))
+        .rounded(u(l.round(15.)))
+        .bg(l.accent.alpha(0.16))
 }
 fn command(c: &'static Slash, now: bool, to: &Hands, l: &Look, cx: &App) -> Div {
     let page = to.page.upgrade();

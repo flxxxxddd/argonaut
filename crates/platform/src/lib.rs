@@ -1,6 +1,7 @@
 //! What differs between the systems Argonaut runs on. Everything above asks here and
 //! has no `cfg(target_os)` of its own.
 pub mod about;
+pub mod anywhere;
 pub mod dirs;
 pub mod fence;
 pub mod health;

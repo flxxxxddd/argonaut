@@ -58,6 +58,8 @@ pub struct Host {
     pub keeps: Option<Text>,
     /// which keys do what
     pub keys: Keys,
+    /// why the key of the small window is not heard in other programs
+    pub deaf: String,
     /// the engine has answered at least once
     pub met: bool,
     due: Option<(Instant, Task<()>)>,
@@ -95,6 +97,7 @@ impl Host {
             renew: cx.new(|_| Renew::default()),
             kept,
             keys,
+            deaf: String::new(),
             keeps: None,
             met: false,
             due: None,

@@ -171,6 +171,8 @@ impl Column {
                 self.act(cx, |t, _, now| t.write(text, now));
             }
             AreaEvent::Submit => self.send(window, cx),
+            // the small window has seen the key before
+            AreaEvent::Escape if self.small => {}
             AreaEvent::Escape => self.page(window, cx, |p, w, cx| p.escape(w, cx)),
             AreaEvent::Turn(by) => {
                 let by = *by;
@@ -182,13 +184,16 @@ impl Column {
                 if by > 0 && self.by_hand(&text, cx).is_some() {
                     return;
                 }
-                self.page(window, cx, move |p, w, cx| p.tab(by, w, cx))
+                match by > 0 {
+                    true if self.small => window.focus_next(cx),
+                    false if self.small => window.focus_prev(cx),
+                    _ => self.page(window, cx, move |p, w, cx| p.tab(by, w, cx)),
+                }
             }
             AreaEvent::Paste => {
-                self.act(cx, |_, d, _| {
-                    d.tell(argonaut_client::protocol::Command::Paste)
-                });
+                self.act(cx, |t, d, _| t.paste(d));
             }
+            AreaEvent::Focus if self.small => cx.notify(),
             AreaEvent::Focus => {
                 let id = self.id;
                 self.page(window, cx, move |p, _, cx| p.wrote_in(id, cx))
@@ -264,11 +269,16 @@ impl Column {
         out.reverse();
         out
     }
-    /// Keys that mean something else than to write. They are looked at before the text gets them.
-    fn steer(&mut self, e: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+    /// Keys that mean something else than to write. They are looked at before the text gets them. True when one was.
+    pub(crate) fn steer(
+        &mut self,
+        e: &KeyDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
         let k = &e.keystroke;
         if !self.foot.area.read(cx).focused(window) || k.modifiers.modified() {
-            return;
+            return false;
         }
         let done = self.slash_key(&k.key, window, cx)
             || match &*k.key {
@@ -280,6 +290,7 @@ impl Column {
             cx.stop_propagation();
             cx.notify()
         }
+        done
     }
     /// `shown` is the panel that is open over it, its button is lit.
     pub fn composer(
@@ -567,7 +578,9 @@ impl Column {
             .id("composer")
             .w_full()
             .relative()
-            .capture_key_down(cx.listener(Self::steer))
+            .capture_key_down(cx.listener(|c, e, w, cx| {
+                c.steer(e, w, cx);
+            }))
             // all of it is the field, but for its buttons
             .on_mouse_down(
                 MouseButton::Left,

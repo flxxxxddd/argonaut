@@ -54,6 +54,10 @@ The format is that of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), 
   cheapest are marked. Take the best one and the chat goes on with it, the others go. Who is to change files does so in a
   copy of the project of its own, with what you have not committed in it, and only the changes of the one you take come
   into the project, where they can be undone like any other. What you have changed there meanwhile stays.
+- A small window over everything: ask from wherever you are, and read the answer under the question. On a Mac it is ⌥ and
+  space in every program, on Linux you give `argonaut --quick` to a key of your desktop. What is in the clipboard or on
+  the screen goes along with one press, esc puts it away while the answer goes on, and ctrl or ⌘ and O makes a chat in
+  the large window of it.
 - "Fix it", when a command of yours has failed: under one that began with `!`, and in a terminal of your own. The agent
   gets the command with what it printed, and looks for the reason. fish, zsh and a bash from 4.4 on tell how a command
   has ended, none of your files are changed for it, and one that you stopped yourself counts as no failure.

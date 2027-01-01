@@ -1276,3 +1276,37 @@ pub fn taken() -> Value {
         json!([{"model": RIVALS[0].1, "took": 38.4}, {"model": RIVALS[2].1, "took": 71.}]);
     d
 }
+/// A question from the small window: it is answered, and has an answer.
+pub fn quick(done: bool) -> Vec<Value> {
+    let text = match done {
+        false => "It is **04:12** in Tokyo, on Saturday",
+        true => {
+            "It is **04:12** in Tokyo, on Saturday: nine hours ahead of you.\n\n| where | time |\n|:--|--:|\n| Tokyo | 04:12 |\n| here | 19:12 |\n\nA call at 09:00 there is midnight for you."
+        }
+    };
+    let mut answer = json!({"id": "m2", "role": "assistant", "at": now() - 4000, "model": "xvii/claude-haiku-5-5", "name": "Claude Haiku 5.5", "busy": "writes",
+        "parts": [{"type": "text", "text": text}]});
+    let mut row = chats()[0].clone();
+    row["id"] = "q1".into();
+    row["title"] = "how late is it in Tokyo?".into();
+    row["busy"] = (!done).into();
+    if done {
+        answer["busy"] = "".into();
+        answer["took"] = 2.4.into()
+    }
+    let mut rows = vec![row];
+    rows.extend(chats());
+    vec![
+        json!({"chats": rows}),
+        json!({"dialog": {"id": "q1", "model": "alias:fast", "mode": "agent", "messages": [
+            user("m1", "how late is it in Tokyo?"), answer]}}),
+    ]
+}
+/// The same one wants to run something.
+pub fn quick_asks() -> Value {
+    json!({"dialog": {"id": "q1", "model": "alias:fast", "mode": "agent", "messages": [
+        user("m3", "restart the network"),
+        {"id": "m4", "role": "assistant", "at": now(), "model": "xvii/claude-haiku-5-5", "name": "Claude Haiku 5.5", "busy": "asks",
+            "parts": [{"type": "tool", "id": "s2", "name": "", "state": "ask", "at": now(), "command": "systemctl restart NetworkManager", "why": "It hangs on the old address."}]}
+    ]}})
+}

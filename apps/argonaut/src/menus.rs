@@ -20,7 +20,14 @@ struct Do {
     id: &'static str,
     keys: SharedString,
 }
-actions!(argonaut, [Quit, Hide, HideOthers, ShowAll, Minimize, Zoom]);
+actions!(
+    argonaut,
+    [
+        /// Of a Mac, and only closes the small window when that one is in front.
+        Quit
+    ]
+);
+actions!(argonaut, [Hide, HideOthers, ShowAll, Minimize, Zoom]);
 
 fn line() -> MenuItem {
     MenuItem::separator()
@@ -71,6 +78,9 @@ pub fn begin(cx: &mut App) {
     });
     cx.on_action(|d: &Do, cx| {
         let id = d.id;
+        if id == "small" {
+            return cx.defer(crate::run::quick);
+        }
         cx.defer(move |cx| {
             let page = cx.active_window().and_then(|w| w.downcast::<Page>());
             if let Some(page) = page {
@@ -133,6 +143,7 @@ pub fn show(keys: &Keys, cx: &mut App) {
             does("New Chat", "new"),
             does("One More Beside It", "beside"),
             does("One More Under It", "below"),
+            does("Small Window Over Everything", "small"),
             does("Bring Back the Last Closed", "back"),
             does("Close", "close"),
             line(),

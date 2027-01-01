@@ -16,6 +16,7 @@ brings the hands, and keeps them on a leash you hold.
 
 ## What it does
 
+- **Comes when you call it.** One key, in any program, opens a small window over everything. Ask, read, go on with your work.
 - **Works in a project.** Reads, searches, edits with a diff you see first, runs commands in a real terminal. Every edit
   can be taken back.
 - **Stays behind a fence.** A command of a project sees the project, the system to read, and an empty home. What needs

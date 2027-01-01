@@ -218,7 +218,7 @@ impl Desk {
             }
         }
         for id in free {
-            if self.talks.len() > 1 {
+            if self.count() > 1 {
                 self.shut(id)
             } else {
                 // another one that answers the same is not open yet

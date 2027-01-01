@@ -54,6 +54,34 @@ impl Column {
         }
         some
     }
+    /// One is asked by its name. What is written already goes into its blanks.
+    pub fn call_recipe(
+        &mut self,
+        name: &str,
+        given: &str,
+        send: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.small {
+            let (name, given) = (name.to_owned(), given.to_owned());
+            return self.page(window, cx, move |p, w, cx| {
+                p.recipe(&name, &given, send, w, cx)
+            });
+        }
+        let Some(t) = self.talk(cx) else { return };
+        let (project, draft) = (t.project.clone(), t.draft.clone());
+        let used = !t.current.is_empty() || t.sent();
+        let all = self.host.read(cx).desk.recipes(&project);
+        let Some(r) = recipe::named(all, name).cloned() else {
+            return;
+        };
+        let (given, send) = recipe::given(&draft, given, send);
+        if r.fresh && used {
+            self.act(cx, |t, d, now| t.fresh(d, now));
+        }
+        self.take_recipe(&r, &given, send, window, cx)
+    }
     /// It is sent when nothing is missing and the user wants that, or stands in the field and can be changed. What is
     /// `given` goes into its blanks.
     pub fn take_recipe(

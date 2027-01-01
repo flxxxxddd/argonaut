@@ -72,6 +72,19 @@ None of these has to be there. When one is missing, only what depends on it does
 It is in the menu, or `argonaut` in a terminal. `argonaut why is my disk full` opens it with these words in a new chat.
 There is one window: a second start brings it back.
 
+`argonaut --quick` opens the small window over everything, and a second time puts it away. On a Mac it is ⌥ and space, in
+every program; *Settings, shortcuts* changes the keys. On Linux the keys belong to the desktop, so it is told there:
+
+| | |
+|:--|:--|
+| niri | `Alt+Space { spawn "argonaut" "--quick"; }` in `binds` |
+| Hyprland | `bind = ALT, space, exec, argonaut --quick` |
+| Sway | `bindsym Mod1+space exec argonaut --quick` |
+| KDE Plasma | *Shortcuts, add new, application*: Argonaut has "Ask over everything" in it |
+| GNOME | *Keyboard, view and customise shortcuts, custom shortcuts*, with `argonaut --quick` as the command |
+
+It comes sooner when Argonaut runs already. After it was called alone, Argonaut stays ready for ten minutes.
+
 First of all it wants a server of models: *Settings, models, add a server*. Any that speaks the Anthropic or the OpenAI
 protocol will do, one on your own computer as well.
 

@@ -35,6 +35,15 @@ pub fn args(r: &Recipe) -> String {
 pub fn whole(r: &Recipe) -> bool {
     &*r.from != "project" && blank::asked(&r.text).is_empty()
 }
+/// What goes into its blanks, and whether it is sent then: what is written in the field already is looked at once more.
+/// The line that has called it is no draft.
+pub fn given(draft: &str, given: &str, send: bool) -> (String, bool) {
+    let written = Some(draft.trim()).filter(|d| !d.is_empty() && !d.starts_with('/'));
+    match written {
+        Some(d) if given.is_empty() => (d.to_owned(), false),
+        _ => (given.to_owned(), send),
+    }
+}
 pub fn named<'a>(all: &'a [Recipe], name: &str) -> Option<&'a Recipe> {
     all.iter().find(|r| *r.name == *name && !hidden(&r.name))
 }

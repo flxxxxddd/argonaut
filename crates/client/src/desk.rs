@@ -32,9 +32,9 @@ pub enum Said {
     /// there are only words in the clipboard
     PasteText(TalkId),
     /// a picture of the screen is taken now
-    StepAside,
+    StepAside(TalkId),
     /// and it is over
-    StepBack,
+    StepBack(TalkId),
     /// the engine has taken an answer
     Answered(TalkId, Text),
     /// what was open before is there again
@@ -114,6 +114,10 @@ pub struct Shared {
     pub said: Vec<Said>,
     pub(crate) asked: u64,
     pub(crate) veil: Timer,
+    /// who has asked for it
+    pub(crate) veiled: TalkId,
+    /// who gets what is in the clipboard
+    pub(crate) pastes: TalkId,
 }
 impl Shared {
     pub fn tell(&mut self, c: Command) {
@@ -253,6 +257,9 @@ pub fn failed(id: &str) -> Text {
 pub struct Desk {
     shared: Shared,
     pub talks: Vec<Talk>,
+    /// the one of the small window, which stands in no place here, and whether that window is there
+    small: Option<TalkId>,
+    small_up: bool,
     pub shells: Vec<Shell>,
     /// how they stand
     pub grid: Grid,
@@ -344,8 +351,12 @@ impl Desk {
                 said: vec![],
                 asked: 0,
                 veil: Timer::default(),
+                veiled: crate::talk::FIRST,
+                pastes: crate::talk::FIRST,
             },
             talks: vec![Talk::new(0, "".into())],
+            small: None,
+            small_up: false,
             shells: vec![],
             grid: Grid::one(Seat::Talk(TalkId(0))),
             closed: vec![],
@@ -389,6 +400,10 @@ impl Desk {
     pub fn place(&self, id: TalkId) -> Option<usize> {
         self.order().iter().position(|t| *t == id)
     }
+    /// So many chats stand here.
+    pub fn count(&self) -> usize {
+        self.order().len()
+    }
     /// Where a chat is open, or is on its way.
     pub fn at(&self, chat: &str) -> Option<TalkId> {
         if chat.is_empty() {
@@ -396,6 +411,7 @@ impl Desk {
         }
         self.talks
             .iter()
+            .filter(|t| Some(t.id) != self.small)
             .find(|t| &*t.current == chat || &*t.wants == chat)
             .map(|t| t.id)
     }
@@ -509,7 +525,7 @@ impl Desk {
     }
     /// The chat stays saved. The last one can not be closed.
     pub fn shut(&mut self, id: TalkId) {
-        let Some(i) = self.place(id).filter(|_| self.talks.len() > 1) else {
+        let Some(i) = self.place(id).filter(|_| self.count() > 1) else {
             return;
         };
         if let Some(t) = self.talk(id) {
@@ -525,6 +541,79 @@ impl Desk {
             self.shared.front = left[i.min(left.len() - 1)]
         }
         self.follow(Instant::now())
+    }
+
+    // ── the small window ──
+    pub fn small(&self) -> Option<&Talk> {
+        self.small.and_then(|id| self.talk(id))
+    }
+    pub fn is_small(&self, id: TalkId) -> bool {
+        self.small == Some(id)
+    }
+    /// It is there now, with what was in it before or with a new chat.
+    pub fn small_opens(&mut self, fresh: bool) -> TalkId {
+        let id = self.small.unwrap_or_else(|| {
+            self.made += 1;
+            let t = Talk::new(self.made, self.shared.config.model.clone());
+            let id = t.id;
+            self.talks.push(t);
+            self.small = Some(id);
+            id
+        });
+        self.small_up = true;
+        let busy = self.talk(id).is_some_and(|t| t.busy(&self.shared));
+        self.with(id, |t, d, now| {
+            // words that were not sent are still there
+            if fresh && !busy && !t.current.is_empty() {
+                t.fresh(d, now)
+            }
+        });
+        id
+    }
+    pub fn small_goes(&mut self) {
+        self.small_up = false;
+        self.follow(Instant::now())
+    }
+    /// Its chat stands in the large window from now on, as it is, and the small one has a new one the next time.
+    pub fn small_over(&mut self) -> Option<TalkId> {
+        let id = self.small?;
+        let chat = self.talk(id)?.current.clone();
+        if let Some(there) = self.at(&chat) {
+            // it is open there already
+            let words = self.talk(id).map_or(String::new(), |t| t.draft.clone());
+            self.talks.retain(|t| t.id != id);
+            (self.small, self.small_up) = (None, false);
+            self.with(there, |t, _, now| {
+                if t.draft.is_empty() {
+                    t.write(words, now)
+                }
+            });
+            self.face(there);
+            return Some(there);
+        }
+        let front = self.shared.front;
+        let empty = |t: &Talk| {
+            t.current.is_empty() && !t.busy(&self.shared) && !t.comes() && t.draft.trim().is_empty()
+        };
+        let free = self.talk(front).is_some_and(empty);
+        (self.small, self.small_up) = (None, false);
+        if !free && self.full() {
+            // the one in front is the one that one has seen last, so it goes
+            self.closed.extend(
+                self.talk(front)
+                    .map(|t| (t.current.clone(), t.draft.clone())),
+            )
+        }
+        if free || self.full() {
+            let (by, seat) = (Seat::Talk(front), Seat::Talk(id));
+            self.grid.put(seat, by, Side::Middle);
+            self.talks.retain(|t| t.id != front);
+        } else {
+            self.grid
+                .put(Seat::Talk(id), Seat::Talk(front), Side::Right);
+        }
+        self.face(id);
+        Some(id)
     }
     /// Something was closed that could come back.
     pub fn may_go_back(&self) -> bool {
@@ -568,7 +657,7 @@ impl Desk {
     pub fn delete(&mut self, chat: &str) {
         self.closed.retain(|c| &*c.0 != chat);
         if let Some(id) = self.at(chat) {
-            if self.talks.len() > 1 {
+            if self.count() > 1 {
                 self.shut(id);
                 self.closed.retain(|c| &*c.0 != chat)
             } else {
@@ -810,16 +899,32 @@ impl Desk {
                 }
             }
             Event::Dialog(dialog) => {
-                let to = self
-                    .at(&dialog.id)
-                    .or_else(|| {
-                        let new = |t: &&Talk| t.current.is_empty() && t.sent();
-                        self.talks.iter().find(new).map(|t| t.id)
-                    })
-                    .unwrap_or(self.shared.front);
+                let is = |t: &Talk| t.current == dialog.id || t.wants == dialog.id;
+                // the small window may have the same one
+                let small = self.small.filter(|s| self.talk(*s).is_some_and(is));
+                let to = self.at(&dialog.id);
+                let to = to.or_else(|| {
+                    let new = |t: &&Talk| t.current.is_empty() && t.sent();
+                    let new = self.talks.iter().find(new).map(|t| t.id);
+                    new.filter(|_| small.is_none())
+                });
+                let to = match (to, small) {
+                    (None, None) => Some(self.shared.front),
+                    (to, _) => to,
+                };
                 let d = &self.shared;
-                if let Some(t) = self.talks.iter_mut().find(|t| t.id == to) {
-                    t.show(*dialog, d, now)
+                let mut of = |id: TalkId, dialog| {
+                    if let Some(t) = self.talks.iter_mut().find(|t| t.id == id) {
+                        t.show(dialog, d, now)
+                    }
+                };
+                match (to, small) {
+                    (Some(a), Some(b)) => {
+                        of(a, (*dialog).clone());
+                        of(b, *dialog)
+                    }
+                    (Some(id), None) | (None, Some(id)) => of(id, *dialog),
+                    (None, None) => {}
                 }
             }
             Event::Doctor(r) => {
@@ -891,12 +996,9 @@ impl Desk {
             }
             Event::Shot(_) => self.step_back(),
             Event::Pasted(Some(files)) => {
-                self.with(self.shared.front, |t, _, now| t.add(files, now));
+                self.with(self.shared.pastes, |t, _, now| t.add(files, now));
             }
-            Event::Pasted(None) => {
-                let front = d.front;
-                d.said.push(Said::PasteText(front))
-            }
+            Event::Pasted(None) => d.said.push(Said::PasteText(d.pastes)),
             Event::Back(back) => {
                 self.step_back();
                 if let Some(t) = self.talks.iter_mut().find(|t| t.id == asks) {
@@ -918,7 +1020,7 @@ impl Desk {
     fn step_back(&mut self) {
         if self.shared.veil.runs() {
             self.shared.veil.stop();
-            self.shared.said.push(Said::StepBack)
+            self.shared.said.push(Said::StepBack(self.shared.veiled))
         }
     }
 
@@ -936,7 +1038,7 @@ impl Desk {
             t.tick(&mut self.shared, now)
         }
         if self.shared.veil.rings(now) {
-            self.shared.said.push(Said::StepBack)
+            self.shared.said.push(Said::StepBack(self.shared.veiled))
         }
         self.follow(now)
     }
@@ -954,7 +1056,7 @@ impl Desk {
         let old = d
             .thought
             .is_none_or(|at| now.saturating_duration_since(at) > THOUGHT);
-        if d.thinks && d.watched && old && self.talks.iter().any(empty) {
+        if d.thinks && (d.watched || self.small_up) && old && self.talks.iter().any(empty) {
             d.thought = Some(now);
             d.tell(Command::Ideas { used: None })
         }
@@ -964,20 +1066,31 @@ impl Desk {
             d.recipes.insert(t.project.clone(), Arc::default());
             d.look_for_recipes(&t.current, &t.project)
         }
-        if d.watched && !d.covered {
-            for t in &self.talks {
+        let small = self.small.filter(|_| self.small_up);
+        let (page, all) = (d.watched, self.small);
+        for t in &self.talks {
+            let seen = match Some(t.id) == all {
+                true => small.is_some(),
+                false => d.watched && !d.covered,
+            };
+            if seen {
                 d.done.remove(&t.current);
             }
         }
         // the engine stays quiet about chats that are being looked at
+        let looked = |t: &&Talk| match Some(t.id) == all {
+            true => small.is_some(),
+            false => page || small.is_none(),
+        };
         let is = (
             self.front().current.clone(),
             self.talks
                 .iter()
+                .filter(looked)
                 .map(|t| t.current.clone())
                 .filter(|c| !c.is_empty())
                 .collect::<Vec<_>>(),
-            self.shared.watched,
+            page || small.is_some(),
             self.shared.quiet,
         );
         if self.watch.as_ref() != Some(&is) {

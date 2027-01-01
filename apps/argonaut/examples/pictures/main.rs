@@ -9,13 +9,13 @@ fn main() {
 
 #[cfg(unix)]
 mod unix {
-    use argonaut::{host::Host, page::Page, renew, voice::Stage};
+    use argonaut::{host::Host, page::Page, renew, small::Small, voice::Stage};
     use argonaut_ui::{
         look::{self, Files, Look},
         motion::Ease,
         shots::Shots,
     };
-    use gpui::{Entity, Rgba, prelude::*};
+    use gpui::{Entity, Rgba, linear_color_stop, linear_gradient, prelude::*, rgb};
     use serde_json::Value;
 
     use crate::scenes;
@@ -72,11 +72,15 @@ mod unix {
             self
         }
         fn dark(&mut self) -> &mut Self {
+            Self::darken(&mut self.s);
+            self
+        }
+        fn darken(s: &mut Shots) {
             let palette = serde_json::json!({"mode": "dark", "colors": {
                 "bg": "#14141b", "bgAlt": "#1d1d27", "fg": "#e6e4f0", "accent": "#a99cf5",
                 "accentFg": "#16131f", "outline": "#33323f", "muted": "#9794a8",
             }});
-            self.s.cx.update(|cx| {
+            s.cx.update(|cx| {
                 let was = cx.global::<Look>();
                 let choice = look::Choice {
                     mode: Some("dark".into()),
@@ -85,8 +89,7 @@ mod unix {
                 let mut new = Look::from(choice, &palette, &Value::Null, true);
                 (new.ui, new.mono) = (was.ui.clone(), was.mono.clone());
                 cx.set_global(new)
-            });
-            self
+            })
         }
         fn command(&mut self, name: &'static str) -> &mut Self {
             let (page, w) = (self.page.clone(), self.s.window());
@@ -163,6 +166,77 @@ mod unix {
         }
         fn save(&mut self, name: &str) -> &mut Self {
             self.s.save(format!("{}/{name}.png", self.dir));
+            self
+        }
+    }
+
+    /// The small window, and what may lie behind it.
+    struct Over(Entity<Small>, bool);
+    impl Render for Over {
+        fn render(
+            &mut self,
+            _: &mut gpui::Window,
+            _: &mut gpui::Context<Self>,
+        ) -> impl IntoElement {
+            let (one, two) = if self.1 {
+                (0x2b2440, 0x0f1a2c)
+            } else {
+                (0xf3d9c6, 0x9fb9dd)
+            };
+            let (one, two) = (rgb(one), rgb(two));
+            let sky = linear_gradient(155., linear_color_stop(one, 0.), linear_color_stop(two, 1.));
+            gpui::div().size_full().bg(sky).child(self.0.clone())
+        }
+    }
+    struct Quick {
+        s: Shots,
+        host: Entity<Host>,
+        dir: String,
+        dark: bool,
+    }
+    impl Quick {
+        fn new(dir: &str, wide: f32, high: f32, dark: bool, over: bool) -> Self {
+            let mut set = Set::new(dir, 400., 300.);
+            set.feed(scenes::begin());
+            let (mut s, host) = (set.s, set.host);
+            let id = s
+                .cx
+                .update(|cx| host.update(cx, |h, cx| h.with_desk(cx, |d| d.small_opens(false))));
+            s.open(wide, high, |window, cx| {
+                let small = cx.new(|cx| Small::new(host.clone(), id, over, window, cx));
+                cx.new(|_| Over(small, dark))
+            });
+            if dark {
+                Set::darken(&mut s)
+            }
+            Self {
+                s,
+                host,
+                dir: dir.into(),
+                dark,
+            }
+        }
+        fn feed(&mut self, lines: impl IntoIterator<Item = Value>) -> &mut Self {
+            for l in lines {
+                self.s
+                    .cx
+                    .update(|cx| self.host.update(cx, |h, cx| h.feed(&l.to_string(), cx)))
+            }
+            self
+        }
+        fn wait(&mut self, ms: u64) -> &mut Self {
+            self.s.wait(ms);
+            self
+        }
+        fn types(&mut self, text: &str) -> &mut Self {
+            for c in text.chars() {
+                self.s.text(c)
+            }
+            self
+        }
+        fn save(&mut self, name: &str) -> &mut Self {
+            let dark = if self.dark { "-dark" } else { "" };
+            self.s.save(format!("{}/{name}{dark}.png", self.dir));
             self
         }
     }
@@ -539,6 +613,42 @@ mod unix {
             s.wait(700).save("start-later");
             s.s.keys("h e l l o");
             s.wait(500).save("start-written");
+        }
+        // time begins anew with each of them, and what moves would remember the last one
+        for (name, dark) in [("small", false), ("small-dark", true)] {
+            if wants(name) {
+                let mut s = Quick::new(&dir, 1280., 800., dark, true);
+                s.wait(70).save("small-comes").wait(700).save("small");
+                s.s.keys("down down");
+                s.wait(300).save("small-down");
+                s.types("how late is it in Tokyo?")
+                    .wait(500)
+                    .save("small-written");
+                s.s.keys("enter");
+                s.wait(300).save("small-sent");
+                s.feed(scenes::quick(false)).wait(700).save("small-writes");
+                s.feed(scenes::quick(true)).wait(900).save("small-answer");
+                s.s.keys("ctrl-shift-m");
+                s.wait(700).save("small-models");
+                s.s.keys("escape");
+                s.wait(400).save("small-back");
+                s.types("/")
+                    .feed([scenes::recipes("")])
+                    .wait(500)
+                    .save("small-kept");
+                s.s.keys("backspace");
+                s.feed([scenes::quick_asks()]).wait(900).save("small-asks");
+                s.s.keys("escape escape");
+                s.wait(60).save("small-goes");
+            }
+        }
+        if wants("small-alone") {
+            let mut s = Quick::new(&dir, 792., 620., false, false);
+            s.wait(700).save("small-alone");
+            let long = scenes::finished()["dialog"]["messages"].clone();
+            s.types("look").s.keys("enter");
+            s.feed([serde_json::json!({"dialog": {"id": "q1", "model": "alias:smart", "mode": "agent", "messages": long}})]);
+            s.wait(1200).save("small-long");
         }
         if wants("palette") {
             let mut s = Set::new(&dir, 1280., 900.);

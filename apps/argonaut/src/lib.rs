@@ -27,6 +27,7 @@ pub mod run;
 pub mod settings;
 pub mod side;
 mod single;
+pub mod small;
 pub mod spots;
 mod start;
 pub mod talk;

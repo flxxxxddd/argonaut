@@ -89,6 +89,7 @@ pub static ALL: &[Action] = &[
     on("window", "tiles", "apps", "main-o main-shift-o", "all chats at once", "overview mission control tiles обзор плитки все чаты"),
     on("window", "usage", "gauge", "main-u main-shift-u", "what was used: tokens, money, days", "usage cost spending statistics расходы статистика токены деньги лимит"),
     on("window", "git", "git-branch", "main-g", "what has changed: lines, notes, commit, push", "git diff changes review branch merge request изменения дифф коммит ветка пуш ревью"),
+    on("window", "small", "message", "", "the small window over everything", "quick question spotlight launcher anywhere global hotkey маленькое окно быстрый вопрос поверх всего спотлайт").mac("alt-space"),
     on("window", "list", "layout-sidebar", "main-b", "the list of chats", "sidebar список"),
     on("window", "palette", "wand", "main-p main-shift-p", "find anything and do it", "command palette commands палитра команды всё"),
     on("window", "find", "search", "main-k", "find a chat", "search поиск чат"),
@@ -239,7 +240,7 @@ impl Keys {
             }
         }
         for a in ALL.iter().filter(|a| !own.contains_key(a.id)) {
-            for k in a.first(mac).split(' ') {
+            for k in a.first(mac).split_whitespace() {
                 all.by.entry(k.into()).or_insert(a.id.into());
             }
         }
@@ -295,7 +296,8 @@ impl Keys {
         let mut own = self.own.clone();
         own.remove(id);
         let mac = self.mac;
-        let first: Vec<_> = named(id).map_or("", |a| a.first(mac)).split(' ').collect();
+        let first = named(id).map_or("", |a| a.first(mac));
+        let first: Vec<_> = first.split_whitespace().collect();
         let taken = |k: &&str| {
             own.iter()
                 .any(|(_, keys)| keys.split_whitespace().any(|o| o == *k))
@@ -326,7 +328,7 @@ mod tests {
         for mac in [false, true] {
             let mut seen = HashMap::new();
             for a in ALL {
-                for k in a.first(mac).split(' ') {
+                for k in a.first(mac).split_whitespace() {
                     assert_eq!(seen.insert(k, a.id), None, "{k} is taken twice");
                     assert_eq!(refused(k), None, "{k}");
                 }

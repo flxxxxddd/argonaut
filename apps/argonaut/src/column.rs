@@ -34,6 +34,8 @@ pub struct Column {
     pub id: TalkId,
     pub host: Entity<Host>,
     page: WeakEntity<Page>,
+    /// it is the one of the small window, and there is no page
+    pub small: bool,
     pub foot: Foot,
     pub dock: Dock,
     pub ear: Entity<Ear>,
@@ -112,6 +114,7 @@ impl Column {
             id,
             host,
             page,
+            small: false,
             foot: Foot::new(window, cx),
             dock: Dock::default(),
             ear,
@@ -151,13 +154,17 @@ impl Column {
     ) -> Option<R> {
         self.host.update(cx, |h, cx| h.with_talk(self.id, cx, f))
     }
-    /// The page is told after this has ended: it may want to read us.
+    /// The page is told after this has ended: it may want to read us. From the small window the chat goes over to the
+    /// large one for it.
     pub fn page(
         &self,
         window: &mut Window,
         cx: &mut Context<Self>,
         f: impl FnOnce(&mut Page, &mut Window, &mut Context<Page>) + 'static,
     ) {
+        if self.small {
+            return crate::run::over(cx, f);
+        }
         let page = self.page.clone();
         window.defer(cx, move |window, cx| {
             page.update(cx, |p, cx| f(p, window, cx)).ok();
@@ -286,6 +293,7 @@ impl Column {
             host: self.host.clone(),
             id: self.id,
             page: self.page.clone(),
+            small: self.small,
             column: cx.weak_entity(),
         }
     }
@@ -308,9 +316,7 @@ impl Column {
             argonaut_client::recipe::parsed(all, &text)
         });
         if let Some((name, rest)) = kept {
-            return self.page(window, cx, move |p, w, cx| {
-                p.recipe(&name, &rest, true, w, cx)
-            });
+            return self.call_recipe(&name, &rest, true, window, cx);
         }
         // a question with a blank in it is not finished
         if self.next_blank(1, cx) {
@@ -542,7 +548,12 @@ impl Column {
     }
 
     // ── how it looks ──
-    fn row(&mut self, i: usize, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+    pub(crate) fn row(
+        &mut self,
+        i: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let Some(r) = self.rows.get(i).cloned() else {
             return div().into_any_element();
         };
@@ -643,6 +654,8 @@ impl Column {
             };
             talk::answer::answer(&r, e, &to, window, cx).into_any_element()
         });
+        // the list begins above what is seen, and nothing may hide there
+        let above = if self.small { 0. } else { MOST + 6. };
         let body = col().w_full().gap(u(8.)).children(inside).children(end);
         let body = match self.fresh.get(&k) {
             Some(at) if r.mine() => arrive(*at).from(60.).small(0.94).wrap(body),
@@ -660,15 +673,14 @@ impl Column {
             .relative()
             .px(u(8.))
             .pb(u(gap))
-            // the list begins above what is seen, and nothing may hide there
-            .when(i == 0, |d| d.pt(u(MOST + 6.)))
+            .when(i == 0, |d| d.pt(u(above)))
             .when(lit > 0., |d| {
                 d.child(
                     div()
                         .absolute()
                         .left_0()
                         .right_0()
-                        .top(u(if i == 0 { MOST + 6. } else { 0. }))
+                        .top(u(if i == 0 { above } else { 0. }))
                         .bottom(u(gap))
                         .rounded(u(l.round(18.)))
                         .bg(l.accent.alpha(lit)),
