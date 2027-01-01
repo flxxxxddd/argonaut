@@ -30,9 +30,18 @@ The format is that of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), 
   is a blank: the list of files opens for the first, tab goes to the next, and `/review src/main.rs` fills it at once.
   They are written in the settings or kept with one click from a question, are in the palette, and can have a shortcut.
   Those of Claude Code are found too, and those of a project, which you see before they are sent.
+- What has changed in the project, on one page: ctrl or ⌘ and G, `/git`, or the branch over the chat. Lines with their
+  numbers and the words that are others, all of it against the last commit, against the main branch, or only what the agent
+  has written in this chat, which needs no Git. A press on a line begins a note, a drag takes more of them, and all notes go
+  to the agent as one review.
+- From there to the server, one step at a time and each by your click: choose the files, have the quick model write the
+  message in the way of your earlier commits, commit, push, pull, change the branch or begin one, and open a merge or pull
+  request in the browser with its words filled in. Nothing is ever pushed with force, a file that has changed since you
+  looked is not committed, files with keys are left out until you choose them, and a hook that says no can be handed to
+  the agent.
 - "Fix it", when a command of yours has failed: under one that began with `!`, and in a terminal of your own. The agent
-  gets the command with what it printed, and looks for the reason. fish, zsh and a bash from 4.4 on tell how a command has ended,
-  none of your files are changed for it, and one that you stopped yourself counts as no failure.
+  gets the command with what it printed, and looks for the reason. fish, zsh and a bash from 4.4 on tell how a command
+  has ended, none of your files are changed for it, and one that you stopped yourself counts as no failure.
 - A new chat can begin in a folder: the button under the greeting, or the palette. It used to take a first question.
 - An empty chat suggests what makes sense now: a service that has failed, a full disk, changes in the project you worked in
   last, an error or a picture in the clipboard, a chat that waits for you, what you ask often. All of that is looked up on

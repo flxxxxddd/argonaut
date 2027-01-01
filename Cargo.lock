@@ -267,6 +267,7 @@ dependencies = [
  "argonaut-protocol",
  "async-channel",
  "serde_json",
+ "similar",
 ]
 
 [[package]]

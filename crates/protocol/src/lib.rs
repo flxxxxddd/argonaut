@@ -54,6 +54,7 @@ mod command;
 mod config;
 mod event;
 pub mod fault;
+mod git;
 pub mod mention;
 mod panel;
 pub mod seek;
@@ -62,6 +63,7 @@ pub use chat::*;
 pub use command::*;
 pub use config::*;
 pub use event::*;
+pub use git::*;
 pub use panel::*;
 
 /// Words that many places of a window hold at once.

@@ -2,6 +2,7 @@ mod care;
 mod checks;
 mod decide;
 mod effort;
+mod git;
 mod ideas;
 mod inspect;
 mod keep;
@@ -27,7 +28,7 @@ use crate::{
     storage::Paths,
     *,
 };
-use std::{collections::HashMap, io, time::Duration};
+use std::{collections::HashMap, io, sync::Arc, time::Duration};
 use tokio::sync::mpsc;
 struct Reply {
     seq: u64,
@@ -67,6 +68,8 @@ enum Event {
     Link(link::Joined),
     Ideas(u64, Box<crate::ideas::Facts>),
     Named(u64, V, Option<crate::mentions::Listing>),
+    /// said to one window only
+    Answer(u64, V),
 }
 struct Owner {
     /// The client can take the changed end of a message instead of all of it.
@@ -95,6 +98,8 @@ struct Owner {
     /// the files of the project that was asked about last; while they are read, who waits for them
     listing: Option<crate::mentions::Listing>,
     lists: Option<Option<V>>,
+    /// steps in a repository go one after another
+    git: Arc<std::sync::Mutex<()>>,
     chats: chats::Chats,
     refreshing: bool,
     add_pending: bool,
@@ -310,7 +315,7 @@ impl Owner {
         if c["do"] == "hello" {
             self.deltas = c["deltas"] == true;
             self.typed = c["tools"] == true;
-            let mut hello = json!({"deltas":self.deltas,"tools":self.typed,"shells":true,"ideas":true,"recipes":true});
+            let mut hello = json!({"deltas":self.deltas,"tools":self.typed,"shells":true,"ideas":true,"recipes":true,"git":true});
             if let Some(hub) = protocol::Hub::get() {
                 // One old window decides for all: everyone understands whole messages.
                 self.deltas = hub.deltas(protocol::asker(), self.deltas);
@@ -342,6 +347,7 @@ impl Owner {
             "spending" => return self.spending(&c),
             "paths" => return self.nameable(&c),
             "recipes" => return self.recipes(&c),
+            "git" => return self.git(&c),
             "tiles" => {
                 let of = |id: &V| self.chats.items.get(s(id)).map(tiles::tile);
                 let tiles: Vec<_> = list(&c["chats"]).iter().take(60).filter_map(of).collect();
@@ -549,6 +555,7 @@ pub fn serve(paths: Paths, detached: bool) -> io::Result<()> {
         ideas: ideas::Ideas::default(),
         ledger: spending::Ledger::load(&paths.state),
         listing: None,
+        git: Arc::default(),
         lists: None,
         chats: chats::Chats::load(&paths.state)?,
         refreshing: false,
@@ -602,7 +609,10 @@ pub fn serve(paths: Paths, detached: bool) -> io::Result<()> {
             Event::Command(c) | Event::Prepared(c, ..) | Event::Planned(_, c, ..) => {
                 c["_window"].as_u64().unwrap_or(0)
             }
-            Event::Joined(id) | Event::Ideas(id, _) | Event::Named(id, ..) => *id,
+            Event::Joined(id)
+            | Event::Ideas(id, _)
+            | Event::Named(id, ..)
+            | Event::Answer(id, _) => *id,
             Event::Inspected(..) => owner.asked[0],
             Event::Found(..) => owner.asked[1],
             Event::Quick(..) => owner.asked[2],
@@ -633,7 +643,7 @@ pub fn serve(paths: Paths, detached: bool) -> io::Result<()> {
                     emit(json!({"quick":data}))?
                 }
             }
-            Event::Say(v) => emit(v)?,
+            Event::Say(v) | Event::Answer(_, v) => emit(v)?,
             Event::Notice(t) => owner.open_notice(t)?,
             Event::Hooked(rows) => owner.hooked(rows)?,
             Event::Verified(done) => owner.verified(done)?,

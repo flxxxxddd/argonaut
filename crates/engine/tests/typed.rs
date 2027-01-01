@@ -295,6 +295,25 @@ fn an_edit_is_what_was_shown_and_can_be_undone() {
         h.wait("message");
     }
     assert_eq!(fs::read_to_string(&file).unwrap(), "one\n2\n3\n");
+    // all that this chat has written, as one change
+    let git = |more: V| {
+        let mut c = json!({"do":"git","chat":"aa","project":"","against":"chat"});
+        let (all, more) = (c.as_object_mut().unwrap(), more.as_object().unwrap());
+        all.extend(more.clone());
+        c
+    };
+    h.send(git(json!({})));
+    let files = h.wait("git")["files"].clone();
+    assert_eq!(list(&files).len(), 1);
+    assert_eq!(
+        (&files[0]["path"], &files[0]["added"], &files[0]["removed"]),
+        (&json!("src/a.txt"), &json!(2), &json!(2))
+    );
+    h.send(git(json!({"act":"diff","path":"src/a.txt"})));
+    let diff = h.wait("gitDiff")["diff"].clone();
+    assert!(s(&diff).contains(" one\n-two\n-mine\n+2\n+3\n"), "{diff}");
+    h.send(git(json!({"act":"diff","path":"../outside.txt"})));
+    assert!(h.wait("gitDiff")["problem"].is_string());
     assert_eq!(
         fs::metadata(&file).unwrap().permissions().mode() & 0o777,
         0o640

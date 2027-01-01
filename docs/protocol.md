@@ -104,6 +104,26 @@ They are files: `commands/NAME.md` beside the settings, `.argonaut/commands` and
 `~/.claude/commands`. Between two lines of `---` over the text can be `description:` and `chat: new`. What Claude Code
 writes as `$ARGUMENTS` or `$1` is a blank here.
 
+### The repository of a project
+
+`{"do":"git","chat":…,"project":…,"against":"work"}` is answered with `git`, for this window only: `branch`, `upstream`,
+`ahead`, `behind`, `base`, the last commits in `log`, `branches`, and `files` with `path`, `state`, `added`, `removed` and a
+`seal`. `against` says what the files are compared with: `work` is what is not committed, `branch` what is new in the
+branch, and `chat` what the agent has written in this chat, which works without Git. `none` is true where there is no
+repository. Paths begin at its `root`, and `prefix` is where in it the project lies.
+
+| `act` | With | What it does |
+| --- | --- | --- |
+| `diff` | `path`, `from`, `whole` | is answered with `gitDiff`, with all lines of the file when it is `whole` |
+| `commit` | `files` as they came, `message` | these files and nothing else. One whose `seal` is another one by now stops it |
+| `push` `pull` `fetch` | | never with force, and a `pull` only where nothing has to be merged |
+| `switch` | `name`, `new` | to a branch, or to one that begins here |
+| `word` | `files` or `request` | the quick model finds a message, or a title and a text for a request to merge |
+| `request` | `title`, `body` | the `url` of the page where the request is made. Nothing is sent there |
+
+Each but the first says what became of it with `gitSaid`: `act`, `ok`, and `text` or `url`. After a step that can change
+something a new `git` follows.
+
 ### Files by their names
 
 `@src/main.rs` in a question is a file of the project, `@src/main.rs:10-40` some of its lines, `@"my notes.md"` one with
@@ -149,7 +169,7 @@ pieces that are told and not used yet.
 
 | | Commands |
 |:--|:--|
-| chats | `open` `rename` `pin` `mute` `delete` `wipe` `find` `seek` `paths` `recipes` `tiles` `fork` `project` `trust` `mode` |
+| chats | `open` `rename` `pin` `mute` `delete` `wipe` `find` `seek` `paths` `recipes` `git` `tiles` `fork` `project` `trust` `mode` |
 | while it works | `stop` `pause` `resume` `limits` `terminal` `terminal-input` `terminal-size` |
 | by hand | `shell` `shell-open` `shell-close` |
 | what was changed | `changes` `undo` `copies` `export` `handoff` |

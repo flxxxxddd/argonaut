@@ -19,6 +19,7 @@ use crate::{
     host::Host,
     palette::Palette,
     pane::Pane,
+    repo::Repo,
     settings::Settings,
     side::Side,
     spots::Spots,
@@ -43,12 +44,14 @@ pub const TOP: f32 = 14.;
 pub enum Full {
     Tiles(Entity<Tiles>),
     Usage(Entity<Usage>),
+    Repo(Entity<Repo>),
 }
 impl Full {
     fn focus(&self, cx: &App) -> FocusHandle {
         match self {
             Full::Tiles(t) => t.focus_handle(cx),
             Full::Usage(u) => u.focus_handle(cx),
+            Full::Repo(r) => r.focus_handle(cx),
         }
     }
 }
@@ -337,6 +340,7 @@ impl Page {
                 self.follow(window, cx);
                 self.home(window, cx)
             }
+            Said::Visit(url) => cx.open_url(url),
             Said::Saved(_) | Said::Quick(_) => {}
         }
     }
@@ -532,7 +536,7 @@ impl Page {
         if self.full.is_some()
             && !matches!(
                 id,
-                "tiles" | "usage" | "list" | "close" | "stop" | "palette"
+                "tiles" | "usage" | "git" | "list" | "close" | "stop" | "palette"
             )
         {
             self.uncover(window, cx)
@@ -544,6 +548,7 @@ impl Page {
         match id {
             "tiles" => self.command("overview", "", window, cx),
             "usage" => self.command("spent", "", window, cx),
+            "git" => self.command("git", "", window, cx),
             "close" if self.full.is_some() => self.uncover(window, cx),
             "new" | "below" | "beside" | "free" | "retry" => self.command(id, "", window, cx),
             "close" if self.settings.is_some() => self.shut_settings(window, cx),
@@ -721,7 +726,7 @@ impl Page {
         if !matches!(hit.go, Go::Setting(..) | Go::Key("settings")) {
             self.settings = None
         }
-        if !matches!(hit.go, Go::Key("tiles" | "usage")) {
+        if !matches!(hit.go, Go::Key("tiles" | "usage" | "git")) {
             self.uncover(window, cx)
         }
         self.home(window, cx);
@@ -954,6 +959,29 @@ impl Page {
         let usage = cx.new(|cx| Usage::new(host, me, window, cx));
         self.cover(Full::Usage(usage), cx)
     }
+    fn changes(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if matches!(self.full, Some(Full::Repo(_))) {
+            return self.uncover(window, cx);
+        }
+        let (host, me) = (self.host.clone(), cx.weak_entity());
+        let repo = cx.new(|cx| Repo::new(host, me, window, cx));
+        self.cover(Full::Repo(repo), cx)
+    }
+    /// The notes that were written there are a question, and one sees what becomes of it.
+    pub fn send_notes(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let mut sent = false;
+        self.chat(cx, |t, d, now| sent = t.send_notes(d, now));
+        if sent {
+            self.uncover(window, cx)
+        }
+    }
+    /// A question that comes from another page than the one it is asked in.
+    pub fn ask_beside(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.uncover(window, cx);
+        self.chat(cx, |t, d, now| {
+            t.send_beside(text, vec![], d, now);
+        })
+    }
     fn cover(&mut self, with: Full, cx: &mut Context<Self>) {
         self.close_pane(cx);
         self.settings = None;
@@ -1016,6 +1044,8 @@ impl Page {
             }
             _ if is(&["pause", "stop"]) && !busy => "nothing runs",
             _ if name == "terminal" && !d.shells_too => "not in this version",
+            _ if name == "git" && !d.gits => "not in this version",
+            _ if name == "git" && t.project.is_empty() => "this chat works in no folder",
             _ if is(&["beside", "below", "terminal"]) && d.full() => {
                 "there is no room for one more"
             }
@@ -1135,6 +1165,7 @@ impl Page {
             }
             "overview" => self.overview(window, cx),
             "spent" => self.usage(window, cx),
+            "git" => self.changes(window, cx),
             "find" => {
                 let (c, words) = (front, rest.to_owned());
                 if let Some(c) = c {
@@ -1403,6 +1434,7 @@ impl Render for Page {
         let full = self.gone.clone().map(|f| match f {
             Full::Tiles(t) => t.into_any_element(),
             Full::Usage(u) => u.into_any_element(),
+            Full::Repo(r) => r.into_any_element(),
         });
         // the page goes back a little while another one comes over it
         let under = (1. - set) * (1. - over);

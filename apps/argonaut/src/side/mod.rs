@@ -1,6 +1,6 @@
 //! What belongs to a chat, next to the talk: its rules, the changed files, the way back in time. The sections are in
 //! its head; what has no place there gets one while it is open.
-mod changes;
+pub(crate) mod changes;
 mod checks;
 mod export;
 mod handoff;

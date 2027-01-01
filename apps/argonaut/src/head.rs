@@ -44,6 +44,7 @@ pub fn head(
         .and_then(|i| i.usage.as_ref()?.conversation.as_ref())
         .map_or(String::new(), |u| price(u.cost.as_ref()));
     let trusted = t.trusted;
+    let changes = desk.gits && !t.project.is_empty() && stand.wide > 560.;
     let k = own(&"head".into(), window);
     let ink = motion::dye(
         key((k, "ink")),
@@ -74,6 +75,16 @@ pub fn head(
         .gap(u(6.))
         .when(stand.wide > 620. && !spent.is_empty() && !trusted, |d| {
             d.child(label(spent).pr(u(6.)).text_size(u(12.)).text_color(l.muted))
+        })
+        .when(changes, |d| {
+            d.child(
+                btn("git")
+                    .square(40.)
+                    .icon("git-branch", 18.)
+                    .base(l.card)
+                    .about("what has changed in the project")
+                    .on_click(to.page(|p, w, cx| p.command("git", "", w, cx))),
+            )
         })
         .when(trusted, |d| {
             d.child(

@@ -44,6 +44,8 @@ pub enum Command {
     Paths { chat: Chat, project: Text, q: String },
     /// the questions that are kept, also those of a project
     Recipes { chat: Chat, project: Text, #[serde(flatten)] act: RecipeAct },
+    /// the repository of a project. `against` is `work`, `branch` or `chat`: what the files are compared with.
+    Git { chat: Chat, project: Text, against: Text, #[serde(flatten)] act: GitAct },
     Fork { chat: Chat, id: Text },
     Project { chat: Chat, path: String },
     Trust { chat: Chat, on: bool },
@@ -325,6 +327,40 @@ pub enum RecipeAct {
     },
     Drop {
         name: Text,
+    },
+    #[serde(untagged)]
+    Look {},
+}
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(tag = "act", rename_all = "lowercase")]
+pub enum GitAct {
+    /// how one file has changed, with all of its lines when it is `whole`
+    Diff {
+        path: Text,
+        from: Text,
+        whole: bool,
+    },
+    /// these files as they were shown, and nothing else
+    Commit {
+        files: Vec<crate::Changed>,
+        message: String,
+    },
+    Push,
+    Pull,
+    Fetch,
+    Switch {
+        name: Text,
+        new: bool,
+    },
+    /// the quick model finds the message for these files, or the words for a `request` to merge the branch
+    Word {
+        files: Vec<crate::Changed>,
+        request: bool,
+    },
+    /// the address of the page where a request to merge is made
+    Request {
+        title: String,
+        body: String,
     },
     #[serde(untagged)]
     Look {},

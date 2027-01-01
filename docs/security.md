@@ -37,6 +37,17 @@ them, and no mode forbids them. They run as you, like in any other terminal.
 The model reads what a `!` command has printed with your next question, and what is in a terminal only when you give it
 along. Keys in it are taken out first, as far as they can be told from other text.
 
+## Git in the window
+
+The page with the changes does what you click and nothing else: no model can commit or push there. To look at the changes
+starts no hook, no file monitor and no diff program that the repository names; only a filter in its own settings, such as
+that of Git LFS, runs, since Git needs it to compare. A commit, a push and a pull run as in your terminal, with the hooks of
+the repository and your logins. Nothing is pushed with force.
+
+When the quick model writes a message, it gets the titles of the last commits and the change, without what looks like a
+key. Of a file that holds keys it only hears the name. A merge request is made in your browser: Argonaut opens the page
+with the words filled in, and has no login there. To learn what kind of server it is, it may ask it for its version.
+
 ## The fence
 
 A command of a project can change the project and an empty home folder that is kept for it. It can read the system and

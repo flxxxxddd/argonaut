@@ -7,12 +7,13 @@ use std::{
 };
 
 use argonaut_protocol::{
-    Command, Config, Event, FenceNow, Found, Health as Row_, Idea, Line, LinkNow, Linking, Quick,
-    Recipe, RecipeAct, Recipes, Row, ServerCheck, Spending, Text, Tile, Told,
+    Command, Config, Event, FenceNow, Found, GitAct, Health as Row_, Idea, Line, LinkNow, Linking,
+    Quick, Recipe, RecipeAct, Recipes, Row, ServerCheck, Spending, Text, Tile, Told,
 };
 
 use crate::{
     grid::{Grid, Seat, Side},
+    review::Review,
     talk::{Screens, Talk, TalkId, Timer},
 };
 
@@ -37,6 +38,8 @@ pub enum Said {
     Answered(TalkId, Text),
     /// what was open before is there again
     Reopened,
+    /// a page that the user wants to see in the browser
+    Visit(Text),
 }
 /// How servers and programs do.
 #[derive(Clone, Debug, Default)]
@@ -87,6 +90,10 @@ pub struct Shared {
     recipes: HashMap<Text, Arc<Recipes>>,
     /// and the last word about one of them
     pub recipe_said: Option<Arc<Recipes>>,
+    /// the engine looks at repositories
+    pub gits: bool,
+    /// what is known of them, by the folder that is worked in
+    reviews: HashMap<Text, Arc<Review>>,
     /// the page with the chats is in front of the eyes
     pub watched: bool,
     /// something lies over the chats in this window
@@ -116,6 +123,70 @@ impl Shared {
             .unwrap_or_default();
         self.health = Some(Health { rows, busy: true });
         self.tell(Command::Doctor { network })
+    }
+    // ── the repository of a folder ──
+    pub fn review(&self, project: &str) -> Option<&Arc<Review>> {
+        self.reviews.get(project)
+    }
+    /// What one does there. It begins with what is not committed.
+    pub fn reviewing(&mut self, project: &Text) -> &mut Review {
+        let all = &mut self.reviews;
+        let new = || Arc::new(Review::new());
+        Arc::make_mut(all.entry(project.clone()).or_insert_with(new))
+    }
+    fn git(&mut self, chat: &Text, project: &Text, act: GitAct) {
+        let against = self.reviewing(project).against.clone();
+        self.tell(Command::Git {
+            chat: chat.clone(),
+            project: project.clone(),
+            against,
+            act,
+        })
+    }
+    /// How things are now. Not while it is being found out.
+    pub fn look_at_changes(&mut self, chat: &Text, project: &Text) {
+        if self.gits && self.up && !std::mem::replace(&mut self.reviewing(project).asks, true) {
+            self.git(chat, project, GitAct::Look {})
+        }
+    }
+    /// The files are compared with something else.
+    pub fn compare(&mut self, chat: &Text, project: &Text, against: &str) {
+        let r = self.reviewing(project);
+        if *r.against != *against {
+            r.against = against.into();
+            r.asks = false;
+            self.look_at_changes(chat, project)
+        }
+    }
+    /// The change of a file is asked for, when it is not known how it is now.
+    pub fn look_at_diff(&mut self, chat: &Text, project: &Text, path: &Text, whole: bool) {
+        let r = self.reviewing(project);
+        if r.wants(path, whole) {
+            let file = r.files().iter().find(|f| f.path == *path);
+            let from = file.map(|f| f.from.clone()).unwrap_or_default();
+            let path = path.clone();
+            self.git(chat, project, GitAct::Diff { path, from, whole })
+        }
+    }
+    /// A step, if none is on its way.
+    pub fn git_step(&mut self, chat: &Text, project: &Text, act: GitAct) {
+        let name = match &act {
+            GitAct::Commit { .. } => "commit",
+            GitAct::Push => "push",
+            GitAct::Pull => "pull",
+            GitAct::Fetch => "fetch",
+            GitAct::Switch { .. } => "switch",
+            GitAct::Word { .. } => "word",
+            GitAct::Request { .. } => "request",
+            GitAct::Diff { .. } | GitAct::Look {} => return,
+        };
+        let up = self.up;
+        let r = self.reviewing(project);
+        if up && r.runs.is_empty() {
+            r.runs = name.into();
+            r.said = None;
+            self.git(chat, project, act)
+        }
     }
     /// The questions that are kept and can be asked in this folder.
     pub fn recipes(&self, project: &str) -> &[Recipe] {
@@ -250,6 +321,8 @@ impl Desk {
                 thought: None,
                 keeps: false,
                 recipes: HashMap::new(),
+                gits: false,
+                reviews: HashMap::new(),
                 recipe_said: None,
                 watched: false,
                 covered: false,
@@ -639,6 +712,11 @@ impl Desk {
                 (d.typed, d.shells_too, d.thinks) = (h.tools, h.shells, h.ideas);
                 d.keeps = h.recipes;
                 d.recipes.clear();
+                d.gits = h.git;
+                for r in d.reviews.values_mut().map(Arc::make_mut) {
+                    // an engine that has ended answers nothing
+                    (r.asks, r.runs) = (false, "".into())
+                }
                 d.thought = None
             }
             Event::Tiles(t) => d.tiles = t,
@@ -657,6 +735,24 @@ impl Desk {
                 let had = had.filter(|h| !h.rows.is_empty());
                 if !r.saved.is_empty() || had.is_some_and(|h| own(&h) != own(&r)) {
                     d.recipes.retain(|p, _| *p == r.project)
+                }
+            }
+            Event::Git(g) => {
+                if let Some(r) = d.reviews.get_mut(&g.project) {
+                    Arc::make_mut(r).take(*g)
+                }
+            }
+            Event::GitDiff(g) => {
+                if let Some(r) = d.reviews.get_mut(&g.project) {
+                    Arc::make_mut(r).show(g)
+                }
+            }
+            Event::GitSaid(g) => {
+                if g.ok && &*g.act == "request" && g.url.starts_with("https://") {
+                    d.said.push(Said::Visit(g.url.clone()))
+                }
+                if let Some(r) = d.reviews.get_mut(&g.project) {
+                    Arc::make_mut(r).heard(g)
                 }
             }
             Event::Ideas(new) => d.ideas = Some(settled(d.ideas.take(), new)),

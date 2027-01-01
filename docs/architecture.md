@@ -66,6 +66,7 @@ A window that comes back says what it has seen last. It gets what it missed, or 
 | `compact`, `layers`, `retell`, `context`, `accounting` | how much fits, what is shortened, what it has cost |
 | `chats`, `storage`, `snapshot` | what is kept, written whole or not at all |
 | `memory`, `knowledge`, `recipes`, `profiles`, `schedule`, `verify` | facts, instructions and skills, questions that are kept, roles, plans in time, checks of a project |
+| `repo` | the Git repository of a project: what has changed, and the steps from there to a server |
 | `mcp` | tools of others |
 | `link` | sealing chats and joining changes of two computers |
 | `daemon`, `protocol` | the socket, the lines |
@@ -111,6 +112,7 @@ it can be tested without a screen. Around it:
 | `talk`, `dock` | the answers, the cards that ask |
 | `terminal`, `glass` | a command that runs or a shell of the user, and how its letters are drawn |
 | `side`, `settings` | the panel beside a chat, and the settings |
+| `tiles`, `usage`, `repo` | pages over the whole window: all chats, what was used, what has changed |
 | `voice`, `renew` | speaking, new versions |
 | `run`, `single`, `frame`, `menus` | the program around it: one per user, its edge, the menu of a Mac |
 

@@ -40,6 +40,7 @@ pub mod policy;
 pub mod profiles;
 pub mod recipes;
 mod renamed;
+pub mod repo;
 pub mod retell;
 pub mod schedule;
 pub mod shellmarks;

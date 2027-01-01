@@ -9,7 +9,7 @@ mod keys;
 mod link;
 mod memory;
 mod models;
-mod parts;
+pub(crate) mod parts;
 mod recipes;
 mod schedules;
 mod server;

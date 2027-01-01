@@ -4,7 +4,7 @@ use std::time::{Duration, Instant};
 use argonaut_client::{
     Desk, MOST, Said, Scope,
     grid::{Seat, Side},
-    protocol::{Line, Mode, ReplyDraft},
+    protocol::{GitAct, Line, Mode, ReplyDraft, Text},
 };
 use serde_json::{Value, json};
 
@@ -476,4 +476,88 @@ fn questions_that_are_kept_are_known_for_each_folder() {
     assert_eq!(&*r.desk.recipe_said.clone().unwrap().saved, "c");
     assert_eq!(r.desk.recipes("/p").len(), 3);
     assert!(r.desk.recipes("").is_empty());
+}
+
+#[test]
+fn a_change_is_looked_at_and_the_notes_are_a_question() {
+    let git = |r: &mut Room| -> Vec<Value> {
+        r.said().into_iter().filter(|c| c["do"] == "git").collect()
+    };
+    let p: Text = "/p".into();
+    let mut r = Room::new();
+    let front = r.desk.front;
+    r.hear(json!({"hello":{"tools":true,"deltas":true,"ideas":true}}));
+    r.desk.look_at_changes(&"".into(), &p);
+    assert!(git(&mut r).is_empty(), "an older engine knows none of it");
+    r.hear(json!({"hello":{"tools":true,"deltas":true,"ideas":true,"git":true}}));
+    r.desk.with(front, |t, d, now| t.work_in("/p", d, now));
+    r.desk.look_at_changes(&"".into(), &p);
+    r.desk.look_at_changes(&"".into(), &p);
+    assert_eq!(
+        git(&mut r),
+        [json!({"do":"git","chat":"","project":"/p","against":"work"})]
+    );
+    let file = json!({"path":"app/a.rs","from":"","state":"changed","staged":true,"added":1,"removed":0,"binary":false,"secret":false,"seal":"1-2"});
+    let now = json!({"git":{"project":"/p","against":"work","prefix":"app/","branch":"main","files":[file]}});
+    r.hear(now.clone());
+    let path: Text = "app/a.rs".into();
+    for _ in 0..2 {
+        r.desk.look_at_diff(&"".into(), &p, &path, false);
+    }
+    let asked = git(&mut r);
+    assert_eq!(asked.len(), 1);
+    assert_eq!(
+        (&asked[0]["act"], &asked[0]["path"]),
+        (&json!("diff"), &json!("app/a.rs"))
+    );
+    r.hear(json!({"gitDiff":{"project":"/p","against":"work","path":"app/a.rs","diff":"@@ -1 +1,2 @@\n one\n+two\n"}}));
+
+    // one step after another
+    let files = r.desk.review("/p").unwrap().chosen();
+    let commit = |r: &mut Room| {
+        let (files, message) = (files.clone(), "fix: it".to_owned());
+        r.desk
+            .git_step(&"".into(), &p, GitAct::Commit { files, message })
+    };
+    commit(&mut r);
+    commit(&mut r);
+    let asked = git(&mut r);
+    assert_eq!(asked.len(), 1);
+    assert_eq!(
+        asked[0]["files"],
+        json!([{"path":"app/a.rs","state":"changed","added":1,"removed":0,"seal":"1-2"}])
+    );
+    r.desk.reviewing(&p).message = "fix: it".into();
+    r.hear(json!({"gitSaid":{"project":"/p","act":"commit","ok":false,"text":"not today"}}));
+    assert_eq!(r.desk.review("/p").unwrap().message, "fix: it");
+    commit(&mut r);
+    r.hear(json!({"gitSaid":{"project":"/p","act":"commit","ok":true,"text":"1 fix: it"}}));
+    assert_eq!(r.desk.review("/p").unwrap().message, "");
+    r.desk.said.clear();
+    r.hear(json!({"gitSaid":{"project":"/p","act":"request","ok":true,"url":"https://h.org/x"}}));
+    assert_eq!(r.desk.said, [Said::Visit("https://h.org/x".into())]);
+
+    // a note goes to the chat, and what is written there stays
+    git(&mut r);
+    let review = r.desk.reviewing(&p);
+    let diff = review.diff(&path, false).unwrap().0.clone();
+    let mut note = review.about(&path, &diff, 1, 1).unwrap();
+    note.text = "why two?".into();
+    review.note(note);
+    let sent = r.desk.with(front, |t, d, now| {
+        t.write("half a question", now);
+        t.send_notes(d, now)
+    });
+    assert_eq!(sent, Some(true));
+    let said = r.said();
+    let send = said.iter().find(|c| c["do"] == "send").unwrap();
+    assert!(
+        send["text"]
+            .as_str()
+            .unwrap()
+            .ends_with("@a.rs:2\n   why two?")
+    );
+    assert_eq!(send["project"], "/p");
+    assert_eq!(r.desk.front().draft, "half a question");
+    assert!(r.desk.review("/p").unwrap().notes.is_empty());
 }

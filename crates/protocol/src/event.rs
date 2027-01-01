@@ -77,6 +77,10 @@ events! {
     Sought(Sought) = "sought",
     Paths(Paths) = "paths",
     Recipes(Recipes) = "recipes",
+    Git(Box<Git>) = "git",
+    GitDiff(GitDiff) = "gitDiff",
+    /// what has become of a step
+    GitSaid(GitSaid) = "gitSaid",
     Tiles(Vec<Tile>) = "tiles",
     ServerCheck(ServerCheck) = "checked",
     /// a server was saved, this is its id

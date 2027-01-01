@@ -678,6 +678,8 @@ wire! {
         pub ideas: bool,
         /// it keeps questions
         pub recipes: bool,
+        /// it looks at repositories
+        pub git: bool,
         pub v: Option<u64>,
         pub at: Option<Place>,
     }

@@ -10,7 +10,7 @@ pub fn begin() -> Vec<Value> {
     let model = |id: &str| json!({"id": id});
     vec![
         json!({"engine": 1, "compact": "auto"}),
-        json!({"hello": {"deltas": true, "tools": true, "shells": true, "ideas": true, "recipes": true, "v": 1}}),
+        json!({"hello": {"deltas": true, "tools": true, "shells": true, "ideas": true, "recipes": true, "git": true, "v": 1}}),
         json!({"config": {
             "model": "alias:smart",
             "stars": ["xvii/claude-sonnet-5-6"],
@@ -977,4 +977,58 @@ pub fn drawn(id: &str) -> Value {
             row("1204  1%  0.2  кириллица", json!({"b": "#3b4261"})),
             edge("└", "┘"),
             [{"t": "F1", "s": 1}, {"t": "Help ", "f": 0, "b": 6}, {"t": "F9", "s": 1}, {"t": "Kill ", "f": 0, "b": 6}]]}})
+}
+
+/// A repository in the middle of some work.
+pub fn repo(project: &str, against: &str, waits: bool, ahead: u64) -> Value {
+    let file = |path: &str, state: &str, added: u64, removed: u64| {
+        json!({"path": path, "from": if state == "moved" { "src/wire.rs" } else { "" }, "state": state,
+            "staged": false, "added": added, "removed": removed, "binary": path.ends_with(".png"),
+            "secret": path == ".env", "seal": "1"})
+    };
+    let files = match against {
+        _ if !waits => vec![],
+        "chat" => vec![file("src/listener.rs", "changed", 11, 6)],
+        _ => vec![
+            file(".env", "new", 3, 0),
+            file("README.md", "changed", 4, 1),
+            file("assets/harbour.png", "new", 0, 0),
+            file("src/link.rs", "moved", 2, 2),
+            file("src/listener.rs", "changed", 11, 6),
+            file("src/old/poll.rs", "gone", 0, 88),
+            file("tests/drop_order.rs", "new", 41, 0),
+        ],
+    };
+    let now = now();
+    let commit = |id: &str, title: &str, hours: u64, pushed: bool| json!({"id": id, "title": title, "at": now - hours * 3_600_000, "who": "Mara Lind", "pushed": pushed});
+    let branch = |name: &str, hours: u64| json!({"name": name, "at": now - hours * 3_600_000, "upstream": format!("origin/{name}")});
+    json!({"git": {"chat": "a", "project": project, "against": against, "root": project, "prefix": "", "branch": "drop-order",
+        "born": true, "upstream": "origin/drop-order", "ahead": ahead, "behind": 0, "base": "origin/main", "waiting": files.len(),
+        "files": files, "remote": true, "host": "gitlab.com", "repo": "harbour/harbour", "doing": null,
+        "log": [
+            commit("9c1f2ab", "fix: the writer is dropped after the last frame", 1, ahead < 1),
+            commit("77e0d41", "test: a frame that is cut in two", 3, ahead < 2),
+            commit("b0a9913", "feat: frames are packed with zstd", 26, true),
+            commit("41d7c08", "docs: how a port is chosen", 51, true),
+            commit("0e55fa2", "fix: wait for the socket before the first write", 75, true),
+            commit("e1b2c77", "refactor: one place for all timeouts", 99, true)],
+        "branches": [branch("drop-order", 1), branch("main", 26), branch("packed-frames", 30), branch("one-timeout", 120)]}})
+}
+pub fn diff(project: &str, whole: bool) -> Value {
+    let head = "use std::{net::TcpListener, sync::Arc};\n\nuse crate::{frame::Frame, link::Link};\n\n/// Waits for links, and hands every one of them to a thread of its own.\n";
+    let text = "@@ -12,12 +12,17 @@ impl Listener {\n     pub fn serve(self: Arc<Self>) -> io::Result<()> {\n         for socket in self.inner.incoming() {\n-            let link = Link::new(socket?);\n-            let me = self.clone();\n-            thread::spawn(move || me.talk(link));\n+            let link = Link::new(socket?, self.limit);\n+            let me = Arc::clone(&self);\n+            // the writer must outlive the last frame, so it is dropped by hand\n+            let work = thread::spawn(move || {\n+                let writer = me.talk(link);\n+                drop(writer)\n+            });\n+            self.works.lock().unwrap().push(work);\n         }\n         Ok(())\n     }\n \n     fn limit(&self) -> usize {\n-        4096\n+        64 * 1024\n     }\n@@ -48,5 +53,5 @@ impl Drop for Listener {\n     fn drop(&mut self) {\n-        self.stop.store(true, Ordering::Relaxed);\n-        // nobody waits for the threads\n+        self.stop.store(true, Ordering::Release);\n+        for work in self.works.get_mut().unwrap().drain(..) { let _ = work.join(); }\n     }\n }\n";
+    let text = match whole {
+        true => {
+            let lines: String = head.lines().map(|l| format!(" {l}\n")).collect();
+            let places = text.split_inclusive('\n').filter(|l| !l.starts_with("@@"));
+            let all = lines + &places.collect::<String>();
+            let side = |other: char| all.lines().filter(|l| !l.starts_with(other)).count();
+            format!("@@ -1,{} +1,{} @@\n{all}", side('+'), side('-'))
+        }
+        false => text.to_owned(),
+    };
+    json!({"gitDiff": {"chat": "a", "project": project, "against": "work", "path": "src/listener.rs", "whole": whole, "diff": text}})
+}
+pub fn git_said(project: &str, act: &str, ok: bool, text: &str) -> Value {
+    json!({"gitSaid": {"chat": "a", "project": project, "act": act, "ok": ok, "text": text}})
 }

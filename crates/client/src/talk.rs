@@ -13,7 +13,7 @@ use argonaut_protocol::{
 };
 use serde_json::Value;
 
-use crate::{Said, Shared, names, words::price};
+use crate::{Said, Shared, names, review, words::price};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct TalkId(pub(crate) u32);
@@ -513,6 +513,36 @@ impl Talk {
                 path: path.into(),
             })
         }
+    }
+    /// The notes that were written beside the changes go to the agent as one question. What one writes here stays.
+    pub fn send_notes(&mut self, desk: &mut Shared, now: Instant) -> bool {
+        let r = desk.reviewing(&self.project);
+        if r.notes.is_empty() {
+            return false;
+        }
+        let prefix = r.git.as_ref().map_or("".into(), |g| g.prefix.clone());
+        let (text, named) = review::question(&r.notes, &prefix);
+        let sent = self.send_beside(&text, named, desk, now);
+        if sent {
+            desk.reviewing(&self.project).notes.clear()
+        }
+        sent
+    }
+    /// A question that was not written here: the draft, its files and all that goes with it wait for their own.
+    pub fn send_beside(
+        &mut self,
+        text: &str,
+        named: Vec<Text>,
+        desk: &mut Shared,
+        now: Instant,
+    ) -> bool {
+        let files = std::mem::take(&mut self.files);
+        let (draft, extra, once) = (self.draft.clone(), self.extra.clone(), self.once.clone());
+        let was = std::mem::replace(&mut self.named, named);
+        let sent = self.send(text, Some(vec![]), desk, now);
+        (self.files, self.draft, self.extra) = (files, draft, extra);
+        (self.once, self.named) = (once, was);
+        sent
     }
     /// What an empty chat suggests: it is asked, or the chat it is about is opened.
     pub fn take_up(&mut self, idea: &Idea, desk: &mut Shared, now: Instant) {

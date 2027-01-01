@@ -44,7 +44,7 @@ fn detail(r: &Edit, outcome: &str) -> String {
     .join(" · ")
 }
 /// A box to be ticked; the tick jumps out.
-fn tick(k: u64, on: bool, can: bool, l: &Look) -> impl IntoElement + use<> {
+pub(crate) fn tick(k: u64, on: bool, can: bool, l: &Look) -> impl IntoElement + use<> {
     let size = motion::turn(key((k, "tick")), on, 280., Ease::Back(3.));
     let back = if on { l.accent } else { l.accent.alpha(0.) };
     let edge = if on { l.accent } else { l.muted };
@@ -434,6 +434,15 @@ impl Render for Changes {
             )
         }
         let some = !rows.is_empty();
+        let page = self.to.host.read(cx).desk.gits && some;
+        let page = page.then(|| {
+            row().px(u(18.)).pb(u(16.)).child(
+                btn("page")
+                    .icon("git-branch", 15.)
+                    .text("line by line, and commit")
+                    .on_click(self.to.page(|p, w, cx| p.command("git", "", w, cx))),
+            )
+        });
         let all = self.picked.len() == can.len();
         let n = self.picked.len();
         let acts = (!can.is_empty()).then(|| {
@@ -469,7 +478,7 @@ impl Render for Changes {
         });
         col()
             .w_full()
-            .child(set("in this chat").row(sum))
+            .child(set("in this chat").row(sum).rows(page))
             .children(error.map(|e| quiet(e, &l).px(u(6.)).pb(u(10.)).text_color(l.danger)))
             .when(some, |d| {
                 d.child(

@@ -70,6 +70,7 @@ pub static ALL: &[Slash] = &[
     slash("overview", "apps", "all chats at once: who works, who waits for you").or(&["tiles"]),
     slash("spent", "gauge", "what all answers have used: days, models, money").or(&["stats", "cost"]),
     slash("limits", "clock", "steps, minutes and tokens of a run").rare(),
+    slash("git", "git-branch", "what has changed here, notes on it, commit and push"),
     slash("diff", "history", "what was changed here, and take it back").or(&["undo"]),
     slash("fork", "route", "a second chat from the last answer"),
     slash("handoff", "share", "give the task to a new chat").rare(),

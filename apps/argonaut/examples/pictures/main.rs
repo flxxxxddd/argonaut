@@ -591,6 +591,80 @@ mod unix {
             s.s.scroll(600., 500., -2000.);
             s.wait(900).save("kept-keys");
         }
+        if wants("git") {
+            let mut s = Set::new(&dir, 1280., 820.);
+            s.feed(scenes::begin()).feed([scenes::finished()]).wait(900);
+            let p = s.project();
+            s.s.keys("ctrl-g");
+            s.wait(60).feed([scenes::repo(&p, "work", true, 1)]);
+            s.wait(180).save("git-comes").wait(900);
+            for _ in 0..4 {
+                s.s.keys("down");
+                s.wait(60);
+            }
+            s.feed([scenes::diff(&p, false)]).wait(900).save("git");
+            s.s.press(700., 300.);
+            s.s.drag(700., 325.);
+            s.s.drag(700., 345.);
+            s.wait(200).save("git-drag");
+            s.s.release(700., 345.);
+            s.wait(300)
+                .types("take the handle out of the lock first, this can wait forever");
+            s.wait(500).save("git-writes");
+            s.s.keys("enter");
+            s.wait(200).s.click(700., 520.);
+            s.wait(300).types("why so much?");
+            s.s.keys("enter");
+            s.wait(900).save("git-notes");
+            s.feed([scenes::git_said(&p, "word", true, "fix: every thread is waited for\n\nThe last frame was lost when the listener went first.")]);
+            s.wait(900).save("git-words");
+            s.feed([scenes::git_said(
+                &p,
+                "commit",
+                false,
+                "src/listener.rs:54: this line is too long\nerror: 1 file would be reformatted",
+            )]);
+            s.wait(900).save("git-no");
+        }
+        if wants("git-dark") {
+            let mut s = Set::new(&dir, 1280., 820.);
+            s.dark().feed(scenes::begin()).feed([scenes::finished()]);
+            s.wait(900);
+            let p = s.project();
+            s.s.keys("ctrl-g");
+            s.wait(60).feed([scenes::repo(&p, "work", true, 0)]);
+            s.wait(900);
+            for _ in 0..4 {
+                s.s.keys("down");
+                s.wait(60);
+            }
+            s.feed([scenes::diff(&p, false)]).wait(900);
+            s.s.point(700., 300.);
+            s.wait(200).save("git-dark");
+            s.s.click(200., 130.);
+            s.wait(700).save("git-branches");
+            s.types("fix-").wait(300).save("git-branch-new");
+            s.s.keys("escape w");
+            s.feed([scenes::diff(&p, true)]).wait(700).save("git-whole");
+            s.feed([scenes::repo(&p, "work", false, 2)]);
+            s.wait(1400).save("git-clean");
+        }
+        if wants("git-slim") {
+            let mut s = Set::new(&dir, 560., 820.);
+            s.feed(scenes::begin()).feed([scenes::finished()]).wait(900);
+            let p = s.project();
+            s.s.keys("ctrl-g");
+            s.wait(60).feed([scenes::repo(&p, "work", true, 1)]);
+            s.wait(900).save("git-slim");
+            for _ in 0..4 {
+                s.s.keys("down");
+                s.wait(60);
+            }
+            s.s.keys("enter");
+            s.feed([scenes::diff(&p, false)])
+                .wait(900)
+                .save("git-slim-deep");
+        }
         if wants("usage") {
             let mut s = Set::new(&dir, 1280., 860.);
             s.feed(scenes::begin()).feed(scenes::many(false)).wait(900);
