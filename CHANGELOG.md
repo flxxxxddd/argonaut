@@ -42,6 +42,9 @@ The format is that of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), 
 - Formulas in answers are drawn as formulas: LaTeX between `$`, `$$`, `\(` or `\[`, chemistry too, in the text, in tables
   and on lines of their own, and already while they are being written. They are selected, copied and found as they were
   written. Nothing is loaded for it, and `$5` stays five dollars.
+- Diagrams in answers are drawn: a `mermaid` block becomes a picture in the colours of the window, and grows box by box
+  along its lines when it was just written. Point at a box to see what it is tied to; a press opens it over all of the
+  window, where it is dragged and zoomed. Its source is one button away, and when it has a mistake you read which one.
 - "Fix it", when a command of yours has failed: under one that began with `!`, and in a terminal of your own. The agent
   gets the command with what it printed, and looks for the reason. fish, zsh and a bash from 4.4 on tell how a command
   has ended, none of your files are changed for it, and one that you stopped yourself counts as no failure.

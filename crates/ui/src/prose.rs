@@ -8,8 +8,9 @@ use gpui::prelude::*;
 use gpui::*;
 use pulldown_cmark::{Alignment, CodeBlockKind, Event, HeadingLevel, Options, Parser, Tag, TagEnd};
 
+use crate::diagram::{self, Canvas, Stage};
 use crate::formula::{self, Formula, find};
-use crate::kit::{at, col, icon, look, measure, own, said, u};
+use crate::kit::{Btn, at, col, icon, look, measure, own, said, u};
 use crate::look::Look;
 use crate::marks::copy;
 use crate::motion::{self, Ease, key};
@@ -756,10 +757,18 @@ impl RenderOnce for Prose {
                         .into_any_element()
                 }
                 Block::Rule => div().h(px(1.)).w_full().bg(l.line).into_any_element(),
-                Block::Code { lang, text, depth } => div()
-                    .pl(u(22. * *depth as f32))
-                    .child(fenced(i, lang, text, group, order, &l, window, cx))
-                    .into_any_element(),
+                Block::Code { lang, text, depth } => {
+                    let written = pen && !ends(&self.text);
+                    let d = div().pl(u(22. * *depth as f32));
+                    if diagram::is(lang) {
+                        let live = (written, self.live);
+                        d.child(drawn(i, text, live, group, order, &l, window, cx))
+                    } else {
+                        let code = Fence::new(i, lang, text, group, order);
+                        d.child(fenced(code, &l, window, cx))
+                    }
+                    .into_any_element()
+                }
                 Block::Table { rows, sides } => {
                     table(i, rows, sides, group, order, base, &l, window, cx).into_any_element()
                 }
@@ -787,7 +796,10 @@ impl RenderOnce for Prose {
                         }
                         // it has only begun
                         None if *open => d.child(words("", group, order).pen(pen)),
-                        None => d.child(fenced(i, "latex", raw, group, order, &l, window, cx)),
+                        None => {
+                            let code = Fence::new(i, "latex", raw, group, order);
+                            d.child(fenced(code, &l, window, cx))
+                        }
                     }
                     .into_any_element()
                 }
@@ -877,21 +889,178 @@ fn sum(
         .children(bar(&scroll, l))
 }
 
+/// the fence after a code has come, so all of it is there
+fn ends(source: &str) -> bool {
+    let s = source.trim_end();
+    s.ends_with("```") || s.ends_with("~~~")
+}
+
+/// A picture of what is written there. While it is being written one sees the code, then it is drawn bit by bit.
 #[allow(clippy::too_many_arguments)]
-fn fenced(
+fn drawn(
     i: usize,
-    lang: &str,
     text: &str,
+    (written, live): (bool, bool),
     group: u64,
     order: usize,
     l: &Look,
     window: &mut Window,
     cx: &mut App,
-) -> impl IntoElement {
+) -> AnyElement {
+    let code = Fence::new(i, "mermaid", text, group, order);
+    // it was seen being written, so it is seen being drawn also when the answer ends with it
+    let seen = window.use_keyed_state(("diagram-seen", i), cx, |_, _| false);
+    if written {
+        seen.update(cx, |s, _| *s = true);
+        return fenced(code, l, window, cx).into_any_element();
+    }
+    let d = match diagram::drawing(text, cx) {
+        Stage::Done(d) => d,
+        Stage::Working => return fenced(code, l, window, cx).into_any_element(),
+        Stage::Wrong(why) => {
+            return fenced(code.note(why), l, window, cx).into_any_element();
+        }
+    };
+    let first = if live || *seen.read(cx) { 0. } else { 1. };
+    let k = key(("diagram", group, order));
+    let shown = motion::go_from(k, first, 1., diagram::takes(&d), Ease::Linear);
+    let grown = motion::go_from(key((k, "grown")), first, 1., 420., Ease::Quint);
+    let raw = window.use_keyed_state(("diagram-raw", i), cx, |_, _| false);
+    let coded = *raw.read(cx);
+    let flip = move |to: bool| {
+        let raw = raw.clone();
+        move |_: &ClickEvent, _: &mut Window, cx: &mut App| {
+            raw.update(cx, |r, cx| {
+                *r = to;
+                cx.notify()
+            })
+        }
+    };
+    // one of them goes while the other comes
+    let turned = motion::turn(key((k, "raw")), coded, 260., Ease::Out);
+    if coded {
+        let back = btn(("diagram-back", i))
+            .icon("sitemap", 15.)
+            .square(30.)
+            .bare()
+            .about("as a picture")
+            .on_click(flip(false));
+        let code = fenced(code.extra(back), l, window, cx);
+        return div().opacity(turned).child(code).into_any_element();
+    }
+    let canvas = window
+        .use_keyed_state(("diagram-canvas", i), cx, |_, _| Canvas::default())
+        .read(cx)
+        .clone();
+    let scroll = window
+        .use_keyed_state(("diagram-scroll", i), cx, |_, _| ScrollHandle::new())
+        .read(cx)
+        .clone();
+    let source = SharedString::from(text.to_string());
+    let name = SharedString::from(format!("diagram-{group}-{i}"));
+    let least = d.wide * diagram::LEAST;
+    // as high as the code that stood there
+    let was = text.lines().count() as f32 * 18.9 + 20.;
+    let plate = diagram::plate(d, source.clone(), canvas, k, shown).grows(was, grown);
+    let wish = source.clone();
+    let tools = div()
+        .absolute()
+        .top(u(6.))
+        .right(u(6.))
+        .flex()
+        .rounded(u(l.round(10.)))
+        .bg(diagram::sheet(l).alpha(0.92))
+        .opacity(0.)
+        .group_hover(name.clone(), |d| d.opacity(1.))
+        .child(
+            btn(("diagram-code", i))
+                .icon("code", 15.)
+                .square(30.)
+                .bare()
+                .about("as it is written")
+                .on_click(flip(true)),
+        )
+        .child(
+            btn(("diagram-large", i))
+                .icon("maximize", 15.)
+                .square(30.)
+                .bare()
+                .about("seen large")
+                .on_click(move |_, w, cx| diagram::large(wish.clone(), w, cx)),
+        )
+        .child(copy(("copy-diagram", i), source.clone()));
+    sheet(l)
+        .group(name)
+        .bg(diagram::sheet(l))
+        .border_1()
+        .border_color(l.line)
+        .opacity(1. - turned)
+        .child(
+            div()
+                .id(("diagram", i))
+                .w_full()
+                .overflow_x_scroll()
+                .track_scroll(&scroll)
+                .py(u(16.))
+                .cursor_pointer()
+                .on_click(move |_, w, cx| diagram::large(source.clone(), w, cx))
+                .child(
+                    // no smaller than it can be read
+                    div().w_full().min_w(u(least + 32.)).px(u(16.)).child(plate),
+                ),
+        )
+        .child(tools)
+        .children(bar(&scroll, l))
+        .into_any_element()
+}
+
+/// Code, and what there is to say about it.
+struct Fence<'a> {
+    i: usize,
+    lang: &'a str,
+    text: &'a str,
+    group: u64,
+    order: usize,
+    note: Option<SharedString>,
+    extra: Option<Btn>,
+}
+impl<'a> Fence<'a> {
+    fn new(i: usize, lang: &'a str, text: &'a str, group: u64, order: usize) -> Self {
+        Fence {
+            i,
+            lang,
+            text,
+            group,
+            order,
+            note: None,
+            extra: None,
+        }
+    }
+    /// why it is not what it could be
+    fn note(mut self, why: SharedString) -> Self {
+        self.note = Some(why);
+        self
+    }
+    fn extra(mut self, b: Btn) -> Self {
+        self.extra = Some(b);
+        self
+    }
+}
+fn fenced(f: Fence, l: &Look, window: &mut Window, cx: &mut App) -> Div {
+    let Fence {
+        i,
+        lang,
+        text,
+        group,
+        order,
+        note,
+        extra,
+    } = f;
     let scroll = window
         .use_keyed_state(("code-scroll", i), cx, |_, _| ScrollHandle::new())
         .read(cx)
         .clone();
+    let name = if lang.is_empty() { "code" } else { lang };
     sheet(l)
         .bg(if l.glass { l.bg.alpha(0.5) } else { l.bg_alt })
         .border_1()
@@ -903,17 +1072,26 @@ fn fenced(
                 .pr(u(6.))
                 .flex()
                 .items_center()
-                .justify_between()
+                .gap(u(10.))
                 .child(
-                    said(if lang.is_empty() {
-                        "code".into()
-                    } else {
-                        lang.to_string()
-                    })
-                    .text_size(u(12.))
-                    .text_color(l.muted),
+                    said(name.to_string())
+                        .flex_none()
+                        .text_size(u(12.))
+                        .text_color(l.muted),
                 )
-                .child(copy(("copy", i), text.to_string())),
+                .child(div().flex_1().min_w_0().children(note.map(|n| {
+                    said(format!("cannot be drawn: {n}"))
+                        .text_size(u(12.))
+                        .text_color(l.amber)
+                        .truncate()
+                })))
+                .child(
+                    div()
+                        .flex_none()
+                        .flex()
+                        .children(extra)
+                        .child(copy(("copy", i), text.to_string())),
+                ),
         )
         .child(
             div()

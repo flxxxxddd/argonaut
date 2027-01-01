@@ -17,6 +17,7 @@ use crate::{
     column::Column,
     floor::Floor,
     host::Host,
+    large::Large,
     palette::Palette,
     pane::Pane,
     repo::Repo,
@@ -45,6 +46,7 @@ pub enum Full {
     Tiles(Entity<Tiles>),
     Usage(Entity<Usage>),
     Repo(Entity<Repo>),
+    Large(Entity<Large>),
 }
 impl Full {
     fn focus(&self, cx: &App) -> FocusHandle {
@@ -52,6 +54,7 @@ impl Full {
             Full::Tiles(t) => t.focus_handle(cx),
             Full::Usage(u) => u.focus_handle(cx),
             Full::Repo(r) => r.focus_handle(cx),
+            Full::Large(d) => d.focus_handle(cx),
         }
     }
 }
@@ -97,6 +100,10 @@ impl Page {
     pub fn new(host: Entity<Host>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let ear = cx.new(|_| Ear::default());
         let me = cx.weak_entity();
+        let here = me.clone();
+        diagram::on_large(cx, move |source, w, cx| {
+            here.update(cx, |p, cx| p.large(source, w, cx)).ok();
+        });
         let chats = cx.new(|cx| Chats::new(host.clone(), me.clone(), window, cx));
         let beside = cx.new(|cx| Side::new(me, cx));
         let subs = vec![
@@ -967,6 +974,11 @@ impl Page {
         let repo = cx.new(|cx| Repo::new(host, me, window, cx));
         self.cover(Full::Repo(repo), cx)
     }
+    fn large(&mut self, source: SharedString, window: &mut Window, cx: &mut Context<Self>) {
+        let me = cx.weak_entity();
+        let large = cx.new(|cx| Large::new(source, me, window, cx));
+        self.cover(Full::Large(large), cx)
+    }
     /// The notes that were written there are a question, and one sees what becomes of it.
     pub fn send_notes(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let mut sent = false;
@@ -1435,6 +1447,7 @@ impl Render for Page {
             Full::Tiles(t) => t.into_any_element(),
             Full::Usage(u) => u.into_any_element(),
             Full::Repo(r) => r.into_any_element(),
+            Full::Large(d) => d.into_any_element(),
         });
         // the page goes back a little while another one comes over it
         let under = (1. - set) * (1. - over);

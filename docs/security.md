@@ -66,6 +66,9 @@ fence is not a virtual machine: a hole in the kernel is a hole in the fence. Wit
 Pages, files and output of commands can hold instructions. The model is told that they are data, but a model can be
 fooled. So what it may do does not depend on what it has read: the questions above come either way.
 
+A diagram in an answer is only drawn. No script of it is run, it opens no files and loads nothing, its links do nothing,
+and it can not change how the window around it looks.
+
 ## Chats on several computers
 
 Chats are sealed on your computer with a key the server never gets. The server sees how many boxes there are, how large

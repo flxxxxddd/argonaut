@@ -233,6 +233,42 @@ impl Element for Lit {
         LIT.set(None)
     }
 }
+/// A picture says the same as a text that is not drawn: the one that is looked at is the whole picture.
+pub(crate) fn sought_in(text: &str, b: Bounds<Pixels>, window: &mut Window, cx: &mut App) {
+    let Some((s, before)) = LIT.with_borrow(Clone::clone) else {
+        return;
+    };
+    let places = (s.places)(text).len();
+    LIT.with_borrow_mut(|l| {
+        if let Some(l) = l {
+            l.1 += places
+        }
+    });
+    if s.at
+        .and_then(|at| at.checked_sub(before))
+        .is_some_and(|i| i < places)
+    {
+        (s.seen)(
+            Spot {
+                at: b,
+                inside: None,
+            },
+            window,
+            cx,
+        )
+    }
+}
+/// A word of such a picture has a light when it is looked for.
+pub(crate) fn lit_word(text: &str, b: Bounds<Pixels>, window: &mut Window, cx: &App) {
+    let Some((s, _)) = LIT.with_borrow(Clone::clone) else {
+        return;
+    };
+    if !(s.places)(text).is_empty() {
+        let one = window.rem_size() / 16.;
+        let ink = cx.global::<Look>().amber.alpha(0.4 * s.shown);
+        window.paint_quad(fill(b.dilate(one * 2.), ink).corner_radii(one * 4.))
+    }
+}
 /// So many are lit in one text, besides the one that is looked at.
 const MANY: usize = 400;
 

@@ -114,13 +114,23 @@ const OWN: &str = "own";
 /// The letters of the window are larger than those of the formulas.
 const OWN_SIZE: f64 = 0.88;
 
-struct Pen {
-    steps: Vec<Step>,
+/// It writes down the outline of letters.
+pub(crate) struct Pen {
+    pub steps: Vec<Step>,
     x: f64,
     y: f64,
     k: f64,
 }
 impl Pen {
+    /// `k` is how large a unit of the font is.
+    pub fn new(x: f64, y: f64, k: f64) -> Pen {
+        Pen {
+            steps: vec![],
+            x,
+            y,
+            k,
+        }
+    }
     fn at(&self, x: f32, y: f32) -> (f64, f64) {
         (self.x + x as f64 * self.k, self.y - y as f64 * self.k)
     }
@@ -154,16 +164,21 @@ impl OutlineBuilder for Pen {
     }
 }
 
+/// The outlines of a text, and how wide it is.
+pub(crate) fn glyphs(face: &ttf_parser::Face, text: &str, pen: &mut Pen) -> f32 {
+    let from = pen.x;
+    for c in text.chars() {
+        let glyph = face.glyph_index(c).unwrap_or_default();
+        face.outline_glyph(glyph, pen);
+        pen.x += face.glyph_hor_advance(glyph).unwrap_or(0) as f64 * pen.k
+    }
+    (pen.x - from) as f32
+}
 /// The outline of a letter, of the font that is asked for or of ours.
 fn outline(font: &str, code: u32, x: f64, y: f64, size: f64) -> Option<Vec<Step>> {
     let draw = |face: &ttf_parser::Face, c: char, size: f64| {
         let glyph = face.glyph_index(c)?;
-        let mut pen = Pen {
-            steps: vec![],
-            x,
-            y,
-            k: size / face.units_per_em() as f64,
-        };
+        let mut pen = Pen::new(x, y, size / face.units_per_em() as f64);
         face.outline_glyph(glyph, &mut pen);
         Some(pen.steps)
     };
@@ -476,7 +491,7 @@ impl Formula {
     }
 }
 
-fn trace(steps: &[Step], at: impl Fn(f64, f64) -> Point<Pixels>, b: &mut PathBuilder) {
+pub(crate) fn trace(steps: &[Step], at: impl Fn(f64, f64) -> Point<Pixels>, b: &mut PathBuilder) {
     for s in steps {
         match *s {
             Step::MoveTo { x, y } => b.move_to(at(x, y)),

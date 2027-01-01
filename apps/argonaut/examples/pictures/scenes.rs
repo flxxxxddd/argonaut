@@ -158,6 +158,120 @@ $$\int_{-\infty}^{\infty} \frac{1}{\sigma\sqrt{2\pi}}\, e^{-\frac{(x-\mu)^2}{2\s
 \nabla \cdot \vec{B} &= 0 & \nabla \times \vec{B} &= \mu_0 \vec{J} + \mu_0\varepsilon_0 \frac{\partial \vec{E}}{\partial t}
 \end{aligned}
 \]";
+pub const FLOW: &str = r#"A question goes this way:
+
+```mermaid
+flowchart LR
+    A[You ask] --> B{Is it in the cache?}
+    B -->|yes| C[Answer at once]
+    B -->|no| D[(Database)]
+    subgraph engine [The engine]
+      D --> E([Model])
+      E -.-> F{{Tools}}
+      F ==> E
+    end
+    E --> C
+    C --> G((Done))
+    style G fill:#4ade80,color:#052e16
+```
+
+The model may use its tools as often as it wants."#;
+pub const SEQUENCE: &str = r#"And this is what the window and the engine say to each other:
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant U as You
+    participant W as Window
+    participant E as Engine
+    U->>W: вопрос
+    W->>+E: ask {text}
+    loop while there is work
+        E->>E: run tools
+        E-->>W: event
+    end
+    E-->>-W: done
+    Note over W,E: one socket for everything
+    W-->>U: answer
+```"#;
+pub const KINDS: &str = r#"| what | who |
+|:--|:--|
+| a chat | the engine |
+
+```mermaid
+classDiagram
+    class Chat {
+      +String id
+      +Vec~Message~ messages
+      +send(text) Result
+    }
+    class Message {
+      +Role role
+      +String text
+    }
+    Chat "1" *-- "many" Message : holds
+    Engine ..> Chat : runs
+    Engine <|-- LocalEngine
+```
+
+```mermaid
+stateDiagram-v2
+    [*] --> Idle
+    Idle --> Working : ask
+    Working --> Waiting : needs a yes
+    Waiting --> Working : allowed
+    Working --> Idle : done
+    Idle --> [*]
+```
+
+```mermaid
+pie showData title Tokens
+    "Cache" : 72
+    "Input" : 18
+    "Output" : 10
+```"#;
+pub const PLANS: &str = r#"```mermaid
+gantt
+    title Release
+    dateFormat YYYY-MM-DD
+    section Engine
+    Git page      :done, a1, 2026-12-20, 5d
+    Diagrams      :active, a2, after a1, 4d
+    section Window
+    Film          :a3, after a2, 6d
+    Voice         :crit, 3d
+```
+
+```mermaid
+mindmap
+  root((Argonaut))
+    Engine
+      Tools
+      Sandbox
+    Window
+      Chats
+      Git
+    Sync
+```
+
+```mermaid
+gitGraph
+    commit id: "init"
+    branch feature
+    commit
+    commit
+    checkout main
+    commit
+    merge feature tag: "v0.3"
+```"#;
+pub const BROKEN: &str = r#"This one is not finished:
+
+```mermaid
+flowchart TD
+    A[You ask] --> B{Is it
+```
+
+The rest of the answer stays as it is."#;
 /// Several that work at once; `later` one of them asks for something.
 pub fn many(later: bool) -> Vec<Value> {
     let row = |id: &str, title: &str, ago: u64, busy: bool, asks: bool, project: &str| json!({"id": id, "title": title, "updated": now() - ago, "count": 3, "busy": busy, "asks": asks, "project": project});

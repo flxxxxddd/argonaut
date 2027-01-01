@@ -485,6 +485,23 @@ mod unix {
         let mut s = set();
         s.feed(scenes::writes(scenes::SUMS));
         say("formulas, while it writes", &mut s, still);
+        let mut s = set();
+        say("diagrams, while they come", &mut s, &mut |s, i| {
+            if i == 0 {
+                s.feed(scenes::writes(&format!("{}\n\n", scenes::KINDS)));
+            }
+        });
+        s.wait(3000);
+        say("diagrams that are there", &mut s, &mut |s, i| {
+            s.s.scroll(900., 400., if i % 40 < 20 { 9. } else { -9. })
+        });
+        let mut s = set();
+        s.feed([scenes::says("how does it work?", scenes::FLOW)]);
+        s.wait(1200).s.click(900., 640.);
+        s.wait(3000).s.keys("+");
+        say("a large one that is moved", &mut s, &mut |s, i| {
+            s.s.point(700. + i as f32, 500.)
+        });
         for (n, before, name) in [
             (1, 0, "one terminal"),
             (3, 0, "three terminals"),
@@ -804,6 +821,83 @@ mod unix {
                     .wait(if n == 1 { 60 } else { 700 });
                 s.save(&format!("sums-live-{n}"));
             }
+        }
+        for (name, wide, high, dark, text) in [
+            ("drawn-flow", 1100., 620., false, scenes::FLOW),
+            ("drawn-flow-dark", 1100., 620., true, scenes::FLOW),
+            ("drawn-flow-slim", 480., 620., true, scenes::FLOW),
+            ("drawn-sequence", 1100., 860., false, scenes::SEQUENCE),
+            ("drawn-sequence-dark", 1100., 860., true, scenes::SEQUENCE),
+            ("drawn-kinds", 1100., 1500., false, scenes::KINDS),
+            ("drawn-kinds-dark", 1100., 1500., true, scenes::KINDS),
+            ("drawn-plans", 1100., 1300., false, scenes::PLANS),
+            ("drawn-plans-dark", 1100., 1300., true, scenes::PLANS),
+            ("drawn-wrong", 900., 480., true, scenes::BROKEN),
+        ] {
+            if wants(name) {
+                let mut s = Set::new(&dir, wide, high);
+                if dark {
+                    s.dark();
+                }
+                s.feed(scenes::begin())
+                    .feed([scenes::says("how does it work?", text)]);
+                s.wait(3200).save(name);
+            }
+        }
+        for (dark, name) in [(false, "drawn-large"), (true, "drawn-large-dark")] {
+            if wants(name) {
+                let mut s = Set::new(&dir, 1100., 720.);
+                if dark {
+                    s.dark();
+                }
+                s.feed(scenes::begin())
+                    .feed([scenes::says("how does it work?", scenes::FLOW)]);
+                s.wait(1200);
+                // a box under the pointer, and what it is tied to
+                s.s.point(695., 460.);
+                s.wait(500).save(&format!("{name}-hover"));
+                s.s.click(695., 460.);
+                s.wait(700).save(&format!("{name}-comes"));
+                s.wait(2600).save(name);
+                s.s.keys("+");
+                s.s.keys("+");
+                s.wait(500);
+                s.s.press(700., 380.);
+                s.s.drag(560., 440.);
+                s.wait(500).save(&format!("{name}-near"));
+                s.s.release(560., 440.);
+                s.s.keys("escape");
+                s.wait(900).save(&format!("{name}-left"));
+            }
+        }
+        if wants("drawn-found") {
+            let mut s = Set::new(&dir, 1100., 720.);
+            s.dark().feed(scenes::begin());
+            s.feed([scenes::says("how does it work?", scenes::FLOW)]);
+            s.wait(1200).s.keys("ctrl-f");
+            s.types("model").wait(900).save("drawn-found");
+            s.s.keys("escape");
+            s.wait(400).s.point(980., 388.);
+            s.wait(300).s.click(980., 388.);
+            s.wait(110)
+                .save("drawn-raw-comes")
+                .wait(700)
+                .save("drawn-raw");
+        }
+        if wants("drawn-live") {
+            let mut s = Set::new(&dir, 1000., 620.);
+            s.dark().feed(scenes::begin());
+            let all = scenes::FLOW;
+            let end = all.find("E -.->").expect("it is there");
+            s.feed(scenes::writes(&all[..end]))
+                .wait(700)
+                .save("drawn-live-0");
+            let end = all.find("```\n\nThe").expect("it is there") + 3;
+            s.feed(scenes::writes(&all[..end]));
+            for n in 1..9 {
+                s.wait(200).save(&format!("drawn-live-{n}"));
+            }
+            s.wait(2000).save("drawn-live-9");
         }
         if wants("talk") {
             let mut s = Set::new(&dir, 1280., 860.);

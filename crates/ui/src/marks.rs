@@ -38,7 +38,7 @@ fn arc(center: Point<Pixels>, radius: Pixels, from: f32, sweep: f32) -> Vec<Poin
         .collect()
 }
 /// the first part of a line through points
-fn trim(points: &[Point<Pixels>], part: f32) -> Vec<Point<Pixels>> {
+pub(crate) fn trim(points: &[Point<Pixels>], part: f32) -> Vec<Point<Pixels>> {
     let long =
         |a: Point<Pixels>, b: Point<Pixels>| f32::from((b - a).x).hypot(f32::from((b - a).y));
     let all: f32 = points.windows(2).map(|w| long(w[0], w[1])).sum();

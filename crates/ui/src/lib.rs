@@ -2,6 +2,7 @@
 pub mod area;
 pub mod assets;
 pub mod code;
+pub mod diagram;
 pub mod flow;
 pub mod folds;
 pub mod formula;

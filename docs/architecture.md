@@ -129,6 +129,11 @@ of the author keeps `rice/look.json` and `quickshell-shell.json` beside the stat
 which is KaTeX in Rust, and painted as outlines into an empty space that the text keeps for them, so lines break and are
 selected as usual.
 
+**Diagrams** are blocks of `mermaid`. `merman` lays them out with the widths of our letters, `usvg` turns its picture into
+paths and words, and `ui::diagram::read` finds out which of them are a box, a line or a label and when each of them comes.
+What is painted is ours, so a diagram has the colours of the window and answers to the pointer. A long one is laid out
+beside the window, and each has a time in which it has to be done.
+
 `cargo run -p argonaut --features shots --example pictures DIR` draws the window with prepared chats into pictures. It
 needs no screen. `scripts/film.sh` makes the moving picture of the README in the same way.
 
