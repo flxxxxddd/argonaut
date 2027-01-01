@@ -561,3 +561,27 @@ fn a_change_is_looked_at_and_the_notes_are_a_question() {
     assert_eq!(r.desk.front().draft, "half a question");
     assert!(r.desk.review("/p").unwrap().notes.is_empty());
 }
+#[test]
+fn a_chat_of_another_agent_is_opened_when_it_is_here() {
+    let mut r = Room::new();
+    r.hear(json!({"hello":{"tools":true,"deltas":true,"bring":true}}));
+    assert!(r.desk.brings);
+    let rows = ["claude:1", "codex:2"].map(|id| json!({"id":id,"title":id,"project":"/p"}));
+    r.hear(json!({"bring":{"rows":rows}}));
+    r.said();
+    let c = r.desk.bringing.take(vec!["codex:2".into()], true);
+    r.desk.tell(c.unwrap());
+    assert_eq!(
+        r.said(),
+        [json!({"do":"bring","act":"take","ids":["codex:2"]})]
+    );
+    r.hear(json!({"chats":[row("aa", false)]}));
+    r.hear(json!({"brought":{"id":"codex:2","chat":"aa","left":0}}));
+    assert_eq!(r.desk.bringing.opened.as_deref(), Some("aa"));
+    assert!(r.said().contains(&json!({"do":"open","chat":"aa"})));
+    // an engine that begins anew has forgotten what it was asked for
+    let c = r.desk.bringing.take(vec!["claude:1".into()], false);
+    assert!(c.is_some() && r.desk.bringing.coming.len() == 1);
+    r.hear(json!({"hello":{"tools":true,"deltas":true}}));
+    assert!(r.desk.bringing.coming.is_empty() && !r.desk.brings);
+}

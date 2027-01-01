@@ -34,6 +34,7 @@ const ROWS: &[(&str, &str, &str)] = &[
     ("may edit a copy of the project", "agent", "worktree isolate helpers копия"),
     ("their models and tokens", "agent", "helpers workers share помощники модели"),
     ("history", "chats", "delete wipe история удалить"),
+    ("chats of other agents", "chats", "import claude code codex импорт перенести чаты клод кодекс"),
     ("copies for undo", "chats", "checkpoints копии откат"),
     ("space for them, MB", "chats", "checkpoints size disk место"),
     ("the same chats on my computers", "chats", "sync link mac laptop синхронизация мак ноутбук"),

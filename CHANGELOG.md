@@ -45,6 +45,10 @@ The format is that of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), 
 - Diagrams in answers are drawn: a `mermaid` block becomes a picture in the colours of the window, and grows box by box
   along its lines when it was just written. Point at a box to see what it is tied to; a press opens it over all of the
   window, where it is dragged and zoomed. Its source is one button away, and when it has a mistake you read which one.
+- Chats of Claude Code and Codex go on here: `/import`, or settings, chats. They are found by themselves, with their
+  folders and titles; press one and it is open, or choose many and they come together. Steps, diffs and pictures come
+  along, and what the other agent had already retold of a long chat is taken over, so the model knows what it knew there.
+  Their files are only read. One that has grown over there since is taken again, and what you wrote here stays.
 - "Fix it", when a command of yours has failed: under one that began with `!`, and in a terminal of your own. The agent
   gets the command with what it printed, and looks for the reason. fish, zsh and a bash from 4.4 on tell how a command
   has ended, none of your files are changed for it, and one that you stopped yourself counts as no failure.

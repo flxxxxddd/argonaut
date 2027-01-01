@@ -258,6 +258,24 @@ pub(crate) fn view(
     seal(&mut v);
     v
 }
+/// A view of a chat from elsewhere: `by` has retold what was before `covered` already.
+pub(crate) fn taken(messages: &[V], covered: usize, by: &str, text: &str) -> V {
+    let mut v = view(messages, covered, covered, "", (500, 300), &HashSet::new());
+    v["method"] = json!("model");
+    v["model"] = json!(by);
+    words_of(&mut v, &messages[..covered], text, "");
+    v
+}
+/// The view tells the earlier part with these words, and adds what must not depend on a model.
+fn words_of(v: &mut V, old: &[V], text: &str, keep: &str) {
+    v["digest"] = json!(format!(
+        "{TOLD}{}\n\n{text}\n\n## What the user wrote, word for word\n{}",
+        firm(old, keep),
+        retell::words(old)
+    ));
+    v["told"] = json!(text);
+    seal(v)
+}
 /// Tokens of the text in a request. Media has no local price, so this is a floor.
 pub fn load(report: &V) -> u64 {
     report["floor"].as_u64().unwrap_or_default()
@@ -396,13 +414,7 @@ pub async fn retold(
     let old = &messages[..covered];
     found["method"] = json!("model");
     found["model"] = json!(teller.model);
-    found["digest"] = json!(format!(
-        "{TOLD}{}\n\n{text}\n\n## What the user wrote, word for word\n{}",
-        firm(old, keep),
-        retell::words(old)
-    ));
-    found["told"] = json!(text);
-    seal(&mut found);
+    words_of(&mut found, old, &text, keep);
     r.view = found.clone();
     let size = r.snapshot(messages, added, most, platform).await;
     r.view = kept;

@@ -685,6 +685,57 @@ mod unix {
                 .wait(900)
                 .save("git-slim-deep");
         }
+        if wants("import") {
+            let mut s = Set::new(&dir, 1180., 820.);
+            s.feed(scenes::begin()).feed([scenes::finished()]).wait(900);
+            s.types("/imp").wait(300).s.keys("enter");
+            s.wait(500).save("import-looks");
+            s.feed([scenes::foreign()]).wait(170).save("import-come");
+            s.wait(900).save("import");
+            s.s.keys("down down down");
+            s.wait(300).save("import-keys");
+            s.s.click(125., 170.);
+            s.wait(60).s.click(125., 475.);
+            s.wait(500).save("import-chosen");
+            s.s.keys("escape");
+            s.types("harbor").wait(500).save("import-words");
+        }
+        if wants("import-dark") {
+            let mut s = Set::new(&dir, 1180., 820.);
+            s.dark().feed(scenes::begin()).feed([scenes::finished()]);
+            s.wait(900).types("/imp").wait(300).s.keys("enter");
+            s.wait(60).feed([scenes::foreign()]).wait(900);
+            s.s.click(125., 170.);
+            s.wait(500);
+            s.s.click(700., 770.);
+            s.wait(300);
+            s.feed([scenes::brought("claude:0", "", 2)]);
+            s.wait(600).save("import-dark");
+            s.feed([scenes::brought(
+                "codex:6",
+                "The file could not be read: it is gone",
+                1,
+            )]);
+            s.feed([scenes::brought("claude:7", "", 0)]);
+            s.wait(700).save("import-done");
+            s.wait(3600).save("import-later");
+        }
+        if wants("import-slim") {
+            let mut s = Set::new(&dir, 560., 820.);
+            s.feed(scenes::begin()).feed([scenes::finished()]).wait(900);
+            s.types("/imp").wait(300).s.keys("enter");
+            s.wait(60).feed([serde_json::json!({"bring":{"rows":[]}})]);
+            s.wait(900).save("import-none");
+            s.feed([scenes::foreign()]).wait(900).save("import-slim");
+            let mut s = Set::new(&dir, 1180., 820.);
+            s.feed(scenes::begin())
+                .feed([serde_json::json!({"chats":[]})]);
+            s.wait(900)
+                .save("import-first")
+                .settings("chats")
+                .wait(1200);
+            s.save("import-settings");
+        }
         if wants("usage") {
             let mut s = Set::new(&dir, 1280., 860.);
             s.feed(scenes::begin()).feed(scenes::many(false)).wait(900);

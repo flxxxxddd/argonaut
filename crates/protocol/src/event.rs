@@ -81,6 +81,10 @@ events! {
     GitDiff(GitDiff) = "gitDiff",
     /// what has become of a step
     GitSaid(GitSaid) = "gitSaid",
+    /// chats of other agents that could go on here
+    Bring(Bring) = "bring",
+    /// what has become of one of them
+    Brought(Brought) = "brought",
     Tiles(Vec<Tile>) = "tiles",
     ServerCheck(ServerCheck) = "checked",
     /// a server was saved, this is its id

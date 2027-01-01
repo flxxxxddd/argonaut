@@ -28,6 +28,7 @@ pub mod fence;
 pub mod handoff;
 pub mod hooks;
 pub mod ideas;
+pub mod import;
 pub mod jobs;
 pub mod knowledge;
 pub mod known;

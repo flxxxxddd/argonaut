@@ -25,7 +25,8 @@ impl Face {
     pub fn of(p: &Part) -> Self {
         let name = &*p.name;
         let edit = p.change.is_some();
-        let foreign = name.starts_with("mcp__");
+        // the tools of Claude Code begin with a capital letter, and none of ours does
+        let foreign = name.starts_with("mcp__") || name.starts_with(char::is_uppercase);
         let platform = !p.args.is_null() && (name.is_empty() || name == "xvii");
         Face {
             edit,

@@ -4,7 +4,7 @@ use super::*;
 
 pub const REPEAT_WARN: u32 = 3;
 pub const REPEAT_STOP: u32 = 5;
-const GO_ON: &str = "Go on from where this stopped. Look first at what is done already, and do not repeat a command whose effect is unknown.";
+pub(crate) const GO_ON: &str = "Go on from where this stopped. Look first at what is done already, and do not repeat a command whose effect is unknown.";
 
 /// Null means no limit. A limit set for a chat wins over the general one.
 #[derive(Clone, Default)]

@@ -10,7 +10,7 @@ pub fn begin() -> Vec<Value> {
     let model = |id: &str| json!({"id": id});
     vec![
         json!({"engine": 1, "compact": "auto"}),
-        json!({"hello": {"deltas": true, "tools": true, "shells": true, "ideas": true, "recipes": true, "git": true, "v": 1}}),
+        json!({"hello": {"deltas": true, "tools": true, "shells": true, "ideas": true, "recipes": true, "git": true, "bring": true, "v": 1}}),
         json!({"config": {
             "model": "alias:smart",
             "stars": ["xvii/claude-sonnet-5-6"],
@@ -329,6 +329,40 @@ pub fn paths(q: &str) -> Value {
     json!({"paths": {"chat": "a", "q": q, "found": found}})
 }
 /// A question that names two files.
+/// Chats of two other agents, in five folders.
+pub fn foreign() -> Value {
+    let day = 24 * HOUR;
+    let row = |i: u64, from: &str, title: &str, project: &str, branch: &str, kb: u64| {
+        let home = std::env::var("HOME").unwrap_or_default();
+        let project = match project {
+            "" => String::new(),
+            p => format!("{home}/{p}"),
+        };
+        json!({"id": format!("{from}:{i}"), "from": from, "title": title, "project": project, "branch": branch,
+            "at": now() - i * i * day / 9, "size": kb * 1000})
+    };
+    #[rustfmt::skip]
+    let mut rows = vec![
+        row(0, "claude", "Why do the sockets hang after a reconnect?", "code/harbor", "main", 2410),
+        row(1, "claude", "Port the listener to tokio", "code/harbor", "async-listener", 18_230),
+        row(2, "codex", "Write a migration for the sessions table", "code/ledger", "main", 920),
+        row(3, "claude", "Слишком долго открывается список заказов, найди почему", "code/ledger", "fix/slow-orders", 7_120),
+        row(4, "codex", "Clean up the release script and test it on a fork", "code/ledger", "main", 640),
+        row(5, "claude", "Make the site readable on a phone", "sites/blog", "", 3_050),
+        row(6, "codex", "Explain the borrow checker error in parser.rs", "code/harbor", "main", 210),
+        row(7, "claude", "Rename everything that is called manager", "code/harbor", "names", 41_700),
+        row(8, "codex", "What eats the battery of this laptop?", "", "", 88),
+        row(9, "claude", "A small shader with rain on glass", "play/rain", "main", 1_330),
+    ];
+    rows[3]["here"] = json!("c1");
+    rows[1]["here"] = json!("c2");
+    rows[1]["grown"] = json!(true);
+    json!({"bring": {"rows": rows}})
+}
+pub fn brought(id: &str, problem: &str, left: u64) -> Value {
+    let chat = if problem.is_empty() { "c9" } else { "" };
+    json!({"brought": {"id": id, "chat": chat, "problem": problem, "left": left}})
+}
 pub fn with_files() -> Value {
     let mut v = finished();
     let all = v["dialog"]["messages"].as_array_mut().unwrap();

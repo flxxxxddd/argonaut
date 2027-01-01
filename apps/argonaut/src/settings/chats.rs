@@ -41,7 +41,7 @@ impl Render for Kept {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let desk = &self.to.host.read(cx).desk;
         let linked = desk.link.as_ref().is_some_and(|l| l.on);
-        let typed = desk.typed;
+        let (typed, brings) = (desk.typed, desk.brings);
         let count = match desk.chats.len() {
             1 => "1 chat".into(),
             n => format!("{n} chats"),
@@ -81,6 +81,16 @@ impl Render for Kept {
                                 })
                             })
                         }
+                    })),
+            );
+        let others = entry("chats of other agents")
+            .icon("download")
+            .detail("from Claude Code and Codex, to go on with them here")
+            .end(
+                btn("others")
+                    .text("look")
+                    .on_click(cx.listener(|k, _, w, cx| {
+                        k.to.later(w, cx, |p, w, cx| p.command("import", "", w, cx))
                     })),
             );
         let old = self.sure.is("copies");
@@ -125,6 +135,7 @@ impl Render for Kept {
             );
         let left = set("what is kept")
             .row(history)
+            .when(brings, |s| s.row(others))
             .when(typed, |s| s.row(undo).row(space));
         two(
             window,

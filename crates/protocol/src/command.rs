@@ -46,6 +46,8 @@ pub enum Command {
     Recipes { chat: Chat, project: Text, #[serde(flatten)] act: RecipeAct },
     /// the repository of a project. `against` is `work`, `branch` or `chat`: what the files are compared with.
     Git { chat: Chat, project: Text, against: Text, #[serde(flatten)] act: GitAct },
+    /// chats of other agents on this computer
+    Bring { #[serde(flatten)] act: BringAct },
     Fork { chat: Chat, id: Text },
     Project { chat: Chat, path: String },
     Trust { chat: Chat, on: bool },
@@ -333,6 +335,14 @@ pub enum RecipeAct {
 }
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(tag = "act", rename_all = "lowercase")]
+pub enum BringAct {
+    /// a copy of these as chats of ours
+    Take { ids: Vec<Text> },
+    #[serde(untagged)]
+    Look {},
+}
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(tag = "act", rename_all = "lowercase")]
 pub enum GitAct {
     /// how one file has changed, with all of its lines when it is `whole`
     Diff {
@@ -506,4 +516,4 @@ macro_rules! asks {
         }
     )*};
 }
-asks!(LinkAct Tell, MemoryAct Look, CheckAct Look, HookAct Look, RecipeAct Look, JobAct Look, ServerAct Tell);
+asks!(LinkAct Tell, MemoryAct Look, CheckAct Look, HookAct Look, RecipeAct Look, BringAct Look, JobAct Look, ServerAct Tell);

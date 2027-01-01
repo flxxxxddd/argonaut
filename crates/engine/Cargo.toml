@@ -22,6 +22,7 @@ rand = "0.9"
 regex = "1"
 reqwest = { workspace = true, features = ["rustls-tls-native-roots", "system-proxy", "json"] }
 ring.workspace = true
+ruzstd = { version = "0.9.1", default-features = false, features = ["std", "hash"] }
 serde.workspace = true
 serde_json = { workspace = true, features = ["preserve_order"] }
 sha2 = "0.10"

@@ -12,6 +12,7 @@ use argonaut_protocol::{
 };
 
 use crate::{
+    bring::Bringing,
     grid::{Grid, Seat, Side},
     review::Review,
     talk::{Screens, Talk, TalkId, Timer},
@@ -90,6 +91,9 @@ pub struct Shared {
     recipes: HashMap<Text, Arc<Recipes>>,
     /// and the last word about one of them
     pub recipe_said: Option<Arc<Recipes>>,
+    /// the engine takes chats of other agents
+    pub brings: bool,
+    pub bringing: Bringing,
     /// the engine looks at repositories
     pub gits: bool,
     /// what is known of them, by the folder that is worked in
@@ -321,6 +325,8 @@ impl Desk {
                 thought: None,
                 keeps: false,
                 recipes: HashMap::new(),
+                brings: false,
+                bringing: Bringing::default(),
                 gits: false,
                 reviews: HashMap::new(),
                 recipe_said: None,
@@ -713,6 +719,8 @@ impl Desk {
                 d.keeps = h.recipes;
                 d.recipes.clear();
                 d.gits = h.git;
+                d.brings = h.bring;
+                d.bringing.lost();
                 for r in d.reviews.values_mut().map(Arc::make_mut) {
                     // an engine that has ended answers nothing
                     (r.asks, r.runs) = (false, "".into())
@@ -720,6 +728,12 @@ impl Desk {
                 d.thought = None
             }
             Event::Tiles(t) => d.tiles = t,
+            Event::Bring(b) => d.bringing.listed(b),
+            Event::Brought(b) => {
+                if let Some(chat) = d.bringing.heard(b) {
+                    self.open(&chat)
+                }
+            }
             Event::Spending(s) => d.spending = Some(Arc::new(*s)),
             Event::Recipes(r) => {
                 let r = Arc::new(r);

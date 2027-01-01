@@ -67,6 +67,7 @@ A window that comes back says what it has seen last. It gets what it missed, or 
 | `chats`, `storage`, `snapshot` | what is kept, written whole or not at all |
 | `memory`, `knowledge`, `recipes`, `profiles`, `schedule`, `verify` | facts, instructions and skills, questions that are kept, roles, plans in time, checks of a project |
 | `repo` | the Git repository of a project: what has changed, and the steps from there to a server |
+| `import` | chats of Claude Code and Codex as chats of ours: `story` puts one together, `claude` and `codex` read their files |
 | `mcp` | tools of others |
 | `link` | sealing chats and joining changes of two computers |
 | `daemon`, `protocol` | the socket, the lines |

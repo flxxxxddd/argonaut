@@ -42,7 +42,7 @@ pub enum Act {
 fn number(args: &V, key: &str, default: u64, max: u64) -> usize {
     args[key].as_u64().unwrap_or(default).clamp(1, max) as usize
 }
-fn line(name: &str, args: &V, shown: &str) -> String {
+pub(crate) fn line(name: &str, args: &V, shown: &str) -> String {
     let mut out = name.to_owned();
     for k in ["pattern", "query"] {
         if !s(&args[k]).is_empty() {

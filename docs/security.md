@@ -48,6 +48,13 @@ When the quick model writes a message, it gets the titles of the last commits an
 key. Of a file that holds keys it only hears the name. A merge request is made in your browser: Argonaut opens the page
 with the words filled in, and has no login there. To learn what kind of server it is, it may ask it for its version.
 
+## Chats of other agents
+
+To go on with a chat of Claude Code or Codex its file is read, and nothing there is ever changed. They are looked for only
+when you open that page, a window can name a chat but never a file, and the copy is a chat like any other: it is not
+trusted, whatever was allowed there, and it goes to your other computers if your chats do. What is in it goes to the
+server of your model with the next question, as in every chat.
+
 ## The fence
 
 A command of a project can change the project and an empty home folder that is kept for it. It can read the system and

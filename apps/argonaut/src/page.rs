@@ -13,6 +13,7 @@ use argonaut_ui::{motion::Ease, motion::key, *};
 use gpui::{prelude::*, *};
 
 use crate::{
+    bring::Bring,
     chats::Chats,
     column::Column,
     floor::Floor,
@@ -47,6 +48,7 @@ pub enum Full {
     Usage(Entity<Usage>),
     Repo(Entity<Repo>),
     Large(Entity<Large>),
+    Bring(Entity<Bring>),
 }
 impl Full {
     fn focus(&self, cx: &App) -> FocusHandle {
@@ -55,6 +57,7 @@ impl Full {
             Full::Usage(u) => u.focus_handle(cx),
             Full::Repo(r) => r.focus_handle(cx),
             Full::Large(d) => d.focus_handle(cx),
+            Full::Bring(b) => b.focus_handle(cx),
         }
     }
 }
@@ -974,6 +977,15 @@ impl Page {
         let repo = cx.new(|cx| Repo::new(host, me, window, cx));
         self.cover(Full::Repo(repo), cx)
     }
+    /// The chats of other agents, to go on with them here.
+    fn others(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if matches!(self.full, Some(Full::Bring(_))) {
+            return self.uncover(window, cx);
+        }
+        let (host, me) = (self.host.clone(), cx.weak_entity());
+        let bring = cx.new(|cx| Bring::new(host, me, window, cx));
+        self.cover(Full::Bring(bring), cx)
+    }
     fn large(&mut self, source: SharedString, window: &mut Window, cx: &mut Context<Self>) {
         let me = cx.weak_entity();
         let large = cx.new(|cx| Large::new(source, me, window, cx));
@@ -1056,7 +1068,7 @@ impl Page {
             }
             _ if is(&["pause", "stop"]) && !busy => "nothing runs",
             _ if name == "terminal" && !d.shells_too => "not in this version",
-            _ if name == "git" && !d.gits => "not in this version",
+            _ if name == "git" && !d.gits || name == "import" && !d.brings => "not in this version",
             _ if name == "git" && t.project.is_empty() => "this chat works in no folder",
             _ if is(&["beside", "below", "terminal"]) && d.full() => {
                 "there is no room for one more"
@@ -1178,6 +1190,7 @@ impl Page {
             "overview" => self.overview(window, cx),
             "spent" => self.usage(window, cx),
             "git" => self.changes(window, cx),
+            "import" => self.others(window, cx),
             "find" => {
                 let (c, words) = (front, rest.to_owned());
                 if let Some(c) = c {
@@ -1448,6 +1461,7 @@ impl Render for Page {
             Full::Usage(u) => u.into_any_element(),
             Full::Repo(r) => r.into_any_element(),
             Full::Large(d) => d.into_any_element(),
+            Full::Bring(b) => b.into_any_element(),
         });
         // the page goes back a little while another one comes over it
         let under = (1. - set) * (1. - over);

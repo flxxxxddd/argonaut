@@ -124,6 +124,18 @@ repository. Paths begin at its `root`, and `prefix` is where in it the project l
 Each but the first says what became of it with `gitSaid`: `act`, `ok`, and `text` or `url`. After a step that can change
 something a new `git` follows.
 
+### Chats of other agents
+
+`{"do":"bring"}` is answered with `{"bring":{"rows":[…]}}`, for this window only: the chats of Claude Code and Codex on
+this computer, the newest first. Each has an `id` like `claude:SESSION`, `from` (`claude` or `codex`), `title`, `project`,
+`branch`, `at` and the `size` of its file. `here` names the chat of ours when it was taken already, and it has `grown`
+when there is more in the file since.
+
+`{"do":"bring","act":"take","ids":[ID,…]}` makes chats of ours of them, one after the other. For each comes
+`{"brought":{"id":…,"chat":…,"left":2}}`, or a `problem` in the place of `chat`; `left` is how many are still to come. One
+that was taken and has not grown is only named again. One that has grown takes the place of its copy, or comes beside it
+when something was said in the copy.
+
 ### Files by their names
 
 `@src/main.rs` in a question is a file of the project, `@src/main.rs:10-40` some of its lines, `@"my notes.md"` one with
@@ -169,7 +181,7 @@ pieces that are told and not used yet.
 
 | | Commands |
 |:--|:--|
-| chats | `open` `rename` `pin` `mute` `delete` `wipe` `find` `seek` `paths` `recipes` `git` `tiles` `fork` `project` `trust` `mode` |
+| chats | `open` `rename` `pin` `mute` `delete` `wipe` `find` `seek` `paths` `recipes` `git` `bring` `tiles` `fork` `project` `trust` `mode` |
 | while it works | `stop` `pause` `resume` `limits` `terminal` `terminal-input` `terminal-size` |
 | by hand | `shell` `shell-open` `shell-close` |
 | what was changed | `changes` `undo` `copies` `export` `handoff` |

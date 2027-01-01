@@ -29,6 +29,7 @@ brings the hands, and keeps them on a leash you hold.
 - **Reads the web**, through the server of the model or a SearXNG of your own.
 - **Remembers what fits.** A long chat is retold ahead of time, in pieces, by a quick model. The whole text stays.
 - **Says what it has used.** Days, models, money and how many novels that is, with a limit for a month if you want one.
+- **Goes on where you left off elsewhere.** Your chats from Claude Code and Codex are found, and a copy of each goes on here.
 - **Listens.** Hold the microphone and speak. It is written down on your computer, by whisper.
 - **Goes on without the window**, as a service of your login.
 - **Has the same chats on all of your computers.** They are sealed before they leave; the server keeps boxes it cannot

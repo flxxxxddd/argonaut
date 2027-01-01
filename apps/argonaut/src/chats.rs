@@ -535,6 +535,7 @@ impl Render for Chats {
         let l = look(cx);
         let beside = !self.host.read(cx).desk.full();
         let searching = !self.was.1.is_empty();
+        let brings = self.host.read(cx).desk.brings;
         let nothing = self.list.lines.is_empty() && (searching || self.host.read(cx).met);
         // the list is drawn with what all of this knows
         let mut list = std::mem::replace(&mut self.list, Flow::new(0., 0.));
@@ -607,17 +608,31 @@ impl Render for Chats {
                     .w_full()
                     .child(drawn)
                     .when(nothing, |d| {
+                        let words = match searching {
+                            true => "nothing like that",
+                            false => "no chats yet",
+                        };
                         d.child(
-                            label(if searching {
-                                "nothing like that"
-                            } else {
-                                "no chats yet"
-                            })
-                            .absolute()
-                            .top(u(32.))
-                            .w_full()
-                            .text_center()
-                            .text_color(l.muted),
+                            col()
+                                .absolute()
+                                .top(u(32.))
+                                .w_full()
+                                .items_center()
+                                .gap(u(14.))
+                                .child(label(words).text_color(l.muted))
+                                .when(!searching && brings, |d| {
+                                    d.child(
+                                        btn("others")
+                                            .icon("download", 15.)
+                                            .text("from another agent")
+                                            .about("go on with a chat of Claude Code or Codex")
+                                            .on_click(cx.listener(|c, _, w, cx| {
+                                                c.page(w, cx, |p, w, cx| {
+                                                    p.command("import", "", w, cx)
+                                                })
+                                            })),
+                                    )
+                                }),
                         )
                     }),
             )

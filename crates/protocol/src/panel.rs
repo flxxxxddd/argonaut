@@ -627,6 +627,35 @@ wire! {
         pub from: Text,
         pub path: Text,
     }
+    pub struct Bring {
+        /// the newest first
+        pub rows: Vec<Foreign>,
+    }
+    /// A chat that was held with another agent on this computer.
+    pub struct Foreign {
+        pub id: Text,
+        /// `claude` for Claude Code, or `codex`
+        pub from: Text,
+        pub title: Text,
+        /// the folder where it was held
+        pub project: Text,
+        pub branch: Text,
+        pub at: u64,
+        /// of its file
+        pub size: u64,
+        /// our chat, when it was taken already
+        pub here: Text,
+        /// there is more in it since
+        pub grown: bool,
+    }
+    pub struct Brought {
+        pub id: Text,
+        /// ours; empty when there is a `problem`
+        pub chat: Text,
+        pub problem: Text,
+        /// so many of those that were asked for are still to come
+        pub left: u64,
+    }
     /// a step whose output has the words, and how often
     pub struct Printed {
         pub step: Text,
@@ -680,6 +709,8 @@ wire! {
         pub recipes: bool,
         /// it looks at repositories
         pub git: bool,
+        /// it takes chats of other agents
+        pub bring: bool,
         pub v: Option<u64>,
         pub at: Option<Place>,
     }

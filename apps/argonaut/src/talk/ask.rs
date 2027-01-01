@@ -202,6 +202,7 @@ fn went_on(m: &Message, l: &Look) -> Div {
         .child(
             label(match &m.plan {
                 Some(p) => format!("plan approved · revision {}", p.revision),
+                None if !m.note.is_empty() => m.note.to_string(),
                 None => "went on".into(),
             })
             .text_size(u(12.))
