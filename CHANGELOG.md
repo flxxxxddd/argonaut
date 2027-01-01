@@ -5,6 +5,8 @@ The format is that of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), 
 
 ## [Unreleased]
 
+## [0.3.0] - 2027-01-02
+
 ### Added
 
 - Every shortcut can be changed: settings, shortcuts. A press on one takes the next keys, and says whose they were. There
@@ -169,7 +171,8 @@ For those who used it as a part of the shell:
 - Folders are called `argonaut`. Who has `shell-ai` keeps it, and the shell and Argonaut then have the same chats.
 - Skills of a project are in `.argonaut/skills`; `.shell-ai/skills` is read as well.
 
-[Unreleased]: https://github.com/flxxxxddd/argonaut/compare/v0.2.0...main
+[Unreleased]: https://github.com/flxxxxddd/argonaut/compare/v0.3.0...main
+[0.3.0]: https://github.com/flxxxxddd/argonaut/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/flxxxxddd/argonaut/compare/v0.1.1...v0.2.0
 [0.1.1]: https://github.com/flxxxxddd/argonaut/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/flxxxxddd/argonaut/releases/tag/v0.1.0
