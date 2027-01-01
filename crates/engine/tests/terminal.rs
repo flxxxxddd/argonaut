@@ -264,7 +264,8 @@ fn a_shell_beside_the_chats_stays_and_is_given_along() {
     let body = server.sent()["messages"].to_string();
     assert!(body.contains("terminal the user has open") && body.contains("is ?62;22"));
     while h.wait("message")["message"]["took"].is_null() {}
-    say(&mut h, "\rsleep 50 & echo pid $! end\r");
+    // what is typed is on the screen too, and has to look different from what comes of it
+    say(&mut h, "\rsleep 50 & echo pid $! en\\d\r");
     let v = until(&h, " end");
     let text = screen(&v);
     let pid = text
