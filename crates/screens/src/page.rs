@@ -320,32 +320,15 @@ impl Page {
 
     // ── a hand in it ──
     pub fn touch(&self, t: Touch) {
-        let (kind, x, y, mut with) = match t {
-            Touch::Down { x, y, count, right } => {
-                let b = if right { ("right", 2) } else { ("left", 1) };
-                let n = count.max(1);
-                (
-                    "mousePressed",
-                    x,
-                    y,
-                    json!({"button":b.0,"buttons":b.1,"clickCount":n}),
-                )
-            }
-            Touch::Up { x, y, count, right } => {
-                let b = if right { "right" } else { "left" };
-                let n = count.max(1);
-                (
-                    "mouseReleased",
-                    x,
-                    y,
-                    json!({"button":b,"buttons":0,"clickCount":n}),
-                )
-            }
-            Touch::Move { x, y } => ("mouseMoved", x, y, json!({})),
-            Touch::Wheel { x, y, dx, dy } => ("mouseWheel", x, y, json!({"deltaX":dx,"deltaY":dy})),
-        };
-        (with["type"], with["x"], with["y"]) = (json!(kind), json!(x), json!(y));
-        self.me.tell("Input.dispatchMouseEvent", with);
+        self.me.tell("Input.dispatchMouseEvent", mouse(t));
+        self.me.stir()
+    }
+    /// The same, and the page has dealt with it then. One that hangs is not waited for long.
+    async fn touched(&self, t: Touch) {
+        let done = self.me.ask("Input.dispatchMouseEvent", mouse(t));
+        tokio::time::timeout(Duration::from_secs(3), done)
+            .await
+            .ok();
         self.me.stir()
     }
     /// The pointer moves while it is held down.
@@ -371,12 +354,13 @@ impl Page {
             self.drag(from.x + (to.x - from.x) * p, from.y + (to.y - from.y) * p);
             tokio::time::sleep(Duration::from_millis(14)).await
         }
-        self.touch(Touch::Up {
+        self.touched(Touch::Up {
             x: to.x,
             y: to.y,
             count,
             right,
-        });
+        })
+        .await;
         let after = json!({"expression":"1"});
         self.me.ask("Runtime.evaluate", after).await.map(drop)
     }
@@ -441,7 +425,7 @@ impl Page {
         for count in 1..=count.max(1) {
             self.touch(Touch::Down { x, y, count, right });
             tokio::time::sleep(hold.max(Duration::from_millis(20))).await;
-            self.touch(Touch::Up { x, y, count, right });
+            self.touched(Touch::Up { x, y, count, right }).await;
         }
         // the next one that is asked comes after it
         self.me
@@ -593,6 +577,35 @@ fn plainly(code: &str) -> String {
     }
 }
 
+/// What a browser is told of a hand.
+fn mouse(t: Touch) -> V {
+    let (kind, x, y, mut with) = match t {
+        Touch::Down { x, y, count, right } => {
+            let b = if right { ("right", 2) } else { ("left", 1) };
+            let n = count.max(1);
+            (
+                "mousePressed",
+                x,
+                y,
+                json!({"button":b.0,"buttons":b.1,"clickCount":n}),
+            )
+        }
+        Touch::Up { x, y, count, right } => {
+            let b = if right { "right" } else { "left" };
+            let n = count.max(1);
+            (
+                "mouseReleased",
+                x,
+                y,
+                json!({"button":b,"buttons":0,"clickCount":n}),
+            )
+        }
+        Touch::Move { x, y } => ("mouseMoved", x, y, json!({})),
+        Touch::Wheel { x, y, dx, dy } => ("mouseWheel", x, y, json!({"deltaX":dx,"deltaY":dy})),
+    };
+    (with["type"], with["x"], with["y"]) = (json!(kind), json!(x), json!(y));
+    with
+}
 impl Inner {
     async fn ask(&self, name: &str, with: V) -> Result<V, String> {
         self.browser.wire.ask(&self.session, name, with).await

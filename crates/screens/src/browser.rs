@@ -140,6 +140,8 @@ impl Browser {
             "--disable-background-timer-throttling",
             "--disable-backgrounding-occluded-windows",
             "--disable-renderer-backgrounding",
+            // a click that comes before the first picture is drawn counts as well
+            "--allow-pre-commit-input",
             // its own folder holds no passwords, so it asks for no key ring
             "--password-store=basic",
             "--use-mock-keychain",

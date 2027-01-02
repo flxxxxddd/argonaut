@@ -286,16 +286,18 @@ async fn a_page_is_seen() {
     let mut frames = p.face().frames();
     p.watch(Some((1280, 800))).await;
     let mut seen = (0, 0);
-    let end = tokio::time::Instant::now() + Duration::from_millis(1500);
-    let t = tokio::time::Instant::now();
-    while tokio::time::timeout_at(end, frames.changed()).await.is_ok() {
+    // it is rolled until enough was seen of it, and a slow machine needs its time for that
+    let end = tokio::time::Instant::now() + Duration::from_secs(20);
+    while (seen.0 <= 5 || seen.1 == 0)
+        && tokio::time::timeout_at(end, frames.changed()).await.is_ok()
+    {
         let f = frames.borrow_and_update().clone().unwrap();
         if f.sharp {
             seen.1 += 1
         } else {
             seen.0 += 1
         }
-        if t.elapsed() < Duration::from_millis(600) {
+        if seen.0 <= 5 {
             p.touch(Touch::Wheel {
                 x: 300.,
                 y: 300.,
