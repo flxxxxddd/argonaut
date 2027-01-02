@@ -5,6 +5,11 @@ The format is that of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), 
 
 ## [Unreleased]
 
+### Added
+
+- `argonaut-draw`, a program for other windows over the engine: it tells formulas and diagrams as shapes, so that they can
+  paint what ours does. It is not in the packages.
+
 ### Fixed
 
 - The end of a short line in a diagram goes to the nearest box and no longer to its own label.

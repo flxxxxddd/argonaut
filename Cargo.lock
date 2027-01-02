@@ -272,6 +272,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "argonaut-draw"
+version = "0.3.0"
+dependencies = [
+ "argonaut-ui",
+ "gpui",
+ "ratex-types",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "argonaut-engine"
 version = "0.3.0"
 dependencies = [

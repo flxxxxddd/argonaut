@@ -14,6 +14,7 @@ flowchart BT
     update["<b>update</b><br/>new versions"]
     argonaut["<b>argonaut</b><br/>the window"]
     speak["<b>speak</b><br/>makes the voice"]
+    draw["<b>draw</b><br/>shapes for other windows"]
     sync["<b>sync</b><br/>keeps sealed boxes"]
     engine --> platform
     client --> protocol & platform
@@ -21,6 +22,7 @@ flowchart BT
     update --> fetch
     argonaut --> client & ui & voice & update
     speak --> voice
+    draw --> ui
     argonaut -. "JSON lines" .-> engine & speak
     engine -. "https" .-> sync
 ```
@@ -40,6 +42,7 @@ crates/fetch       files from the net, continued and checked
 crates/update      new versions, signed
 apps/argonaut      the window
 apps/speak         the program that reads aloud
+apps/draw          formulas and diagrams as shapes, for windows that are not ours
 apps/sync          the server that keeps the sealed chats
 packaging          icon, menu entry, the bundle of a Mac, a PKGBUILD
 scripts            tests, checks, and all that makes a release
@@ -170,6 +173,16 @@ each is written and where the eye is, so it runs back as well as forth and the h
 paths and words, and `ui::diagram::read` finds out which of them are a box, a line or a label and when each of them comes.
 What is painted is ours, so a diagram has the colours of the window and answers to the pointer. A long one is laid out
 beside the window, and each has a time in which it has to be done.
+
+`argonaut-draw` tells another window what ours paints. It reads one JSON object in a line, with an `id`:
+
+- `sum` is a formula, `wide` says that it has a line of its own, `open` that its end is not written yet. The answer has
+  `wide`, `high` and `deep` in ems, and `pieces`: paths (`d`) and words with their place and ink.
+- `diagram` is the text of a block, `look` has the colours of the window. The answer is in points and has `parts`, and with each the moments
+  `when` it comes, and the boxes (`knots`) and lines (`ties`) that belong together, for a light under the pointer.
+- `dark` says which of the two looks. What can not be drawn is answered with a `problem`.
+
+It is not in the packages, because our window does not need it: `cargo build --release -p argonaut-draw`.
 
 `cargo run -p argonaut --features shots --example pictures DIR` draws the window with prepared chats into pictures. It
 needs no screen. `scripts/film.sh` makes the moving picture of the README in the same way.

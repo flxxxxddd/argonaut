@@ -519,17 +519,103 @@ fn rgba_of(c: &Color) -> Rgba {
 }
 /// A colour of its own is moved to where it can be read on what is behind it.
 fn shade(own: Option<Rgba>, boxed: bool, ink: Hsla, cx: &App) -> Hsla {
-    let Some(c) = own.map(Hsla::from) else {
-        return ink;
-    };
+    own.map_or(ink, |c| readable(c, boxed, cx.global::<Look>().dark))
+}
+fn readable(c: Rgba, boxed: bool, dark: bool) -> Hsla {
+    let c = Hsla::from(c);
     if boxed {
         return c.alpha(c.a * 0.35);
     }
-    let dark = cx.global::<Look>().dark;
     Hsla {
         l: if dark { c.l.max(0.66) } else { c.l.min(0.45) },
         ..c
     }
+}
+
+// ── for those who paint it elsewhere ──
+
+/// A piece of a formula without a window, in ems: to the right from where the piece begins, and down from the line
+/// the letters stand on. Nothing as a colour is the ink of the text.
+#[derive(Debug, PartialEq)]
+pub enum Plain {
+    Area {
+        steps: Vec<Step>,
+        color: Option<Hsla>,
+    },
+    Line {
+        steps: Vec<Step>,
+        wide: f32,
+        color: Option<Hsla>,
+    },
+    /// a letter that none of our fonts has
+    Letter {
+        x: f32,
+        y: f32,
+        size: f32,
+        letter: char,
+        color: Option<Hsla>,
+    },
+}
+impl Formula {
+    pub fn plain(&self, piece: usize, dark: bool) -> Vec<Plain> {
+        let start = piece.checked_sub(1).map_or(0., |i| self.cuts[i]);
+        // all that has one colour is one shape
+        let mut inks: Vec<(Option<Hsla>, Vec<Step>)> = vec![];
+        let mut out = vec![];
+        for p in self.of(piece) {
+            let boxed = matches!(p.shape, Shape::Box { .. });
+            let color = p.color.map(|c| readable(c, boxed, dark));
+            let x = p.x - start;
+            let mut area = |steps: Vec<Step>| match inks.iter_mut().find(|i| i.0 == color) {
+                Some(i) => i.1.extend(steps),
+                None => inks.push((color, steps)),
+            };
+            match &p.shape {
+                Shape::Outline(s) => area(moved(s, -start as f64, 0.)),
+                Shape::Box { y, wide, high } => area(oblong(x, *y, *wide, *high)),
+                Shape::Line {
+                    y,
+                    wide,
+                    thick,
+                    dashed,
+                } => {
+                    let (n, w) = if *dashed {
+                        ((wide / (6. * thick)).ceil() as usize, thick * 3.)
+                    } else {
+                        (1, *wide)
+                    };
+                    let bit = |i| oblong(x + w * 2. * i as f32, y - thick / 2., w, *thick);
+                    area((0..n.clamp(1, 400)).flat_map(bit).collect())
+                }
+                Shape::Stroke(s) => out.push(Plain::Line {
+                    steps: moved(s, -start as f64, 0.),
+                    wide: 0.04,
+                    color,
+                }),
+                Shape::Letter { y, size, letter } => out.push(Plain::Letter {
+                    x,
+                    y: *y,
+                    size: *size,
+                    letter: *letter,
+                    color,
+                }),
+            }
+        }
+        let areas = inks
+            .into_iter()
+            .map(|(color, steps)| Plain::Area { steps, color });
+        areas.chain(out).collect()
+    }
+}
+fn oblong(x: f32, y: f32, wide: f32, high: f32) -> Vec<Step> {
+    let (x, y, r, b) = (x as f64, y as f64, (x + wide) as f64, (y + high) as f64);
+    vec![
+        Step::MoveTo { x, y },
+        Step::LineTo { x: r, y },
+        Step::LineTo { x: r, y: b },
+        Step::LineTo { x, y: b },
+        Step::Close,
+    ]
 }
 // ── which one it is ──
 
@@ -663,6 +749,21 @@ mod tests {
             Formula::new(&t, true);
             so_far(&t);
         }
+    }
+
+    #[test]
+    fn it_is_told_to_others_as_shapes() {
+        let f = Formula::new(r"\frac{a}{b} + \color{red}{x}", true).unwrap();
+        let all: Vec<_> = (0..f.pieces().len()).map(|i| f.plain(i, true)).collect();
+        assert_eq!(all.len(), 2);
+        // the letters and the line between them have one ink
+        assert!(matches!(&all[0][..], [Plain::Area { color: None, .. }]));
+        assert!(matches!(&all[1][..], [Plain::Area { color: Some(c), .. }] if c.l > 0.6));
+        // a piece begins at its own left end
+        let Plain::Area { steps, .. } = &all[1][0] else {
+            unreachable!()
+        };
+        assert!(matches!(steps[0], Step::MoveTo { x, .. } if (0.0..1.0).contains(&x)));
     }
 
     #[test]
