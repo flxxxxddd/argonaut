@@ -1,6 +1,8 @@
 //! With a real browser, when there is one. Without one these say so and pass.
 use std::{path::Path, sync::Arc, time::Duration};
 
+use base64::{Engine, engine::general_purpose::STANDARD};
+
 use argonaut_screens::{
     LAPTOP, PHONE, Touch,
     browser::{self, Browser},
@@ -309,4 +311,51 @@ async fn a_page_is_seen() {
     eprintln!("{seen:?} pictures");
     assert!(seen.0 > 5 && seen.1 >= 1, "{seen:?}");
     p.watch(None).await;
+}
+
+/// A browser draws in another size while it takes a picture, and two at once left it in the size of the other one.
+#[tokio::test(flavor = "multi_thread")]
+async fn pictures_taken_at_once_are_all_right() {
+    let Some(s) = stand().await else { return };
+    if s.browser.id == "obscura" {
+        return;
+    }
+    let p = &s.page;
+    p.size(LAPTOP).await.unwrap();
+    let first = p.shot(1., false, None).await.unwrap();
+    let right = |p: Picture| p.against(&first.data).unwrap().part < 0.01;
+    let mut frames = p.face().frames();
+    p.watch(Some((1280, 800))).await;
+    let seen = tokio::spawn(async move {
+        let mut all = vec![];
+        // the last one of a page that rests is the sharp one
+        while let Ok(Ok(())) = tokio::time::timeout(Duration::from_secs(2), frames.changed()).await
+        {
+            all.push(frames.borrow_and_update().clone().unwrap())
+        }
+        all
+    });
+    for i in 0..10 {
+        p.touch(Touch::Move {
+            x: 300. + i as f64,
+            y: 300.,
+        });
+        let later = |ms, dots| async move {
+            tokio::time::sleep(Duration::from_millis(ms)).await;
+            p.shot(dots, false, None).await.unwrap()
+        };
+        // the last one about when a page that rests gets its sharp picture
+        let (a, b, c) = tokio::join!(later(0, 1.), later(i % 5 * 7, 2.), later(140 + i * 5, 1.));
+        assert!(
+            right(a) && right(b) && right(c),
+            "the pictures of round {i}"
+        );
+    }
+    let seen = seen.await.unwrap();
+    assert!(!seen.is_empty());
+    for (i, f) in seen.iter().enumerate() {
+        let data = STANDARD.decode(&*f.data).unwrap();
+        let (kind, w, h) = ("image/jpeg", 1280., 800.);
+        assert!(right(Picture { kind, data, w, h }), "picture {i}");
+    }
 }

@@ -45,6 +45,11 @@ struct Inner {
     cast: Mutex<Option<(u32, u32)>>,
     /// when something was seen to move, and whether the sharp picture of it was taken
     moved: Mutex<(Instant, bool)>,
+    /// A browser draws in another size while it takes a picture, and goes back to the one it had. Two at once would leave
+    /// it in the size of the other one, so they come one after the other.
+    still: tokio::sync::Mutex<()>,
+    /// one of them is taken just now, and what moves meanwhile is not to be seen
+    shoots: AtomicBool,
     /// requests that are on their way
     open: Mutex<HashMap<String, Asked>>,
     /// what the browser itself says when an address can not be opened
@@ -100,6 +105,8 @@ impl Page {
             last: Default::default(),
             cast: Default::default(),
             moved: Mutex::new((Instant::now(), true)),
+            still: Default::default(),
+            shoots: AtomicBool::new(false),
             open: Default::default(),
             started: AtomicU64::new(0),
         });
@@ -266,7 +273,7 @@ impl Page {
         let mut clip = clip;
         clip["scale"] = json!(dots / size.dots.max(0.1));
         let with = json!({"format":"jpeg","quality":84,"clip":clip,"captureBeyondViewport":whole});
-        let said = self.me.ask("Page.captureScreenshot", with).await?;
+        let said = self.me.capture(with).await?;
         let data = said["data"].as_str().unwrap_or_default();
         let data = STANDARD.decode(data).map_err(|e| e.to_string())?;
         Ok(Picture {
@@ -291,6 +298,7 @@ impl Page {
     pub async fn size(&self, size: Size) -> Result<(), String> {
         let with = json!({"width":size.w,"height":size.h,"deviceScaleFactor":size.dots,"mobile":size.hand,
             "screenWidth":size.w,"screenHeight":size.h});
+        let _still = self.me.still.lock().await;
         self.me
             .ask("Emulation.setDeviceMetricsOverride", with)
             .await?;
@@ -683,6 +691,18 @@ impl Inner {
             self.tell("Page.startScreencast", with)
         }
     }
+    async fn capture(self: &Arc<Self>, with: V) -> Result<V, String> {
+        let me = self.clone();
+        // it goes on to its end, also when nobody waits for it any more
+        let shot = tokio::spawn(async move {
+            let _still = me.still.lock().await;
+            me.shoots.store(true, Ordering::Relaxed);
+            let said = me.ask("Page.captureScreenshot", with).await;
+            me.shoots.store(false, Ordering::Relaxed);
+            said
+        });
+        shot.await.map_err(|_| GONE.to_owned())?
+    }
     /// It may look different now, so there will be a sharp picture when it rests again.
     fn stir(&self) {
         *self.moved.lock().unwrap() = (Instant::now(), false)
@@ -716,8 +736,10 @@ impl Inner {
         };
         match name {
             "Page.screencastFrame" => {
-                let data = v["data"].as_str().unwrap_or_default();
-                self.face.show("image/jpeg", data.into(), false);
+                if !self.shoots.load(Ordering::Relaxed) {
+                    let data = v["data"].as_str().unwrap_or_default();
+                    self.face.show("image/jpeg", data.into(), false);
+                }
                 self.stir();
                 // the next one comes when this one was taken: not more than a screen shows
                 let (me, id) = (self.clone(), v["sessionId"].clone());
@@ -997,7 +1019,7 @@ async fn rests(me: std::sync::Weak<Inner>) {
         }
         me.moved.lock().unwrap().1 = true;
         let with = json!({"format":"jpeg","quality":90});
-        if let Ok(v) = me.ask("Page.captureScreenshot", with).await
+        if let Ok(v) = me.capture(with).await
             && let Some(data) = v["data"].as_str()
         {
             // it has moved again while this one was taken
