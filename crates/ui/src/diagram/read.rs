@@ -649,7 +649,12 @@ impl Collected {
                 .iter()
                 .enumerate()
                 .filter(|(i, k)| !around[*i] && k.at.dilate(9.).contains(&p))
-                .min_by(|a, b| of(&a.1.at).total_cmp(&of(&b.1.at)))
+                .min_by(|a, b| {
+                    // the label of a short line is close to its end too
+                    let far = |k: &Knot| (beside(&k.at, p), of(&k.at));
+                    let (a, b) = (far(a.1), far(b.1));
+                    a.0.total_cmp(&b.0).then(a.1.total_cmp(&b.1))
+                })
                 .map(|(i, _)| i)
         };
         let mut ties: Vec<(BTreeSet<usize>, [usize; 2])> = vec![];
@@ -813,6 +818,11 @@ impl Collected {
 }
 fn long(p: Point<f32>) -> f32 {
     p.x.hypot(p.y)
+}
+/// How far a point is from a box, in whole steps; nothing for what is in it.
+fn beside(b: &Bounds<f32>, p: Point<f32>) -> f32 {
+    let (low, high) = (b.origin - p, p - b.bottom_right());
+    low.x.max(high.x).max(low.y).max(high.y).max(0.).round()
 }
 fn close(a: &Bounds<f32>, b: &Bounds<f32>, by: f32) -> bool {
     long(a.origin - b.origin) < by && long(a.bottom_right() - b.bottom_right()) < by

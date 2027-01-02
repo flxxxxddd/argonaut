@@ -5,6 +5,10 @@ The format is that of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), 
 
 ## [Unreleased]
 
+### Fixed
+
+- The end of a short line in a diagram goes to the nearest box and no longer to its own label.
+
 ## [0.3.0] - 2027-01-02
 
 ### Added
