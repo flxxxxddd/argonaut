@@ -161,6 +161,7 @@ impl Tiles {
             step,
             allow,
             terminal: false,
+            follow: false,
         };
         self.host.update(cx, |h, cx| h.tell(c, cx));
         self.ask(cx)

@@ -70,7 +70,8 @@ fn commands_are_flat() {
             chat: "aa".into(),
             step: "s".into(),
             allow: true,
-            terminal: false
+            terminal: false,
+            follow: false,
         }),
         json!({"do":"allow","chat":"aa","step":"s","allow":true})
     );

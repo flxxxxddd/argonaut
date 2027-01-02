@@ -20,6 +20,7 @@ pub mod host;
 mod large;
 mod menus;
 pub mod models;
+mod more;
 pub mod page;
 pub mod palette;
 pub mod pane;

@@ -1,5 +1,5 @@
 //! The name of the chat, and the ways out of it.
-use argonaut_client::{grid::Seat, names, words::price};
+use argonaut_client::{grid::Seat, names, protocol::Command, words::price};
 use argonaut_ui::{motion::key, *};
 use gpui::{prelude::*, *};
 
@@ -57,7 +57,14 @@ pub fn head(
         .as_ref()
         .and_then(|i| i.usage.as_ref()?.conversation.as_ref())
         .map_or(String::new(), |u| price(u.cost.as_ref()));
-    let trusted = t.trusted && race.is_none();
+    // nothing is asked in any chat: that is said before all else, and a click ends it
+    let skips = desk.typed && desk.config.agent.skip;
+    let trusted = t.trusted && race.is_none() && !skips;
+    let opened = to
+        .page
+        .upgrade()
+        .is_some_and(|p| p.read(cx).more_open(c.id, cx));
+    let id = c.id;
     let changes = race.is_none() && desk.gits && !t.project.is_empty() && stand.wide > 560.;
     let k = own(&"head".into(), window);
     let ink = motion::dye(
@@ -87,8 +94,28 @@ pub fn head(
     );
     let own = row()
         .gap(u(6.))
-        .when(stand.wide > 620. && !spent.is_empty() && !trusted, |d| {
-            d.child(label(spent).pr(u(6.)).text_size(u(12.)).text_color(l.muted))
+        .when(
+            stand.wide > 620. && !spent.is_empty() && !trusted && !skips,
+            |d| d.child(label(spent).pr(u(6.)).text_size(u(12.)).text_color(l.muted)),
+        )
+        .when(skips, |d| {
+            d.child(
+                btn("skips")
+                    .high(40.)
+                    .icon("shield-off", 18.)
+                    .text(if stand.wide > 660. {
+                        "asks nothing · end it"
+                    } else {
+                        ""
+                    })
+                    .base(l.danger.alpha(0.18))
+                    .face(l.danger)
+                    .about("nothing is asked in any chat, also outside the fence. end it")
+                    .on_click(to.says(|_| Command::Access {
+                        skip: Some(false),
+                        follow: None,
+                    })),
+            )
         })
         .when(changes, |d| {
             d.child(
@@ -113,6 +140,20 @@ pub fn head(
                     .base(l.accent.alpha(0.16))
                     .about("commands run without a question, take it back")
                     .on_click(to.does(|t, d, _| t.trust(false, d))),
+            )
+        })
+        .when(desk.typed && race.is_none(), |d| {
+            d.child(
+                c.spots.mark(
+                    c.id,
+                    "more",
+                    btn("more")
+                        .square(40.)
+                        .icon("dots", 18.)
+                        .base(if opened { l.accent.alpha(0.16) } else { l.card })
+                        .about("everything for this chat")
+                        .on_click(to.page(move |p, w, cx| p.more_of(id, w, cx))),
+                ),
             )
         });
     bar(

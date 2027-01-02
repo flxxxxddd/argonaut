@@ -21,6 +21,7 @@ use crate::{
     frame::LIGHTS,
     host::Host,
     large::Large,
+    more::More,
     palette::Palette,
     pane::Pane,
     repo::Repo,
@@ -85,6 +86,7 @@ pub struct Page {
     pub floor: Floor,
     roomy: bool,
     pub pane: Option<Entity<Pane>>,
+    pub(crate) more: Option<Entity<More>>,
     pub side: Option<&'static str>,
     lately: &'static str,
     beside: Entity<Side>,
@@ -154,6 +156,7 @@ impl Page {
             floor: Floor::default(),
             roomy: false,
             pane: None,
+            more: None,
             side: None,
             lately: "chat",
             beside,
@@ -379,6 +382,7 @@ impl Page {
                 .update(cx, |h, cx| h.with_desk(cx, |d| d.face(id)));
             // the panels go over to the chat that has come to the front
             self.pane = None;
+            self.more = None;
         }
     }
     /// Someone writes there.
@@ -461,6 +465,8 @@ impl Page {
             self.settings = None
         } else if self.full.is_some() {
             return self.uncover(window, cx);
+        } else if self.more.as_ref().is_some_and(|m| m.read(cx).open) {
+            return self.shut_more(window, cx);
         } else if self.pane.is_some() {
             self.close_pane(cx)
         } else if self.side.is_some() {
@@ -1467,6 +1473,7 @@ impl Render for Page {
             .child(chats);
         let beside = (part > 0.).then(|| self.panel(part, docks, wide, &l, window, cx));
         let pane = self.hanging(k, inset, wide, one, window, cx);
+        let more = self.dropping(k, wide, high, one, cx);
         let shelf = self.shelf(k, wide, &l, cx);
         let drop = self.hole(k, &l);
         let held = self.hanging_on(k, window, cx);
@@ -1552,6 +1559,7 @@ impl Render for Page {
                         .child(main)
                         .children(pane)
                         .children(beside)
+                        .children(more)
                         .children(shelf),
                 )
             })

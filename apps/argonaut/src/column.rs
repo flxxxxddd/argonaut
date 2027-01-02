@@ -82,7 +82,7 @@ pub struct Column {
     pub stand: Stand,
     /// the panel that is open over it
     pub shown: &'static str,
-    spots: Spots,
+    pub(crate) spots: Spots,
 }
 
 /// How a column stands on the page.

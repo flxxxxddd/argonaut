@@ -101,6 +101,18 @@ mod unix {
                 .expect("no window");
             self
         }
+        /// What is behind the three dots of the chat in front.
+        fn more(&mut self) -> &mut Self {
+            let (page, w) = (self.page.clone(), self.s.window());
+            let front = self.s.cx.update(|cx| self.host.read(cx).desk.front);
+            self.s
+                .cx
+                .update_window(w, |_, w, cx| {
+                    page.update(cx, |p, cx| p.more_of(front, w, cx))
+                })
+                .expect("no window");
+            self
+        }
         fn types(&mut self, text: &str) -> &mut Self {
             for c in text.chars() {
                 self.s.text(c)
@@ -1297,6 +1309,30 @@ mod unix {
             s.wait(700);
             s.s.keys("enter");
             s.wait(900).save("question-review");
+        }
+        if wants("more") {
+            let mut s = Set::new(&dir, 1180., 800.);
+            s.feed(scenes::begin()).feed([scenes::finished()]).wait(900);
+            s.more().wait(110).save("more-comes").wait(800).save("more");
+            s.s.keys("down down");
+            s.wait(200).save("more-keys");
+            s.s.keys("escape");
+            s.feed([scenes::elsewhere(false)])
+                .wait(900)
+                .save("elsewhere");
+            s.feed([scenes::elsewhere(true)])
+                .wait(900)
+                .save("elsewhere-asked");
+            s.dark().wait(300).save("elsewhere-dark");
+        }
+        if wants("sharp") {
+            let mut s = Set::new(&dir, 1180., 1180.);
+            s.feed(scenes::begin()).feed([scenes::finished()]).wait(900);
+            s.feed(scenes::set()).settings("agent").wait(1200);
+            s.save("sharp");
+            s.feed([scenes::skips()]).wait(600).save("sharp-on");
+            s.s.keys("escape");
+            s.wait(900).save("sharp-chat");
         }
         if wants("plan") {
             let mut s = Set::new(&dir, 1000., 900.);

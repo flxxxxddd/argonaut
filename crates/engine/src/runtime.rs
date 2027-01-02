@@ -10,6 +10,7 @@ mod inspect;
 mod keep;
 mod know;
 mod link;
+mod moves;
 mod named;
 mod pieces;
 mod purse;
@@ -78,6 +79,7 @@ enum Event {
     Answer(u64, V),
     Brought(u64, bring::Brought),
     Raced(Box<race::Ready>),
+    Moves(moves::Step),
 }
 struct Owner {
     /// The client can take the changed end of a message instead of all of it.
@@ -358,6 +360,7 @@ impl Owner {
             "helper" => return self.helper(&c),
             "web" => return self.online(&c),
             "fence" => return self.fence(&c),
+            "access" => return self.access(&c),
             "link" => return self.linked(&c),
             "ideas" => return self.ideas(&c),
             "spending" => return self.spending(&c),
@@ -718,6 +721,7 @@ pub fn serve(paths: Paths, detached: bool) -> io::Result<()> {
             Event::Ideas(_, facts) => owner.thought(*facts)?,
             Event::Named(_, answer, l) => owner.listed(answer, l)?,
             Event::Raced(ready) => owner.raced(*ready)?,
+            Event::Moves(m) => owner.moves(m)?,
         }
         owner.link_step();
     }

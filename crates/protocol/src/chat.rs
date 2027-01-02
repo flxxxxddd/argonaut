@@ -277,6 +277,10 @@ wire! {
         pub reach: Text,
         /// a trusted chat does it without a question
         pub plain: bool,
+        /// the project it works in, when that is another one than that of the chat
+        pub elsewhere: Text,
+        /// the project of the chat after it
+        pub moved: Text,
         pub terminal: bool,
         pub change: Option<Change>,
         /// what a command has done to files

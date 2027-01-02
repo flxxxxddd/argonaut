@@ -523,7 +523,7 @@ impl Column {
             l.fg,
         );
         let room =
-            wide - 22. - if roomy { 250. } else { 170. } - if busy && full { 42. } else { 0. };
+            wide - 22. - if roomy { 290. } else { 170. } - if busy && full { 42. } else { 0. };
         let signs = if several {
             faces_wide(many.len(), 24.)
         } else {
@@ -596,6 +596,15 @@ impl Column {
             })
         };
         let mic = self.mic(roomy || !full, to, window, cx);
+        // a talk without hands is begun before there is a text
+        let hands_free = (broad && !full && !busy && !shell).then(|| {
+            btn("talk")
+                .square(38.)
+                .bare()
+                .icon("headphones", 18.)
+                .about("talk without hands: you speak, it answers aloud")
+                .on_click(to.column(|c, w, cx| c.talk_aloud(w, cx)))
+        });
         div()
             .id("composer")
             .w_full()
@@ -689,6 +698,7 @@ impl Column {
                                             .children(think)
                                             .child(which)
                                             .children(mic)
+                                            .children(hands_free)
                                             .child(div().w(u(4.)))
                                             .when(busy && full, |d| {
                                                 d.child(

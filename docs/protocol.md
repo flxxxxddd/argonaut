@@ -69,6 +69,9 @@ A `tool` part has a `state`:
 
 A part that asks says more about it: with `plain` a trusted chat does such a step without a question, so only there a window
 offers to trust it. `reach` is why reading is asked for: `outside` of the project, or a file that may hold `keys`.
+`elsewhere` is a folder that the step works in and the chat does not: `allow` with `"follow":true` is a yes, and makes it the
+project. The tool `work_in` asks for just that. A step after which the chat works elsewhere has the folder in `moved`, and
+`{"project":{"chat":…,"root":…,"moved":true}}` goes to every window.
 
 `send` while an answer is on its way waits for its turn. With `followup` it goes to the model at the next step.
 
@@ -229,10 +232,13 @@ pieces that are told and not used yet.
 | how much fits | `inspect` `compact` `compact-apply` `compact-undo` `compact-mode` `context-limit` |
 | what it knows | `instructions` `skills` `memory` `profiles` |
 | what runs beside | `verify` `hooks` `schedules` `mcp` `workers` `helper` |
-| settings | `provider` `check` `fetch` `alias` `star` `model` `effort` `web` `fence` `link` `doctor` |
+| settings | `provider` `check` `fetch` `alias` `star` `model` `effort` `web` `fence` `access` `link` `doctor` |
 | a few words without a chat | `quick` |
 | what could be asked now | `ideas` |
 | what was used | `spending` |
+
+`access` has two fields, and both are in the `agent` of `config`. With `"skip":true` nothing is asked in any chat. `follow` says
+how the project goes along with the work: `ask`, `auto` or `off`.
 
 A command that shows something and one that changes it are often the same: without the field that changes something it only
 answers what is there.

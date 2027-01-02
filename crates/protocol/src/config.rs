@@ -63,6 +63,10 @@ wire! {
         /// the models that were asked together last
         pub race: Vec<Text>,
         pub notify: Option<bool>,
+        /// no step is asked for
+        pub skip: bool,
+        /// how the project of a chat follows its work: `ask`, `auto` or `off`
+        pub follow: Text,
         #[serde(rename = "memoryBytes")]
         pub memory_bytes: Option<u64>,
     }

@@ -30,6 +30,8 @@ pub struct Agent {
     searx: Entity<Area>,
     /// the models of the helpers are looked at
     crew: bool,
+    /// the switch that ends all questions was touched, and wants a second click
+    sure: bool,
     _subs: [Subscription; 3],
 }
 impl Agent {
@@ -59,6 +61,7 @@ impl Agent {
             folder,
             searx,
             crew: false,
+            sure: false,
         }
     }
     fn heard(
@@ -172,6 +175,96 @@ impl Agent {
                     .switch(
                         desk.config.agent.notify != Some(false),
                         self.does(|on| Command::Notify { on }),
+                    ),
+            )
+    }
+    /// What is new and sharp.
+    fn sharp(&self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let l = look(cx);
+        let agent = self.to.host.read(cx).desk.config.agent.clone();
+        let (skip, sure) = (agent.skip, self.sure && !agent.skip);
+        let set_skip = |on: bool| Command::Access {
+            skip: Some(on),
+            follow: None,
+        };
+        let flips = cx.listener(move |a, on: &bool, _, cx| {
+            a.sure = *on;
+            if !*on {
+                a.to.tell(set_skip(false), cx)
+            }
+            cx.notify()
+        });
+        let ask = row()
+            .w_full()
+            .px(u(18.))
+            .pb(u(14.))
+            .gap(u(8.))
+            .child(
+                quiet("commands reach all of your files and services then", &l)
+                    .flex_1()
+                    .min_w_0(),
+            )
+            .child(
+                btn("leave")
+                    .text("leave it")
+                    .bare()
+                    .on_click(cx.listener(|a, _, _, cx| {
+                        a.sure = false;
+                        cx.notify()
+                    })),
+            )
+            .child(
+                btn("sure")
+                    .icon("shield-off", 15.)
+                    .text("turn it on")
+                    .base(l.danger.alpha(0.18))
+                    .face(l.danger)
+                    .on_click(cx.listener(move |a, _, _, cx| {
+                        a.sure = false;
+                        a.to.tell(set_skip(true), cx);
+                        cx.notify()
+                    })),
+            );
+        let ask = shown("sure", sure, ask, window);
+        let follow = match &*agent.follow {
+            v @ ("auto" | "off") => v,
+            _ if skip => "auto",
+            _ => "ask",
+        };
+        let to = self.to.clone();
+        set("experimental")
+            .index(3)
+            .row(
+                col()
+                    .w_full()
+                    .child(
+                        entry("dangerously skip permissions")
+                            .icon(if skip { "shield-off" } else { "shield" })
+                            .danger(skip)
+                            .detail(if skip {
+                                "nothing is asked in any chat, also outside the fence"
+                            } else {
+                                "no chat asks anything, also outside the fence"
+                            })
+                            .switch(skip || sure, move |on, w, cx| flips(&on, w, cx)),
+                    )
+                    .children(ask),
+            )
+            .row(
+                entry("the project goes along with the work")
+                    .icon("folder")
+                    .detail("when it goes on in another folder")
+                    .choice(
+                        [
+                            ("ask", "after a click"),
+                            ("auto", "by itself"),
+                            ("off", "never"),
+                        ],
+                        follow.to_owned(),
+                        move |v, _, cx| {
+                            let follow = Some(v.into());
+                            to.tell(Command::Access { skip: None, follow }, cx)
+                        },
                     ),
             )
     }
@@ -613,7 +706,8 @@ impl Render for Agent {
         let typed = self.to.host.read(cx).desk.typed;
         let left = col().child(self.chat(cx)).when(typed, |d| {
             let fence = self.fence(window, cx);
-            d.child(fence).child(self.limits(cx))
+            let sharp = self.sharp(window, cx);
+            d.child(fence).child(self.limits(cx)).child(sharp)
         });
         let right = col().when(typed, |d| {
             let (web, helpers) = (self.web(window, cx), self.helpers(window, cx));

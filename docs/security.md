@@ -29,6 +29,25 @@ the network closed for commands, pages nobody has named are asked for too.
 What this leaves open is what the fence leaves open: a command can spoil the project itself, so have it in Git, and while the
 network is open it can send out what it can read.
 
+## Dangerously skip permissions
+
+A switch under "experimental" in the settings, and it is off. While it is on, no chat asks for anything: commands, edits,
+reading anywhere, commands outside the fence, platforms and MCP servers go at once, and what already waits for a yes has it.
+A red button over every chat says so and ends it.
+
+Two things are left. A command as root needs your password, in a window of the system. And what is a question to you stays
+one: a plan, or something the agent wants to know. The modes that only look around still only look around.
+
+Nothing stands between a mistake of the model, or a text that tricks it, and your files then. It is meant for a computer
+or a user account where that does no harm.
+
+## The project goes along
+
+When a step works in another folder than that of the chat, its card offers to make that folder the project, and the agent
+can ask for it. With "by itself" in the settings it does so without a question. The fence then stands around the new
+folder, and no longer around the old one. Your home folder, `/` and the like never become a project that way, and neither do
+the copies several models work in.
+
 ## Several models at once
 
 When several models answer the same and may change files, each works in a copy of the project and is not asked there: the

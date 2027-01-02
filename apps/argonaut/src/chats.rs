@@ -573,6 +573,57 @@ impl Render for Chats {
         });
         self.list = list;
         let news = self.news(&l, cx);
+        // what belongs to all of them: nobody has to know a key for it
+        let foot = {
+            let small = |name: &'static str, sign: &'static str, about: &'static str| {
+                btn(name)
+                    .square(40.)
+                    .base(l.card)
+                    .icon(sign, 18.)
+                    .about(about)
+            };
+            let usage = btn("usage")
+                .high(40.)
+                .wide(if self.bare { 130. } else { LIST - 3. * 46. })
+                .base(l.card)
+                .icon("gauge", 18.)
+                .text("usage")
+                .about("what was used: tokens, money, days")
+                .on_click(cx.listener(|c, _, w, cx| {
+                    c.page(w, cx, |p, w, cx| p.command("spent", "", w, cx))
+                }));
+            row()
+                .w_full()
+                .flex_none()
+                .pt(u(10.))
+                .gap(u(6.))
+                .child(usage)
+                .child(
+                    small(
+                        "bring",
+                        "download",
+                        "go on with a chat of Claude Code or Codex",
+                    )
+                    .enabled(brings)
+                    .on_click(cx.listener(|c, _, w, cx| {
+                        c.page(w, cx, |p, w, cx| p.command("import", "", w, cx))
+                    })),
+                )
+                .child(
+                    small("anything", "wand", "find anything and do it").on_click(cx.listener(
+                        |c, _, w, cx| {
+                            c.page(w, cx, |p, w, cx| {
+                                p.does("palette", "", w, cx);
+                            })
+                        },
+                    )),
+                )
+                .child(
+                    small("keys", "keyboard", "every command and key").on_click(cx.listener(
+                        |c, _, w, cx| c.page(w, cx, |p, w, cx| p.command("help", "", w, cx)),
+                    )),
+                )
+        };
         let head = (!self.bare).then(|| {
             row()
                 .w_full()
@@ -658,5 +709,6 @@ impl Render for Chats {
                     }),
             )
             .children(news)
+            .child(foot)
     }
 }

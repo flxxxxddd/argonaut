@@ -13,12 +13,19 @@ pub(super) struct Wait {
     within: bool,
     ack: oneshot::Sender<bool>,
 }
+impl Wait {
+    pub(super) fn go(self) {
+        let _ = self.ack.send(true);
+    }
+}
 pub(super) struct Active {
     task: tokio::task::JoinHandle<()>,
     pub(super) wait: Option<Wait>,
     pub(super) pause: bool,
     pub(super) question: Option<(String, oneshot::Sender<V>)>,
     pub(super) shown: V,
+    /// the step after which the project of the chat is the folder that one worked in
+    pub(super) follows: Option<String>,
 }
 pub(super) enum End {
     Done,
@@ -261,6 +268,7 @@ impl Owner {
                 pause: false,
                 question: None,
                 shown: V::Null,
+                follows: None,
             },
         );
         Ok(())
@@ -322,7 +330,9 @@ impl Owner {
             return self.finish(id, End::Stopped);
         }
         let within = matches!(u.point, Point::Ask(true));
-        let passes = asks && u.ack.is_some() && (trusted && eligible || free && within || spare);
+        let skips = super::moves::skips(&self.cfg);
+        let passes =
+            asks && u.ack.is_some() && (skips || trusted && eligible || free && within || spare);
         // What goes by itself does not flash its buttons first.
         if !(passes && self.typed) {
             run::show(id, &view, &mut run.shown, self.deltas)?;
@@ -516,6 +526,9 @@ impl Owner {
                         .is_some_and(|p| p.get("args").is_none() && p["root"] != true);
                     if op == "allow" && c["terminal"] == true && w.plain && shell {
                         self.board.want(&w.step)
+                    }
+                    if op == "allow" && c["allow"] == true && c["follow"] == true {
+                        run.follows = Some(w.step.clone())
                     }
                     let _ = w.ack.send(op == "trust" || c["allow"] == true);
                 }

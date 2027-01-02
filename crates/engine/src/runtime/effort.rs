@@ -46,6 +46,19 @@ impl Owner {
         }
         if self.typed {
             r.hidden = self.known(chat, r.mode).hidden;
+            if r.mode != policy::Mode::Chat && !r.hidden.iter().any(|t| t == "work_in") {
+                r.extra += match self.scope(chat).root {
+                    Some(_) => {
+                        "\nWhen the work moves to another project, call work_in with its folder before you go on there."
+                    }
+                    None => {
+                        "\n\nThis chat has no project yet, so each file is asked for. As soon as it is clear in which folder the work is, call work_in with it."
+                    }
+                }
+            }
+            if moves::skips(&self.cfg) && r.mode.acts() {
+                r.extra += "\n\nThe user has turned the questions off: every step runs at once, also outside the project, and nobody looks at it first. Think before what can not be undone, and leave what was not asked for."
+            }
             if r.mode.acts()
                 && self.cfg["agent"]["workers"]["isolate"] == true
                 && !r.hidden.iter().any(|t| t == "delegate")

@@ -34,6 +34,9 @@ impl Owner {
         if memory == "off" || mode == policy::Mode::Plan {
             hidden.push("remember".into())
         }
+        if moves::follows(&self.cfg) == "off" || race::runs(chat) || race::copies(chat) {
+            hidden.push("work_in".into())
+        }
         let api = config::resolve(&self.cfg, s(&chat["model"]))
             .map(|(p, _)| context::Api::of(p))
             .unwrap_or(context::Api::Anthropic);

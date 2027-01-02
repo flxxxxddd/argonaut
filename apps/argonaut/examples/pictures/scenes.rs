@@ -524,6 +524,30 @@ pub fn asks() -> Vec<Value> {
         ]}}),
     ]
 }
+/// A step in another folder than that of the chat, and the question of the agent to go there.
+pub fn elsewhere(asked: bool) -> Value {
+    let part = match asked {
+        true => {
+            json!({"type": "tool", "id": "s2", "name": "work_in", "state": "ask", "at": now(), "command": "/home/me/projects/landing", "why": "The page is a project of its own, the rest of the work is there.", "elsewhere": "/home/me/projects/landing"})
+        }
+        false => {
+            json!({"type": "tool", "id": "s2", "name": "", "state": "ask", "at": now(), "command": "cd ~/projects/landing && npm create vite@latest .", "why": "The page gets a folder of its own.", "elsewhere": "/home/me/projects/landing", "place": "outside", "outside": true})
+        }
+    };
+    json!({"dialog": {"id": "c", "model": "alias:smart", "mode": "agent", "project": "/home/me/Desktop", "messages": [
+        user("m1", "make a page for the release"),
+        {"id": "m2", "role": "assistant", "at": now(), "model": "xvii/claude-opus-5-6", "name": "Claude Opus 5.6", "busy": "asks",
+            "run": {"id": "r", "seq": 3, "steps": 2},
+            "parts": [{"type": "text", "text": "I begin with an empty project."}, part]}
+    ]}})
+}
+/// Nobody is asked about anything.
+pub fn skips() -> Value {
+    let mut all = begin();
+    let mut config = all.remove(2);
+    config["config"]["agent"]["skip"] = true.into();
+    config
+}
 /// It writes.
 pub fn writes(text: &str) -> Vec<Value> {
     let mut rows = chats();

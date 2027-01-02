@@ -4,7 +4,7 @@ use crate::{
     generation::Request,
     stream::{Answer, Call},
 };
-use std::time::Instant;
+use std::{path::PathBuf, time::Instant};
 use tokio::sync::oneshot;
 #[derive(Clone, Copy)]
 pub(super) enum Point {
@@ -111,6 +111,8 @@ struct Turn {
     fence: fence::Fence,
     /// The quick model as well: it searches with the tool of its server.
     finder: Option<Request>,
+    /// The project follows the work without a question.
+    alone: bool,
 }
 struct Ahead {
     /// So many messages of this answer are in it.
@@ -1141,6 +1143,124 @@ impl Turn {
         self.save(Point::Save).await?;
         Ok((text, bad))
     }
+    fn may_move(&self) -> bool {
+        !self.known.hidden.iter().any(|h| h == "work_in")
+    }
+    /// The project a path belongs to, when that is another one than that of the chat.
+    fn elsewhere(&self, path: &std::path::Path, new: bool) -> Option<PathBuf> {
+        whereabouts::of(&self.scope, path, new).filter(|_| self.may_move())
+    }
+    /// A step has worked in another folder: perhaps the project of the chat is that one from now on.
+    async fn follow(&mut self, i: usize, wrote: bool, text: &mut String) -> Result<(), String> {
+        let Some(to) = self.parts()[i]["elsewhere"].as_str().map(PathBuf::from) else {
+            return Ok(());
+        };
+        let works = wrote || self.scope.root.is_none();
+        let (step, chat) = (s(&self.parts()[i]["id"]).to_owned(), self.chat.clone());
+        match self.moves(chat, step, to, works, false).await? {
+            Ok(Some(told)) => {
+                self.parts()[i]["moved"] = json!(self.scope.root);
+                *text += &format!("\n[from argonaut: {told}]")
+            }
+            Ok(None) => {}
+            Err(why) => *text += &format!("\n[from argonaut: the project stays as it is. {why}]"),
+        }
+        Ok(())
+    }
+    async fn moves(
+        &mut self,
+        chat: String,
+        step: String,
+        to: PathBuf,
+        works: bool,
+        asked: bool,
+    ) -> Result<Result<Option<String>, String>, String> {
+        let (reply, done) = oneshot::channel();
+        let step = moves::Step {
+            chat,
+            step,
+            to,
+            works,
+            asked,
+            reply,
+        };
+        self.tx
+            .send(Event::Moves(step))
+            .await
+            .map_err(|_| "chat closed")?;
+        let done = done.await.map_err(|_| "chat closed")?;
+        Ok(done.map(|m| {
+            m.map(|m| {
+                let spent = self.crew.spent;
+                (self.scope, self.known, self.crew) = (m.scope, m.known, m.crew);
+                self.crew.spent = spent;
+                m.told
+            })
+        }))
+    }
+    /// The agent asks for another project itself.
+    async fn relocate(&mut self, call: &Call) -> Result<tools::Outcome, String> {
+        let raw = s(&call.args["path"]);
+        let place = match self.scope.place(raw) {
+            Ok(p) if p.path.is_dir() => p.path,
+            Ok(p) => return Ok((format!("There is no folder {}.", p.shown), true)),
+            Err(e) => return Ok((e, true)),
+        };
+        if self
+            .scope
+            .root
+            .as_ref()
+            .is_some_and(|r| place.starts_with(r))
+        {
+            return Ok(("This is in the project of the chat already.".into(), false));
+        }
+        let root = match whereabouts::of(&self.scope, &place, false) {
+            Some(r) => r,
+            None => match policy::Scope::project(&self.scope.home, &place) {
+                Ok(r) => r,
+                Err(e) => return Ok((e, true)),
+            },
+        };
+        let why = match s(&call.args["why"]).trim() {
+            "" => "work in another folder",
+            why => why,
+        };
+        let id = token();
+        let i = self.parts().len();
+        let step = self.step;
+        let state = if self.alone { "running" } else { "ask" };
+        self.parts().push(json!({"type":"tool","id":id,"call":call.id,"step":step,"root":false,"name":call.name,"args":call.args,"why":why,"command":format!("work_in {}", root.display()),"elsewhere":root,"state":state,"output":""}));
+        let free = self.mode == policy::Mode::Free;
+        let yes = self.alone || !free && self.save(Point::Ask(false)).await?;
+        if !yes {
+            let told = if free {
+                "Refused: in free mode nobody is asked, and the chat stays in its project."
+            } else {
+                "The user wants the project to stay as it is."
+            };
+            let part = &mut self.parts()[i];
+            part["state"] = json!("refused");
+            part["told"] = json!(told);
+            self.save(Point::Save).await?;
+            return Ok((told.into(), true));
+        }
+        self.parts()[i]["state"] = json!("running");
+        let chat = self.chat.clone();
+        let (text, bad) = match self.moves(chat, id, root.clone(), true, true).await? {
+            Ok(told) => (told.unwrap_or_default(), false),
+            Err(why) => (why, true),
+        };
+        let p = &mut self.parts()[i];
+        p["state"] = json!("done");
+        p["code"] = json!(i32::from(bad));
+        p["output"] = json!(text);
+        p["told"] = json!(text);
+        if !bad {
+            p["moved"] = json!(root)
+        }
+        self.save(Point::Save).await?;
+        Ok((text, bad))
+    }
     async fn typed(
         &mut self,
         paths: &Paths,
@@ -1149,6 +1269,9 @@ impl Turn {
     ) -> Result<tools::Outcome, String> {
         if matches!(call.name.as_str(), "load_skill" | "remember") {
             return self.recall(paths, call).await;
+        }
+        if call.name == "work_in" {
+            return self.relocate(call).await;
         }
         let mut job = match typed::Job::plan(call, self.step, &self.scope) {
             Ok(job) => job,
@@ -1196,6 +1319,18 @@ impl Turn {
         }
         let i = self.parts().len();
         let id = s(&job.part["id"]).to_owned();
+        if let typed::Act::Edit(_) | typed::Act::Read(_) = job.act
+            && !job.inside
+        {
+            let edit = job.part["change"]["path"].as_str().map(PathBuf::from);
+            let path = match &job.act {
+                typed::Act::Read(path) => Some(path.clone()),
+                _ => edit,
+            };
+            job.part["elsewhere"] = json!(path.and_then(|p| {
+                self.elsewhere(&p, !job.free && !matches!(job.act, typed::Act::Read(_)))
+            }));
+        }
         self.parts().push(job.part);
         if matches!(job.act, typed::Act::Ask | typed::Act::Plan) {
             // On the disk before it is on the screen. No timeout, no default.
@@ -1227,6 +1362,7 @@ impl Turn {
         self.parts()[i]["state"] = json!("running");
         self.save(Point::Save).await?;
         let (name, args) = (call.name.clone(), call.args.clone());
+        let wrote = matches!(job.act, typed::Act::Edit(_));
         let result = match job.act {
             typed::Act::Todo => Ok("ok".into()),
             typed::Act::History => {
@@ -1255,10 +1391,13 @@ impl Turn {
             }
             _ => unreachable!(),
         };
-        let (text, bad) = match result {
+        let (mut text, bad) = match result {
             Ok(t) => (t, false),
             Err(t) => (t, true),
         };
+        if !bad {
+            self.follow(i, wrote, &mut text).await?
+        }
         let p = &mut self.parts()[i];
         p["state"] = json!("done");
         p["code"] = json!(i32::from(bad));
@@ -1385,6 +1524,9 @@ impl Turn {
             return self.denied(call, why).await;
         }
         job.fence(self.fence.room(self.scope.root.as_deref(), paths));
+        if call.name == "run_command" && job.part["root"] != true && self.may_move() {
+            job.part["elsewhere"] = json!(whereabouts::goes(&self.scope, s(&job.part["command"])))
+        }
         if self.mode == policy::Mode::Free
             && job.part["outside"] == true
             && job.part["root"] != true
@@ -1430,7 +1572,7 @@ impl Turn {
             job.run(paths, &at).await
         };
         let (code, text) = done.unwrap_or_else(|e| (127, e.to_string()));
-        let told = format!(
+        let mut told = format!(
             "exit code {code}\n{}",
             if text.is_empty() {
                 "(no output)"
@@ -1442,6 +1584,9 @@ impl Turn {
             Some(t) => t.end(paths, &self.chat, &id).await,
             None => Default::default(),
         };
+        if code == 0 {
+            self.follow(i, true, &mut told).await?
+        }
         let p = &mut self.parts()[i];
         p["state"] = json!("done");
         p["output"] = json!(text);
@@ -1663,6 +1808,7 @@ pub(super) fn spawn(owner: &Owner, id: &str) -> tokio::task::JoinHandle<()> {
         web: web::Web::of(&owner.cfg),
         fence: fence::Fence::of(&owner.cfg),
         finder: owner.quickest(s(&c["model"])).ok(),
+        alone: moves::follows(&owner.cfg) == "auto",
     };
     let view = c["view"].clone();
     let compact = c["compact"].as_str().unwrap_or(view::mode(&owner.cfg));

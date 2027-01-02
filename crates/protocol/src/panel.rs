@@ -719,6 +719,8 @@ wire! {
         pub mode: Text,
         pub waits: Text,
         pub root: Text,
+        /// it is another one because the work went there
+        pub moved: bool,
     }
     pub struct Hello {
         pub deltas: bool,

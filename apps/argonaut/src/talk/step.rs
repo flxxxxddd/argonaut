@@ -20,6 +20,8 @@ pub struct Face {
     pub foreign: bool,
     pub looks: bool,
     pub shell: bool,
+    /// it goes on in another folder
+    pub moves: bool,
 }
 impl Face {
     pub fn of(p: &Part) -> Self {
@@ -38,7 +40,8 @@ impl Face {
             looks: !name.is_empty()
                 && !edit
                 && !foreign
-                && !["run_command", "xvii", "remember"].contains(&name),
+                && !["run_command", "xvii", "remember", "work_in"].contains(&name),
+            moves: name == "work_in",
             shell: !platform && !edit && !p.root && (name.is_empty() || name == "run_command"),
         }
     }
@@ -50,6 +53,7 @@ impl Face {
             f if f.platform => "cloud-computing",
             f if f.foreign => "plug-connected",
             f if f.online => "world",
+            f if f.moves => "folder",
             f if f.looks => "search",
             _ => "terminal-2",
         }
@@ -85,6 +89,10 @@ fn side(p: &Part, f: &Face, span: &str) -> String {
             } else {
                 format!("failed, {code} · {span}")
             }
+        }
+        State::Done if !p.moved.is_empty() => {
+            let name = p.moved.rsplit('/').next().unwrap_or_default();
+            format!("works in {name} now")
         }
         State::Done if !p.links.is_empty() => plural(p.links.len(), "page"),
         State::Done if change.is_some() => {
@@ -289,7 +297,7 @@ fn body(
         // The command itself. While it asks it is shown as it is, to the last space.
         .when(!p.command.is_empty() && !f.edit && !known, |d| {
             let lang = match () {
-                _ if asks || f.online => "",
+                _ if asks || f.online || f.moves => "",
                 _ if f.platform || f.looks || f.foreign => "json",
                 _ => "bash",
             };
@@ -453,6 +461,7 @@ fn yes_or_no(p: &Arc<Part>, f: &Face, to: &Hands, cx: &App) -> impl IntoElement 
         _ if p.root => "run as root",
         _ if f.edit => "write it",
         _ if f.online => "open it",
+        _ if f.moves => "work there",
         _ if f.outside => "run it outside",
         _ if !p.reach.is_empty() => "read it",
         _ => "run",
@@ -476,6 +485,22 @@ fn yes_or_no(p: &Arc<Part>, f: &Face, to: &Hands, cx: &App) -> impl IntoElement 
                     .icon("terminal-2", 15.)
                     .text("in a terminal")
                     .on_click(allow(true, true)),
+            )
+        })
+        .when(typed && !p.elsewhere.is_empty() && !f.moves, |d| {
+            let id = p.id.clone();
+            let name = p.elsewhere.rsplit('/').next().unwrap_or_default();
+            d.child(
+                btn("move")
+                    .high(36.)
+                    .icon("folder", 15.)
+                    .text(format!("yes, and work in {name}"))
+                    .verbatim()
+                    .about(format!(
+                        "the chat works in {} from now on",
+                        argonaut_client::words::tilde(&p.elsewhere)
+                    ))
+                    .on_click(to.does(move |t, d, _| t.move_there(&id, d))),
             )
         })
         .when(p.plain, |d| {

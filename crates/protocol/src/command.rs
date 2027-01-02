@@ -66,7 +66,7 @@ pub enum Command {
     Stop { chat: Chat },
     Pause { chat: Chat },
     Resume { chat: Chat },
-    Allow { chat: Chat, step: Text, allow: bool, #[serde(skip_serializing_if = "no")] terminal: bool },
+    Allow { chat: Chat, step: Text, allow: bool, #[serde(skip_serializing_if = "no")] terminal: bool, #[serde(skip_serializing_if = "no")] follow: bool },
     Answer { chat: Chat, step: Text, revision: u64, answers: Value, cancel: bool },
     Plan { chat: Chat, step: Text, revision: u64, digest: Text, choice: Text, #[serde(flatten)] more: PlanMore },
     ReplyDraft { chat: Chat, step: Text, revision: u64, draft: ReplyDraft },
@@ -144,6 +144,8 @@ pub enum Command {
     Spending { #[serde(skip_serializing_if = "none")] days: Option<u64>, #[serde(skip_serializing_if = "none")] month: Maybe<f64>, #[serde(skip_serializing_if = "none")] stop: Option<bool> },
     Web(WebSet),
     Fence(FenceSet),
+    /// `skip`: no step is asked for, anywhere. `follow`: `ask`, `auto` or `off`.
+    Access { #[serde(skip_serializing_if = "none")] skip: Option<bool>, #[serde(skip_serializing_if = "none")] follow: Option<Text> },
     Link(LinkAct),
 
     // ── a few words, without a chat ──

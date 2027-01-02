@@ -7,6 +7,14 @@ The format is that of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), 
 
 ### Added
 
+- A button for everything that had only a key or a slash command. Three dots over a chat open all that can be done with it,
+  with the keys beside. Under the list of chats are what was used, chats of other agents, the palette and the keys, and
+  the headphones beside the microphone begin a talk without hands.
+- "Dangerously skip permissions", under "experimental" in the settings: no chat asks for anything, also not for what goes
+  outside the fence. It wants a second click, and a red button over every chat ends it. A command as root still needs your
+  password.
+- The project goes along with the work. When the agent begins on the desktop and goes on in a folder of its own, the card
+  of that step offers to work there from then on, or the agent asks. In the settings it can do so by itself, or never.
 - `argonaut-draw`, a program for other windows over the engine: it tells formulas and diagrams as shapes, so that they can
   paint what ours does. It is not in the packages.
 - `argonaut-speak` finds the voice by itself, and loads it with `--get`.
@@ -17,6 +25,7 @@ The format is that of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), 
   window now reads the clipboard by itself, with pictures and files, and no longer needs `wl-paste` for it.
 - What is marked in an answer is copied with ctrl or ⌘ and C. On Linux the middle button puts in what was marked last, and
   shift and insert pastes.
+- On a Mac the small window over everything stood in a large empty frame.
 - A picture of the screen also works on GNOME and KDE, and the engine finds the clipboard where there is no Wayland.
 - On Linux the window moves evenly: on a fast screen it no longer waits too long for the next picture, it is not slowed
   down while another window has the keyboard, and a step of the mouse wheel rolls instead of jumping.

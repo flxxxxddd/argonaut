@@ -79,3 +79,4 @@ pub mod stream;
 pub mod tools;
 pub mod wall;
 pub mod web;
+pub mod whereabouts;

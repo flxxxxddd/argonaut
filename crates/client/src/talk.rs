@@ -659,6 +659,17 @@ impl Talk {
             step: step.clone(),
             allow: yes,
             terminal,
+            follow: false,
+        })
+    }
+    /// A yes, and the chat works in the project of this step from then on.
+    pub fn move_there(&mut self, step: &Text, desk: &mut Shared) {
+        desk.tell(Command::Allow {
+            chat: self.current.clone(),
+            step: step.clone(),
+            allow: true,
+            terminal: false,
+            follow: true,
         })
     }
     pub fn trust(&mut self, on: bool, desk: &mut Shared) {
@@ -1064,6 +1075,10 @@ impl Talk {
             Event::Project(p) if mine(&p.chat) => {
                 self.project = p.root.clone();
                 self.learned = None;
+                if p.moved {
+                    let name = p.root.rsplit('/').next().unwrap_or_default();
+                    self.hint(format!("works in {name} now"), now)
+                }
                 self.weigh(now)
             }
             Event::Pausing(p) if mine(&p.chat) => self.pausing = p.waits.clone(),
