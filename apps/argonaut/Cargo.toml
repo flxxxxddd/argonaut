@@ -39,6 +39,12 @@ gpui_platform = { workspace = true, features = ["wayland", "x11"] }
 [target.'cfg(not(target_os = "linux"))'.dependencies]
 gpui_platform = { workspace = true, features = ["font-kit"] }
 
+[target.'cfg(target_os = "macos")'.dependencies]
+# the small window without the frame of the system
+objc2.workspace = true
+objc2-app-kit.workspace = true
+raw-window-handle.workspace = true
+
 [dev-dependencies]
 gpui = { workspace = true, features = ["test-support"] }
 

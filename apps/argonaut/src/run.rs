@@ -319,6 +319,8 @@ pub fn quick(cx: &mut App) {
             let host = host.clone();
             let task = cx.update(|cx| {
                 cx.open_window(options, move |window, cx| {
+                    #[cfg(target_os = "macos")]
+                    crate::bare::bare(window, cx);
                     cx.new(|cx| Small::new(host, id, over, window, cx))
                 })
             });

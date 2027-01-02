@@ -2,6 +2,8 @@
 //!
 //! [`host::Host`] has everything there is to know, [`page::Page`] puts the parts on the screen. A part reads from the
 //! host and changes things only through it; what it draws is made anew for every frame.
+#[cfg(target_os = "macos")]
+mod bare;
 pub mod bring;
 pub mod chats;
 mod clip;
