@@ -49,7 +49,7 @@ struct Inner {
     /// it in the size of the other one, so they come one after the other.
     still: tokio::sync::Mutex<()>,
     /// one of them is taken just now, and what moves meanwhile is not to be seen
-    shoots: AtomicBool,
+    shoots: Mutex<Shoots>,
     /// requests that are on their way
     open: Mutex<HashMap<String, Asked>>,
     /// what the browser itself says when an address can not be opened
@@ -106,7 +106,7 @@ impl Page {
             cast: Default::default(),
             moved: Mutex::new((Instant::now(), true)),
             still: Default::default(),
-            shoots: AtomicBool::new(false),
+            shoots: Default::default(),
             open: Default::default(),
             started: AtomicU64::new(0),
         });
@@ -592,6 +592,33 @@ fn plainly(code: &str) -> String {
         },
     }
 }
+/// When a picture was taken last, in seconds. The page has the size of that picture meanwhile, and a frame of this time
+/// comes after the end of it sometimes: what counts is when it was drawn.
+#[derive(Default)]
+struct Shoots {
+    from: f64,
+    to: f64,
+}
+impl Shoots {
+    fn begins(&mut self, now: f64) {
+        // one right after the other are one time
+        if now - self.to > 0.2 {
+            self.from = now
+        }
+        self.to = f64::INFINITY
+    }
+    fn ends(&mut self, now: f64) {
+        self.to = now
+    }
+    fn spoils(&self, drawn: Option<f64>) -> bool {
+        // the time of a frame is when it will be on a screen: up to two pictures later
+        self.to.is_infinite() || drawn.is_some_and(|t| t >= self.from && t <= self.to + 0.035)
+    }
+}
+fn now() -> f64 {
+    let since = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
+    since.unwrap_or_default().as_secs_f64()
+}
 fn face_of(dark: bool) -> V {
     let word = if dark { "dark" } else { "light" };
     json!({"features":[{"name":"prefers-color-scheme","value":word}]})
@@ -708,9 +735,9 @@ impl Inner {
         // it goes on to its end, also when nobody waits for it any more
         let shot = tokio::spawn(async move {
             let _still = me.still.lock().await;
-            me.shoots.store(true, Ordering::Relaxed);
+            me.shoots.lock().unwrap().begins(now());
             let said = me.ask("Page.captureScreenshot", with).await;
-            me.shoots.store(false, Ordering::Relaxed);
+            me.shoots.lock().unwrap().ends(now());
             said
         });
         shot.await.map_err(|_| GONE.to_owned())?
@@ -748,7 +775,8 @@ impl Inner {
         };
         match name {
             "Page.screencastFrame" => {
-                if !self.shoots.load(Ordering::Relaxed) {
+                let drawn = v["metadata"]["timestamp"].as_f64();
+                if !self.shoots.lock().unwrap().spoils(drawn) {
                     let data = v["data"].as_str().unwrap_or_default();
                     self.face.show("image/jpeg", data.into(), false);
                 }
