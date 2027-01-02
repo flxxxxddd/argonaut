@@ -66,10 +66,10 @@ async fn a_phone_is_read_and_used() {
     eprintln!("{}x{} {} bytes", shot.w, shot.h, shot.data.len());
     p.dark(true).await.unwrap();
 
-    // pictures while someone looks
+    // pictures while someone looks, and something moves
     let mut frames = face.frames();
     p.watch(true);
-    let (mut n, t) = (0, Instant::now());
+    let (mut n, mut turned, t) = (0, 0, Instant::now());
     let size = face.state().size;
     while t.elapsed() < Duration::from_secs(4) {
         if tokio::time::timeout(Duration::from_millis(100), frames.changed())
@@ -79,16 +79,29 @@ async fn a_phone_is_read_and_used() {
             n += 1;
             frames.borrow_and_update();
         }
-        if t.elapsed().as_millis() % 1000 < 20 {
+        if t.elapsed().as_millis() / 400 >= turned {
+            turned += 1;
             p.touch(argonaut_screens::Touch::Wheel {
                 x: size.w as f64 / 2.,
                 y: size.h as f64 / 2.,
                 dx: 0.,
-                dy: 120.,
+                dy: if turned % 2 == 0 { 300. } else { -300. },
             })
         }
     }
     eprintln!("{n} pictures in {:?}", t.elapsed());
+    // the agent taps while a person scrolls
+    let (a, b) = tokio::join!(
+        p.scroll(None, 0., 200.),
+        p.tap(argonaut_screens::At { x: 200., y: 30. }, 1, Duration::ZERO)
+    );
+    a.and(b).unwrap();
+    let wrong: Vec<_> = face
+        .rows(0)
+        .into_iter()
+        .filter(|r| r.kind == "warn")
+        .collect();
+    assert!(wrong.is_empty(), "{wrong:?}");
     p.watch(false);
     p.button("home").await.unwrap();
     p.dark(false).await.unwrap();

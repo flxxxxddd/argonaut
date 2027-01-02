@@ -2,17 +2,30 @@
 use std::{
     path::{Path, PathBuf},
     process::Stdio,
+    sync::{
+        Mutex,
+        atomic::{AtomicBool, AtomicU64, Ordering::Relaxed},
+    },
     time::{Duration, Instant},
 };
 
+use base64::{Engine, engine::general_purpose::STANDARD};
+use tokio::{
+    io::{AsyncBufReadExt, AsyncWriteExt, BufReader},
+    process::{Child, ChildStdin, ChildStdout, Command},
+    sync::{Notify, watch},
+};
+
 use super::{Device, Kind, Node, SOON, Tools, run, words};
-use crate::{Area, At, keys::Key, picture::Picture};
+use crate::{Area, At, face::Face, keys::Key, picture::Picture};
 
 pub(super) struct Droid {
     adb: PathBuf,
     id: String,
     dots: f64,
     started: bool,
+    /// it can take its pictures as jpeg, which needs a fifth of the time
+    quick: AtomicBool,
 }
 /// The emulators that are off have a name only; once they run they have a door.
 const OFF: &str = "avd:";
@@ -109,7 +122,7 @@ impl Droid {
                 .ok_or("the emulator of Android is not here")?;
             let was = ready(&words(run(&adb, ["devices", "-l"], &[], SOON).await?));
             // it stays when we go: its start takes long, and its window is the one of the person
-            tokio::process::Command::new(e)
+            Command::new(e)
                 .args(["-avd", avd, "-no-window", "-no-audio", "-no-boot-anim"])
                 .stdin(Stdio::null())
                 .stdout(Stdio::null())
@@ -143,6 +156,7 @@ impl Droid {
             id,
             dots: 1.,
             started: !d.on,
+            quick: AtomicBool::new(true),
         };
         // `Physical density: 420`, and the one a person has chosen comes after it
         let said = words(me.shell("wm density").await?);
@@ -166,8 +180,89 @@ impl Droid {
         (n * self.dots).round() as i64
     }
     pub async fn see(&self) -> Result<Picture, String> {
+        if self.quick.load(Relaxed) {
+            let raw = self.ask(&["exec-out", "screencap", "-j"]).await;
+            match raw.ok().filter(|r| r.starts_with(JPEG)) {
+                Some(raw) => return super::light(raw, self.dots).await,
+                None => self.quick.store(false, Relaxed),
+            }
+        }
         let raw = self.ask(&["exec-out", "screencap", "-p"]).await?;
         super::light(raw, self.dots).await
+    }
+    /// Its pictures, until nobody looks: many while something moves there, few when it rests. False: it can not.
+    pub async fn stream(
+        &self,
+        face: &Face,
+        eyes: &mut watch::Receiver<bool>,
+        stirred: &Notify,
+    ) -> bool {
+        if !self.quick.load(Relaxed) {
+            return false;
+        }
+        let film = Film {
+            face,
+            stirred,
+            turn: AtomicU64::new(0),
+            last: Mutex::default(),
+            still: watch::channel(0).0,
+        };
+        // when one of them ends the phone is gone, or it can not take such pictures
+        let left = tokio::select! {
+            _ = self.films(&film, 0) => false,
+            _ = self.films(&film, 1) => false,
+            _ = self.films(&film, 2) => false,
+            _ = eyes.changed() => true,
+        };
+        let shown = film.last.into_inner().unwrap().turn > 0;
+        if !shown && !left {
+            self.quick.store(false, Relaxed)
+        }
+        shown || left
+    }
+    /// One of those that take the pictures. Only the first goes on when nothing moves.
+    async fn films(&self, film: &Film<'_>, nth: usize) {
+        let Some(mut camera) = Camera::new(&self.adb, &self.id) else {
+            return;
+        };
+        let mut still = film.still.subscribe();
+        loop {
+            if nth > 0 {
+                if still.wait_for(|n| *n < 6).await.is_err() {
+                    return;
+                }
+            } else {
+                let n = *still.borrow_and_update();
+                if n >= 6 {
+                    let pause = Duration::from_millis(if n < 30 { 150 } else { 450 });
+                    tokio::select! {
+                        _ = tokio::time::sleep(pause) => {}
+                        _ = film.stirred.notified() => { film.still.send_replace(0); }
+                    }
+                }
+            }
+            let turn = 1 + film.turn.fetch_add(1, Relaxed);
+            let Some(raw) = camera.shoot().await else {
+                return;
+            };
+            let Ok(p) = super::light(raw, self.dots).await else {
+                return;
+            };
+            let now = p.print();
+            let mut last = film.last.lock().unwrap();
+            // one that was begun later has come first
+            if turn < last.turn {
+                continue;
+            }
+            last.turn = turn;
+            if last.print == now {
+                film.still.send_modify(|n| *n += 1);
+                continue;
+            }
+            last.print = now;
+            film.still.send_replace(0);
+            film.face.show(p.kind, STANDARD.encode(&p.data), true)
+        }
     }
     pub async fn nodes(&self) -> Result<Vec<Node>, String> {
         // some can not write to where it is read from, and need a file between
@@ -321,8 +416,12 @@ impl Droid {
         if app.contains('/') {
             return self.started(&format!("am start -n {app}")).await;
         }
+        // `monkey`, which one reads of everywhere, fails on a phone that has no keys
         self.started(&format!(
-            "am force-stop {app}; monkey -p {app} -c android.intent.category.LAUNCHER 1"
+            "a=$(cmd package resolve-activity --brief -a android.intent.action.MAIN \
+             -c android.intent.category.LAUNCHER {app} | tail -n 1); \
+             case \"$a\" in */*) am force-stop {app}; am start -W -n \"$a\";; \
+             *) echo Error: {app} is no program that can be started;; esac"
         ))
         .await
     }
@@ -402,6 +501,55 @@ impl Droid {
         }
     }
 }
+const JPEG: &[u8] = &[0xff, 0xd8];
+/// What those that take the pictures know of each other.
+struct Film<'a> {
+    face: &'a Face,
+    stirred: &'a Notify,
+    /// how many were begun
+    turn: AtomicU64,
+    last: Mutex<Last>,
+    /// how many were the same as the one before
+    still: watch::Sender<u32>,
+}
+#[derive(Default)]
+struct Last {
+    turn: u64,
+    print: u64,
+}
+/// A shell on the phone that stays open and takes a picture for every line it reads: to begin a new one for each takes as
+/// long as the picture.
+struct Camera {
+    _shell: Child,
+    ask: ChildStdin,
+    says: BufReader<ChildStdout>,
+}
+impl Camera {
+    fn new(adb: &Path, id: &str) -> Option<Self> {
+        let line = "while read x; do screencap -j 2>/dev/null | base64 -w0; echo; done";
+        let mut shell = Command::new(adb)
+            .args(["-s", id, "shell", "-T", line])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .kill_on_drop(true)
+            .spawn()
+            .ok()?;
+        Some(Self {
+            ask: shell.stdin.take()?,
+            says: BufReader::with_capacity(1 << 18, shell.stdout.take()?),
+            _shell: shell,
+        })
+    }
+    async fn shoot(&mut self) -> Option<Vec<u8>> {
+        self.ask.write_all(b"\n").await.ok()?;
+        let mut line = String::new();
+        let read = self.says.read_line(&mut line);
+        tokio::time::timeout(SOON, read).await.ok()?.ok()?;
+        let raw = STANDARD.decode(line.trim()).ok()?;
+        raw.starts_with(JPEG).then_some(raw)
+    }
+}
 /// For the shell of the phone.
 fn quoted(text: &str) -> String {
     format!("'{}'", text.replace('\'', "'\\''"))
@@ -434,7 +582,48 @@ fn nodes(xml: &str, dots: f64) -> Vec<Node> {
             deep += told as usize
         }
     }
-    out
+    rows(out)
+}
+/// What can be tapped has no words here, they stand in it. So it takes them over, and so does a switch those of its row.
+fn rows(mut all: Vec<Node>) -> Vec<Node> {
+    let mut gone = vec![false; all.len()];
+    for i in 0..all.len() {
+        if !all[i].name.is_empty() || !all[i].acts() || all[i].role == "textbox" {
+            continue;
+        }
+        let deep = all[i].deep;
+        let end = (i + 1..all.len())
+            .find(|&k| all[k].deep <= deep)
+            .unwrap_or(all.len());
+        let mut words = vec![];
+        let mut inner = usize::MAX;
+        for k in i + 1..end {
+            if all[k].deep <= inner {
+                inner = usize::MAX
+            }
+            if inner != usize::MAX {
+                continue;
+            }
+            if all[k].acts() {
+                inner = all[k].deep;
+                continue;
+            }
+            if !all[k].name.is_empty() && words.len() < 4 {
+                words.push(all[k].name.clone());
+                gone[k] = true
+            }
+        }
+        for n in &mut all[i + 1..end] {
+            if n.name.is_empty() && n.role == "switch" && !words.is_empty() {
+                n.name = words[0].clone()
+            }
+        }
+        gone[i] = words.is_empty() && all[i].id.is_empty() && all[i].states.is_empty();
+        all[i].name = words.join(" · ")
+    }
+    let mut gone = gone.into_iter();
+    all.retain(|_| !gone.next().unwrap_or_default());
+    all
 }
 fn node(tag: &str, dots: f64, deep: usize) -> Option<Node> {
     let get = |k: &str| {
@@ -462,10 +651,7 @@ fn node(tag: &str, dots: f64, deep: usize) -> Option<Node> {
     };
     let id = get("resource-id").unwrap_or_default();
     let id = id.rsplit('/').next().unwrap_or_default().to_owned();
-    if text.is_empty()
-        && said.is_empty()
-        && (role == "text" || role == "image" || id.is_empty() && role != "textbox")
-    {
+    if text.is_empty() && said.is_empty() && matches!(role, "text" | "image") {
         return None;
     }
     let mut states = vec![];
@@ -536,6 +722,42 @@ mod tests {
         assert_eq!(
             (all[2].deep, all[2].states.as_slice()),
             (1, &["on", "disabled"][..])
+        );
+    }
+    #[test]
+    fn a_row_takes_its_words() {
+        let n = |role: &str, name: &str, deep| Node {
+            role: role.into(),
+            name: name.into(),
+            deep,
+            ..Default::default()
+        };
+        let all = rows(vec![
+            n("clickable", "", 0),
+            n("text", "Wi-Fi", 1),
+            n("text", "Off", 1),
+            Node {
+                states: vec!["off"],
+                ..n("switch", "", 1)
+            },
+            n("clickable", "", 0),
+            n("button", "Pay", 1),
+            n("text", "All", 2),
+            n("textbox", "", 0),
+        ]);
+        let told: Vec<_> = all
+            .iter()
+            .map(|n| (n.role.as_str(), n.name.as_str()))
+            .collect();
+        assert_eq!(
+            told,
+            [
+                ("clickable", "Wi-Fi · Off"),
+                ("switch", "Wi-Fi"),
+                ("button", "Pay"),
+                ("text", "All"),
+                ("textbox", "")
+            ]
         );
     }
     #[test]

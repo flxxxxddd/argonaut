@@ -4,7 +4,7 @@ use std::{
     path::{Path, PathBuf},
     process::Stdio,
     sync::Mutex,
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use base64::{Engine, engine::general_purpose::STANDARD};
@@ -35,6 +35,8 @@ pub(super) struct Apple {
     size: Mutex<(f64, f64)>,
     /// it was off, so it goes off again when nobody needs it
     started: bool,
+    /// one finger at a time
+    turn: tokio::sync::Mutex<()>,
 }
 
 pub(super) async fn list(t: &Tools) -> Vec<Device> {
@@ -84,6 +86,7 @@ impl Apple {
             dots: 3.,
             size: Mutex::new((390., 844.)),
             started: !d.on,
+            turn: Default::default(),
         };
         // the tree says how large the screen is in points, and the picture how many dots it has
         let shot = me.raw().await?;
@@ -105,6 +108,22 @@ impl Apple {
     async fn hand(&self, args: &[String]) -> Result<Vec<u8>, String> {
         let id = ["--udid".to_owned(), self.id.clone()];
         run(self.axe()?, args.iter().chain(&id), &[], SOON).await
+    }
+    /// AXe does one thing at a time to a phone and refuses the next: a person scrolls while the agent taps, or another chat
+    /// has the same phone. So each waits for its turn.
+    async fn touch(&self, args: &[String], typed: &str) -> Result<(), String> {
+        let id = ["--udid".to_owned(), self.id.clone()];
+        let args: Vec<&str> = args.iter().chain(&id).map(String::as_str).collect();
+        let _turn = self.turn.lock().await;
+        let end = Instant::now() + Duration::from_secs(8);
+        loop {
+            match feed(self.axe()?, &args, typed).await {
+                Err(e) if e.contains("Another AXe command") && Instant::now() < end => {
+                    tokio::time::sleep(Duration::from_millis(60)).await
+                }
+                done => return done,
+            }
+        }
     }
     async fn simctl(&self, args: &[&str]) -> Result<Vec<u8>, String> {
         let first = ["simctl", args[0], &self.id];
@@ -185,7 +204,7 @@ impl Apple {
                 format!("{:.2}", hold.as_secs_f64().min(10.)),
             ])
         }
-        self.hand(&args).await.map(drop)
+        self.touch(&args, "").await
     }
     pub async fn drag(&self, a: At, b: At, took: Duration, _hold: Duration) -> Result<(), String> {
         let mut args = vec!["swipe".to_owned()];
@@ -198,7 +217,7 @@ impl Apple {
         ] {
             args.push(format!("{k}={v:.2}"))
         }
-        self.hand(&args).await.map(drop)
+        self.touch(&args, "").await
     }
     pub async fn key(&self, key: &Key) -> Result<(), String> {
         let code = key
@@ -225,13 +244,12 @@ impl Apple {
                 code.to_string(),
             ],
         };
-        self.hand(&args).await.map(drop)
+        self.touch(&args, "").await
     }
     pub async fn text(&self, text: &str) -> Result<(), String> {
         let typed = text.bytes().all(|b| (32..127).contains(&b) || b == b'\n');
         if typed && text.len() < 200 {
-            let axe = self.axe()?;
-            return feed(axe, &["type", "--stdin", "--udid", &self.id], text).await;
+            return self.touch(&["type".into(), "--stdin".into()], text).await;
         }
         // letters that the keys of its board do not have
         feed(&self.xcrun, &["simctl", "pbcopy", &self.id], text).await?;
@@ -261,7 +279,7 @@ impl Apple {
             "lock" => "lock",
             "siri" => "siri",
             "left" | "right" => {
-                return self.hand(&["rotate".into(), name.into()]).await.map(drop);
+                return self.touch(&["rotate".into(), name.into()], "").await;
             }
             _ => {
                 return Err(format!(
@@ -269,7 +287,7 @@ impl Apple {
                 ));
             }
         };
-        self.hand(&["button".into(), name.into()]).await.map(drop)
+        self.touch(&["button".into(), name.into()], "").await
     }
     pub async fn visit(&self, url: &str) -> Result<(), String> {
         self.simctl(&["openurl", url]).await.map(drop)

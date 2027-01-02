@@ -5,7 +5,7 @@ mod droid;
 mod x86;
 
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     ffi::OsStr,
     path::{Path, PathBuf},
     process::Stdio,
@@ -468,6 +468,43 @@ impl Phone {
         }
     }
 }
+/// A list tells its rows a second time, and a row is a button with a button of the same words in it, with a text of the
+/// same words in that. Each is told once, and the arrow at the end of a row not at all.
+fn once(nodes: Vec<Node>) -> Vec<Node> {
+    let mut seen = HashSet::new();
+    let mut out: Vec<Node> = vec![];
+    // what stands around: how deep it was, and which one of those that are told it is
+    let mut around: Vec<(usize, Option<usize>)> = vec![];
+    for mut n in nodes {
+        while around.last().is_some_and(|a| a.0 >= n.deep) {
+            around.pop();
+        }
+        let over = around.last().and_then(|a| a.1);
+        let a = n.area;
+        let at = [a.x, a.y, a.w, a.h].map(|v| v.round() as i64);
+        let again = !seen.insert((
+            n.role.clone(),
+            n.name.clone(),
+            n.value.clone(),
+            n.id.clone(),
+            at,
+        ));
+        let echo = over.map(|i| &out[i]).is_some_and(|o| {
+            let same = !n.name.is_empty() && n.name == o.name && n.value.is_empty();
+            let arrow = [&n.name, &n.id].iter().any(|t| t.starts_with("chevron"));
+            o.acts() && (same && n.states == o.states || same && !n.acts() || arrow)
+        });
+        let deep = n.deep;
+        if again || echo {
+            around.push((deep, over));
+            continue;
+        }
+        n.deep = over.map_or(0, |i| out[i].deep + 1);
+        around.push((deep, Some(out.len())));
+        out.push(n)
+    }
+    out
+}
 fn smallest(nodes: &[Node], at: At) -> Option<&Node> {
     nodes
         .iter()
@@ -526,7 +563,7 @@ impl Inner {
         let (mut above, mut below) = (0, 0);
         let mut names = self.names.lock().unwrap();
         let mut count: HashMap<String, usize> = HashMap::new();
-        for n in nodes {
+        for n in once(nodes) {
             let a = n.area;
             let acts = n.acts();
             // a name belongs to a thing wherever it stands now
@@ -621,9 +658,12 @@ async fn frames(me: std::sync::Weak<Inner>, mut eyes: tokio::sync::watch::Receiv
         }
         let Some(me) = me.upgrade() else { return };
         // one that sends its pictures by itself is listened to until nobody looks any more
-        if let Kit::Apple(k) = &me.kit
-            && k.stream(&me.face, &mut eyes).await
-        {
+        let came = match &me.kit {
+            Kit::Apple(k) => k.stream(&me.face, &mut eyes).await,
+            Kit::Droid(k) => k.stream(&me.face, &mut eyes, &me.stirred).await,
+            Kit::X86(_) => false,
+        };
+        if came {
             continue;
         }
         match me.see().await {
@@ -755,4 +795,41 @@ pub(crate) fn tempdir() -> Result<Dir, String> {
     let at = base.join(format!("argonaut-screen-{}-{n}", std::process::id()));
     let made = std::fs::DirBuilder::new().mode(0o700).create(&at);
     made.map(|_| Dir(at)).map_err(|e| e.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn a_row_is_told_once() {
+        let row = |role: &str, name: &str, x: f64, w: f64, deep| Node {
+            role: role.into(),
+            name: name.into(),
+            area: Area {
+                x,
+                y: 9.,
+                w,
+                h: 50.,
+            },
+            deep,
+            ..Default::default()
+        };
+        let list = [
+            row("button", "Fonts", 16., 358., 0),
+            row("button", "Fonts", 30., 85., 1),
+            row("text", "Fonts", 30., 85., 2),
+            row("text", "Three of them", 120., 85., 2),
+            row("button", "chevron", 348., 10., 1),
+        ];
+        // and all of it a second time
+        let told = once([list.clone(), list].concat());
+        let told: Vec<_> = told.iter().map(|n| (n.name.as_str(), n.deep)).collect();
+        assert_eq!(told, [("Fonts", 0), ("Three of them", 1)]);
+        // two that only look alike are two
+        let two = vec![
+            row("button", "Delete", 16., 50., 0),
+            row("button", "Delete", 90., 50., 0),
+        ];
+        assert_eq!(once(two.clone()), two);
+    }
 }
