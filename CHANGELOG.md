@@ -13,6 +13,8 @@ The format is that of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), 
 
 ### Fixed
 
+- The list of chats stands evenly: its buttons end where the search ends, the line beside it is as far away as the edge of
+  the window, and on a Mac "new chat" fits into its button.
 - The end of a short line in a diagram goes to the nearest box and no longer to its own label.
 
 ## [0.3.0] - 2027-01-02

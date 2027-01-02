@@ -18,6 +18,7 @@ use crate::{
     column::Column,
     film::Film,
     floor::Floor,
+    frame::LIGHTS,
     host::Host,
     large::Large,
     palette::Palette,
@@ -36,8 +37,10 @@ use crate::{
 // ── how the room is shared, in the lengths of `u` ──
 /// the panel and the gap before it
 const BESIDE: f32 = 392.;
-/// the list of chats and the gap after it
-pub const LISTING: f32 = 262.;
+/// the list of chats. On a Mac the buttons of the window stand in its first row
+pub const LIST: f32 = if LIGHTS > 0. { 272. } else { 246. };
+/// the list, the line beside it, as far from it as the edge of the window on the other side, and the gap after the line
+pub const LISTING: f32 = LIST + EDGE + 8.;
 /// round about everything
 pub const EDGE: f32 = 18.;
 pub const TOP: f32 = 14.;
@@ -1441,7 +1444,7 @@ impl Render for Page {
                     div()
                         .absolute()
                         .left(u(inset - LISTING))
-                        .w(u(246.))
+                        .w(u(LIST))
                         .h_full()
                         .child(self.chats.clone()),
                 )

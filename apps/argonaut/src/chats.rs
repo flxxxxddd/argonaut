@@ -17,7 +17,7 @@ use gpui::{prelude::*, *};
 use crate::{
     frame::LIGHTS,
     host::Host,
-    page::Page,
+    page::{LIST, Page},
     renew::{News, VERSION, page},
     time,
 };
@@ -545,7 +545,7 @@ impl Chats {
                             .on_click(move |_, _, cx| renew.update(cx, |r, cx| r.hide(cx))),
                     ),
             )
-            .child(act.high(34.).wide(224.));
+            .child(act.high(34.).wide(LIST - 24.));
         let card = div().w_full().pt(u(8.)).child(card);
         Some(unfold("news", part, card).into_any_element())
     }
@@ -582,7 +582,8 @@ impl Render for Chats {
                 .child(
                     btn("fresh")
                         .high(40.)
-                        .wide(152. - LIGHTS)
+                        // what the two others and the gaps leave of the row
+                        .wide(LIST - LIGHTS - 96.)
                         .base(l.card)
                         .icon("plus", 18.)
                         .text("new chat")
