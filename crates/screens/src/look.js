@@ -259,6 +259,14 @@
         const el = deepest(x, y);
         return el && { area: area(el), name: called(el) };
     };
+    // what is touched at a place, as it is told in a look
+    const named = (x, y) => {
+        for (let el = deepest(x, y); el; el = el.parentElement || el.getRootNode().host) {
+            const kind = role(el), called = ACTS.has(kind) && name(el, kind);
+            if (ACTS.has(kind)) return kind + (called ? " " + JSON.stringify(called) : "");
+        }
+        return "";
+    };
     const scroll = (id, dx, dy) => {
         let el = id ? find(id) : null;
         for (; el; el = el.parentElement) {
@@ -269,5 +277,5 @@
         it.scrollBy({ left: dx, top: dy, behavior: "instant" });
         return { y: Math.round(it.scrollTop), most: it.scrollHeight - it.clientHeight };
     };
-    globalThis.__look = { look, spot, focus, choose, quiet, waits, under, scroll, area: id => { const el = find(id); return el && area(el) }, place: () => ({ x: scrollX, y: scrollY, w: document.documentElement.scrollWidth, h: document.documentElement.scrollHeight, title: document.title, ready: document.readyState }) };
+    globalThis.__look = { look, spot, focus, choose, quiet, waits, under, named, scroll, area: id => { const el = find(id); return el && area(el) }, place: () => ({ x: scrollX, y: scrollY, w: document.documentElement.scrollWidth, h: document.documentElement.scrollHeight, title: document.title, ready: document.readyState }) };
 })()

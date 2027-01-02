@@ -203,6 +203,7 @@ fn a_window_has_its_hands_in_it() {
     assert!(s(&picked["text"]).contains("Shop"), "{picked}");
     assert!(PathBuf::from(s(&picked["path"])).is_file());
     act(&mut h, json!({"act":"record"}));
+    while h.wait("screen")["film"] != true {}
     for c in [
         json!({"act":"touch","touch":"down","x":130,"y":92,"count":1}),
         json!({"act":"touch","touch":"up","x":130,"y":92,"count":1}),
@@ -216,6 +217,7 @@ fn a_window_has_its_hands_in_it() {
     }
     let film = h.wait("screen-film");
     assert!(s(&film["words"]).contains("type \"Bob\""), "{film}");
+    assert!(s(&film["words"]).contains("tap textbox"), "{film}");
     act(&mut h, json!({"act":"replay"}));
     let note = h.wait_long("screen-note", 30);
     assert_eq!(note["good"], true, "{note}");
@@ -335,8 +337,17 @@ fn a_server_runs_behind_the_fence_and_goes_with_its_page() {
     let port = port();
     // it writes beside the project as well, which it can not behind the fence
     let out = t.server.root.path().join("outside");
+    // `python3 -m http.server` asks the network for its own name first, which takes long on some computers
+    let server = format!(
+        "import http.server as h, socketserver as s\n\
+         s.ThreadingTCPServer.allow_reuse_address = s.ThreadingTCPServer.daemon_threads = True\n\
+         at = s.ThreadingTCPServer(('127.0.0.1', {port}), h.SimpleHTTPRequestHandler)\n\
+         print('http://127.0.0.1:{port}/')\n\
+         at.serve_forever()\n"
+    );
+    fs::write(t.here.join("serve.py"), server).unwrap();
     let line = format!(
-        "sh -c 'echo no > {}; echo yes > inside; exec python3 -u -m http.server --bind 127.0.0.1 {port}'",
+        "sh -c 'echo no > {}; echo yes > inside; exec python3 -u serve.py'",
         out.display()
     );
     let fenced = argonaut_engine::fence::missing().is_none();

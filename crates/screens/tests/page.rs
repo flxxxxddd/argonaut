@@ -20,12 +20,13 @@ struct Stand {
     _dir: tempfile::TempDir,
 }
 async fn stand() -> Option<Stand> {
-    // `ARGONAUT_TEST_OBSCURA` is a folder with Obscura in it
+    // `ARGONAUT_TEST_OBSCURA` is a folder with Obscura in it, and `ARGONAUT_TEST_BROWSER` is the name of another
     let own = std::env::var_os("ARGONAUT_TEST_OBSCURA");
     let here = browser::all(Path::new(own.as_deref().unwrap_or("/none".as_ref())));
     let found = here
         .into_iter()
-        .find(|b| (b.id == "obscura") == own.is_some());
+        .filter(|b| (b.id == "obscura") == own.is_some())
+        .find(|b| std::env::var("ARGONAUT_TEST_BROWSER").map_or(true, |id| b.id == id));
     let Some(found) = found else {
         eprintln!("there is no browser here, so nothing was tested");
         return None;
@@ -328,10 +329,11 @@ async fn pictures_taken_at_once_are_all_right() {
     p.watch(Some((1280, 800))).await;
     let seen = tokio::spawn(async move {
         let mut all = vec![];
-        // the last one of a page that rests is the sharp one
-        while let Ok(Ok(())) = tokio::time::timeout(Duration::from_secs(2), frames.changed()).await
-        {
-            all.push(frames.borrow_and_update().clone().unwrap())
+        // none is shown while the others are taken, and the last one of a page that rests is the sharp one
+        let mut most = Duration::from_secs(30);
+        while let Ok(Ok(())) = tokio::time::timeout(most, frames.changed()).await {
+            all.push(frames.borrow_and_update().clone().unwrap());
+            most = Duration::from_secs(2)
         }
         all
     });

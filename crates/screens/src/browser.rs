@@ -168,9 +168,29 @@ impl Browser {
             name: found.name.clone(),
             child: Mutex::new(Some(child)),
         };
-        me.greet()
-            .await
-            .map_err(|e| format!("{} does not start: {e}", found.name))
+        let me = me.greet().await;
+        let me = me.map_err(|e| format!("{} does not start: {e}", found.name))?;
+        if cfg!(not(target_os = "linux")) && found.id == "helium" {
+            me.hushes().await
+        }
+        Ok(me)
+    }
+    /// What `calm` has written counts on Linux only: elsewhere such a setting has to be signed by the browser. So the
+    /// blocker is closed there as soon as it is up, before there is a page.
+    async fn hushes(&self) {
+        for _ in 0..60 {
+            let with = json!({"filter":[{"type":"background_page"}]});
+            let all = self.wire.ask("", "Target.getTargets", with).await;
+            let all = all.unwrap_or_default();
+            let mut all = all["targetInfos"].as_array().into_iter().flatten();
+            let it = all.find(|t| t["url"].as_str().is_some_and(|u| u.contains(BLOCKER)));
+            if let Some(it) = it {
+                let with = json!({"targetId":it["targetId"]});
+                self.wire.ask("", "Target.closeTarget", with).await.ok();
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(40)).await
+        }
     }
     async fn greet(self) -> Result<Arc<Self>, String> {
         self.wire.ask("", "Browser.getVersion", json!({})).await?;
@@ -261,12 +281,13 @@ impl Browser {
         }
     }
 }
+const BLOCKER: &str = "blockjmkbacgjkknlgpkjjiijinjdanf";
 /// Helium brings a blocker of its own, which would load a page for a second time when it has woken up, and hide parts
 /// of it. In this folder it is switched off.
 fn calm(profile: &Path) {
     let file = profile.join("Default/Preferences");
     if !file.exists() {
-        let off = json!({"extensions":{"settings":{"blockjmkbacgjkknlgpkjjiijinjdanf":{"disable_reasons":[1],"state":0}}}});
+        let off = json!({"extensions":{"settings":{BLOCKER:{"disable_reasons":[1],"state":0}}}});
         std::fs::create_dir_all(profile.join("Default")).ok();
         std::fs::write(file, off.to_string()).ok();
     }

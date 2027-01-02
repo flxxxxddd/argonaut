@@ -1,7 +1,7 @@
 //! What was done to a screen, step by step, to do it again; and a video of it.
 use super::*;
 use base64::{Engine, engine::general_purpose::STANDARD};
-use std::{io::Write, process::Stdio};
+use std::{collections::BTreeMap, io::Write, process::Stdio};
 
 /// One thing that was done.
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize, PartialEq)]
@@ -43,6 +43,7 @@ const STEPS: usize = 2000;
 pub struct Film {
     began: Instant,
     steps: Vec<(u64, Done)>,
+    names: BTreeMap<usize, String>,
     from: String,
     video: Option<(
         PathBuf,
@@ -62,12 +63,24 @@ impl Film {
             self.steps.push((at, d))
         }
     }
+    /// Which film it is, and the step that it has now.
+    pub(super) fn last(&self) -> (Instant, usize) {
+        (self.began, self.steps.len().saturating_sub(1))
+    }
+    pub(super) fn name(&mut self, began: Instant, nth: usize, name: String) {
+        if began == self.began && !name.is_empty() {
+            self.names.insert(nth, name);
+        }
+    }
 }
 /// A film that is over: how to do it again, and the video when there is one.
 #[derive(Clone, serde::Serialize, serde::Deserialize, Default)]
 pub struct Shown {
     pub from: String,
     pub steps: Vec<(u64, Done)>,
+    /// what was touched, by the number of the step
+    #[serde(default)]
+    pub names: BTreeMap<usize, String>,
     #[serde(default)]
     pub video: Option<PathBuf>,
     pub seconds: f64,
@@ -89,6 +102,7 @@ impl Screens {
         *o.film.lock().unwrap() = Some(Film {
             began: Instant::now(),
             steps: vec![],
+            names: BTreeMap::new(),
             from: o.face.state().place,
             video: video.map(|v| (to, v, end)),
         });
@@ -102,6 +116,7 @@ impl Screens {
         let mut shown = Shown {
             from: film.from,
             steps: film.steps,
+            names: film.names,
             video: None,
             seconds,
         };
@@ -135,8 +150,8 @@ impl Screens {
             p.go(&film.from).await?
         }
         let (n, mut i) = (film.count(), 0);
-        for (_, step) in &film.steps {
-            i += !matches!(step, Done::Touch(Touch::Up { .. })) as usize;
+        for (nth, (_, step)) in film.steps.iter().enumerate() {
+            i += film.begins(nth) as usize;
             let told = |e: String| format!("step {i} of {n} ({}): {e}", step.words());
             self.does(o, step).await.map_err(told)?
         }
@@ -242,16 +257,24 @@ impl Done {
     }
 }
 impl Shown {
-    /// How many steps a person would count: a finger that goes down and up is one of them.
+    /// How many steps a person would count: a finger that goes down and up is one of them, and so is a wheel however far
+    /// it turns.
     pub fn count(&self) -> usize {
-        let ends = |d: &Done| matches!(d, Done::Touch(Touch::Up { .. }));
-        self.steps.iter().filter(|s| !ends(&s.1)).count()
+        (0..self.steps.len()).filter(|i| self.begins(*i)).count()
+    }
+    fn begins(&self, nth: usize) -> bool {
+        let wheel = |i: usize| matches!(self.steps[i].1, Done::Touch(Touch::Wheel { .. }));
+        match &self.steps[nth].1 {
+            Done::Touch(Touch::Up { .. }) => false,
+            _ => !(nth > 0 && wheel(nth) && wheel(nth - 1)),
+        }
     }
     /// For whoever reads what was done.
     pub fn words(&self) -> String {
-        let mut out = vec![];
+        let mut out: Vec<String> = vec![];
         let mut down: Option<(f64, f64)> = None;
-        for (at, d) in &self.steps {
+        let mut rolled = 0.;
+        for (nth, (at, d)) in self.steps.iter().enumerate() {
             // a press and its end at one place are a tap
             let words = match d {
                 Done::Touch(Touch::Down { x, y, .. }) => {
@@ -262,8 +285,21 @@ impl Shown {
                     Some((a, b)) if (a - x).hypot(b - y) > 7. => {
                         format!("drag from {a:.0},{b:.0} to {x:.0},{y:.0}")
                     }
-                    _ => format!("tap at {x:.0},{y:.0}"),
+                    // its name came when the finger went down
+                    _ => match nth.checked_sub(1).and_then(|n| self.names.get(&n)) {
+                        Some(name) => format!("tap {name}"),
+                        None => format!("tap at {x:.0},{y:.0}"),
+                    },
                 },
+                Done::Touch(Touch::Wheel { dy, .. }) => {
+                    if self.begins(nth) {
+                        rolled = 0.
+                    } else {
+                        out.pop();
+                    }
+                    rolled += dy;
+                    format!("roll by {rolled:.0}")
+                }
                 d => d.words(),
             };
             out.push(format!("{:>5.1} s  {words}", *at as f64 / 1000.))
@@ -373,9 +409,16 @@ mod tests {
                 right: false,
             })
         };
+        let roll = Touch::Wheel {
+            x: 1.,
+            y: 1.,
+            dx: 0.,
+            dy: 30.,
+        };
         let mut f = Film {
             began: Instant::now(),
             steps: vec![],
+            names: BTreeMap::new(),
             from: String::new(),
             video: None,
         };
@@ -387,14 +430,21 @@ mod tests {
             Done::Text("a".into()),
             Done::Text("b".into()),
             Done::Key("enter".into()),
+            Done::Touch(roll),
+            Done::Touch(roll),
+            d(5., 5.),
         ] {
             f.note(s)
         }
+        let (began, nth) = f.last();
+        f.name(began, nth, "button \"Pay\"".into());
+        f.note(u(5., 5.));
         let shown = Shown {
             steps: f.steps,
+            names: f.names,
             ..Default::default()
         };
-        assert_eq!(shown.count(), 4);
+        assert_eq!(shown.count(), 6);
         let words: Vec<String> = shown
             .words()
             .lines()
@@ -406,7 +456,9 @@ mod tests {
                 "tap at 2,2",
                 "drag from 1,2 to 90,2",
                 "type \"ab\"",
-                "key enter"
+                "key enter",
+                "roll by 60",
+                "tap button \"Pay\""
             ]
         );
         let back: Shown = serde_json::from_str(&serde_json::to_string(&shown).unwrap()).unwrap();

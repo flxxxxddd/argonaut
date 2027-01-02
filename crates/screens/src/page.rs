@@ -119,6 +119,8 @@ impl Page {
         }
         // these are missing in some, and nothing hangs on them
         inner.tell("Log.enable", json!({}));
+        // it would be dark with the system, and the button that turns it says light
+        inner.tell("Emulation.setEmulatedMedia", face_of(false));
         inner.tell(
             "Page.setInterceptFileChooserDialog",
             json!({"enabled":true}),
@@ -318,8 +320,7 @@ impl Page {
     }
     /// The page is asked for its dark face, or for its light one.
     pub async fn dark(&self, on: bool) -> Result<(), String> {
-        let word = if on { "dark" } else { "light" };
-        let with = json!({"features":[{"name":"prefers-color-scheme","value":word}]});
+        let with = face_of(on);
         self.me.ask("Emulation.setEmulatedMedia", with).await?;
         self.me.face.set(|s| s.dark = on);
         self.me.stir();
@@ -496,6 +497,13 @@ impl Page {
         let area = serde_json::from_value(said["area"].clone()).ok()?;
         Some((area, said["name"].as_str()?.into()))
     }
+    /// What is touched at a place, with its words: `button "Pay"`. Empty: nothing that can be.
+    pub async fn named(&self, at: At) -> String {
+        let said = self.me.js("named", json!([at.x, at.y])).await;
+        said.ok()
+            .and_then(|v| v.as_str().map(str::to_owned))
+            .unwrap_or_default()
+    }
     pub async fn pick(&self, at: At) -> Result<Picked, String> {
         let code = format!("{}({}, {})", PICK.trim(), at.x, at.y);
         let with = json!({"expression":code,"returnByValue":true});
@@ -583,6 +591,10 @@ fn plainly(code: &str) -> String {
             None => c.into(),
         },
     }
+}
+fn face_of(dark: bool) -> V {
+    let word = if dark { "dark" } else { "light" };
+    json!({"features":[{"name":"prefers-color-scheme","value":word}]})
 }
 
 /// What a browser is told of a hand.

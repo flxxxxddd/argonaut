@@ -447,13 +447,33 @@ impl Open {
 
     // ── what is done to it, by whoever ──
     /// A finger of a person.
-    pub fn touch(&self, t: Touch) -> Result<(), String> {
+    pub fn touch(self: &Arc<Self>, t: Touch) -> Result<(), String> {
         self.touched();
         if !matches!(t, Touch::Move { .. }) {
             self.noted(Done::Touch(t))
         }
+        if let Touch::Down { x, y, .. } = t {
+            self.names(At { x, y })
+        }
         self.screen()?.touch(t);
         Ok(())
+    }
+    /// A place says nothing to those who read what was done, so a page is asked what is there.
+    fn names(self: &Arc<Self>, at: At) {
+        let film = self.film.lock().unwrap();
+        let Some((began, nth)) = film.as_ref().map(Film::last) else {
+            return;
+        };
+        let me = self.clone();
+        tokio::spawn(async move {
+            let Ok(page) = me.screen().and_then(|s| s.page()) else {
+                return;
+            };
+            let name = page.named(at).await;
+            if let Some(f) = me.film.lock().unwrap().as_mut() {
+                f.name(began, nth, name)
+            }
+        });
     }
     pub async fn key(&self, key: &str) -> Result<(), String> {
         let k = Key::read(key)?;
