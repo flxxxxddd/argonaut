@@ -70,6 +70,8 @@ pub struct Terminal {
     open: bool,
     /// the row of the history that is at the top, nothing follows the end
     anchor: Option<u64>,
+    /// what the wheel has turned, less than a row
+    turned: Pixels,
     /// so many rows were seen
     seen: u64,
     /// text of several lines waits for a second yes
@@ -244,6 +246,7 @@ impl Terminal {
             ended: false,
             open: true,
             anchor: None,
+            turned: px(0.),
             seen: 0,
             held: String::new(),
             picked: None,
@@ -611,8 +614,11 @@ impl Terminal {
         self.types(held, cx)
     }
     fn wheel(&mut self, e: &ScrollEvent, high: Pixels, cx: &mut Context<Self>) {
-        let dy = e.delta.pixel_delta(high).y;
-        let up = dy > px(0.);
+        // two fingers and a soft wheel say it in small pieces, and only whole rows move
+        self.turned += e.delta.pixel_delta(high).y;
+        let rows = (self.turned / high).trunc();
+        let dy = high * rows;
+        let up = self.turned > px(0.);
         // a program that draws the whole screen has no history here, it scrolls by itself
         if let Some(s) = self.live.as_ref().filter(|s| s.alternate && !self.ended) {
             cx.stop_propagation();
@@ -622,21 +628,23 @@ impl Terminal {
                 (_, true) => "\x1bOB",
                 _ => "\x1b[B",
             };
-            let rows = (dy.abs() / high).round().clamp(1., 30.) as usize;
             if dy != px(0.) {
-                self.put(key.repeat(rows), cx)
+                self.turned -= dy;
+                self.put(key.repeat(rows.abs().min(30.) as usize), cx)
             }
             return;
         }
-        if self.ended
-            || dy == px(0.)
-            || (up && self.top() <= self.first())
-            || (!up && self.anchor.is_none())
-        {
+        if self.ended || (up && self.top() <= self.first()) || (!up && self.anchor.is_none()) {
+            // there is no more of it: the page around it moves
+            self.turned = px(0.);
             return;
         }
         cx.stop_propagation();
-        let rows = (dy.abs() / high).round().max(1.) as u64;
+        if dy == px(0.) {
+            return;
+        }
+        self.turned -= dy;
+        let rows = rows.abs() as u64;
         let to = if up {
             self.top().saturating_sub(rows)
         } else {

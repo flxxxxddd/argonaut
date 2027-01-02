@@ -8,7 +8,7 @@ use std::{
 
 use argonaut_protocol::{
     Command, Config, Event, FenceNow, Found, GitAct, Health as Row_, Idea, Line, LinkNow, Linking,
-    Quick, Recipe, RecipeAct, Recipes, Row, ServerCheck, Spending, Text, Tile, Told,
+    Quick, RaceAct, Recipe, RecipeAct, Recipes, Row, Send, ServerCheck, Spending, Text, Tile, Told,
 };
 
 use crate::{
@@ -822,6 +822,19 @@ impl Desk {
             t.lost(now)
         }
         self.follow(now)
+    }
+    /// The questions that wait and take the clipboard along, as long as nobody has read it for them.
+    pub fn clipped(&mut self) -> impl Iterator<Item = &mut Send> {
+        let sends = self.shared.out.iter_mut().filter_map(|c| match c {
+            Command::Send(s) => Some(s),
+            Command::Race {
+                act: RaceAct::Start { send, .. },
+            } => Some(send),
+            _ => None,
+        });
+        sends
+            .map(|s| &mut **s)
+            .filter(|s| s.clip.is_none() && s.with.iter().any(|w| &**w == "clipboard"))
     }
     /// The commands that wait, as lines.
     pub fn lines(&mut self) -> Vec<String> {

@@ -13,6 +13,15 @@ The format is that of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), 
 
 ### Fixed
 
+- Text from another program can be pasted again: it was put into the field and taken out of it in the same moment. The
+  window now reads the clipboard by itself, with pictures and files, and no longer needs `wl-paste` for it.
+- What is marked in an answer is copied with ctrl or ⌘ and C. On Linux the middle button puts in what was marked last, and
+  shift and insert pastes.
+- A picture of the screen also works on GNOME and KDE, and the engine finds the clipboard where there is no Wayland.
+- On Linux the window moves evenly: on a fast screen it no longer waits too long for the next picture, it is not slowed
+  down while another window has the keyboard, and a step of the mouse wheel rolls instead of jumping.
+- The suggestions of a new chat fly in once, and not again whenever one of them changes.
+- A touchpad scrolled the lines of a terminal far too fast.
 - The list of chats stands evenly: its buttons end where the search ends, the line beside it is as far away as the edge of
   the window, and on a Mac "new chat" fits into its button.
 - The end of a short line in a diagram goes to the nearest box and no longer to its own label.

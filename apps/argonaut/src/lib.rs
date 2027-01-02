@@ -4,6 +4,7 @@
 //! host and changes things only through it; what it draws is made anew for every frame.
 pub mod bring;
 pub mod chats;
+mod clip;
 pub mod column;
 pub mod composer;
 pub mod dock;

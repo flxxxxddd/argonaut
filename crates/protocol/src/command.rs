@@ -157,6 +157,9 @@ pub struct Send {
     pub files: Vec<Text>,
     /// `window`, `screenshot`, `clipboard`, `selection`…
     pub with: Vec<Text>,
+    /// What is in the clipboard, when the window has read it. Without it the engine looks by itself.
+    #[serde(skip_serializing_if = "none")]
+    pub clip: Option<String>,
     pub model: Text,
     /// files outside the project that were picked by hand, their names stand in the text
     #[serde(skip_serializing_if = "Vec::is_empty")]

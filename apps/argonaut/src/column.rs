@@ -205,7 +205,9 @@ impl Column {
 
     // ── what the engine has said ──
     fn follow(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.follow_draft(cx);
+        if self.draft_moved(cx) {
+            self.follow_draft(cx)
+        }
         let was = (self.version, self.talk(cx).map_or(0, |t| t.details.len()));
         self.follow_rows(cx);
         let now = (self.version, self.talk(cx).map_or(0, |t| t.details.len()));

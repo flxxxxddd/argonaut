@@ -519,6 +519,7 @@ impl Talk {
                 .start(now, if many.is_empty() { 6000 } else { 180_000 })
         }
         let send = Box::new(Send {
+            clip: None,
             chat: self.current.clone(),
             text: text.into(),
             files: std::mem::take(&mut self.files),

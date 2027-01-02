@@ -209,6 +209,7 @@ pub fn hold(at: Duration) {
     STATE.with_borrow_mut(|s| s.clock = Some(at))
 }
 
+#[cfg_attr(feature = "pace", track_caller)]
 fn glide<const N: usize>(
     map: fn(&mut State) -> &mut HashMap<(u64, u64), Glide<N>>,
     k: u64,
@@ -217,11 +218,18 @@ fn glide<const N: usize>(
     ms: f32,
     ease: Ease,
 ) -> [f32; N] {
+    #[cfg(feature = "pace")]
+    let at = std::panic::Location::caller();
     STATE.with_borrow_mut(|s| {
         if s.speed <= 0.01 {
             return to;
         }
         let (scope, seen, now, ms) = (s.scope, s.frame, s.now, ms * s.speed);
+        #[cfg(feature = "pace")]
+        if let Some(first) = first.filter(|f| *f != to) {
+            let new = !map(s).contains_key(&(scope, k));
+            new.then(|| eprintln!("begins: {} {k:x} {first:?} to {to:?}", at));
+        }
         let first = first.unwrap_or(to);
         let g = map(s).entry((scope, k)).or_insert(Glide {
             from: first,
@@ -254,6 +262,7 @@ pub fn go(k: u64, to: f32, ms: f32, ease: Ease) -> f32 {
     glide(|s| &mut s.one, k, None, [to], ms, ease)[0]
 }
 /// the same, but it begins at `first`
+#[cfg_attr(feature = "pace", track_caller)]
 pub fn go_from(k: u64, first: f32, to: f32, ms: f32, ease: Ease) -> f32 {
     glide(|s| &mut s.one, k, Some([first]), [to], ms, ease)[0]
 }
@@ -262,9 +271,18 @@ pub fn turn(k: u64, on: bool, ms: f32, ease: Ease) -> f32 {
     go(k, on as u8 as f32, ms, ease)
 }
 /// it opens in one way and closes in another
+#[cfg_attr(feature = "pace", track_caller)]
 pub fn rise(k: u64, on: bool, open: (f32, Ease), shut: (f32, Ease)) -> f32 {
     let (ms, ease) = if on { open } else { shut };
     go_from(k, 0., on as u8 as f32, ms, ease)
+}
+/// For finding out what comes twice: each arrival is told once.
+#[cfg(feature = "pace")]
+pub fn arrives(at: Instant, from: &'static std::panic::Location<'static>) {
+    thread_local!(static SEEN: RefCell<std::collections::HashSet<(Instant, u32)>> = RefCell::default());
+    if SEEN.with_borrow_mut(|s| s.insert((at, from.line()))) {
+        eprintln!("arrives: {from}")
+    }
 }
 /// a colour that changes
 pub fn dye(k: u64, to: Hsla, ms: f32) -> Hsla {

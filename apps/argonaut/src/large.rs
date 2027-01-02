@@ -285,7 +285,8 @@ impl Render for Large {
             .relative()
             .occlude()
             .track_focus(&self.focus)
-            .key_context("Large")
+            // the wheel brings it nearer by steps
+            .key_context("Large Steps")
             .on_key_down(cx.listener(Self::key))
             .child(crate::frame::handle())
             .child(

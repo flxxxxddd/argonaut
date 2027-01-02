@@ -279,14 +279,19 @@ pub async fn attach(paths: &Paths, id: &str, path: &Path) -> Result<V, String> {
     file.keep().map_err(|_| err)?;
     Ok(info)
 }
+/// So many letters of a clipboard go along.
+const HELD: usize = 20_000;
+fn held(text: &str) -> String {
+    let text = text.trim();
+    format!(
+        "Clipboard:\n{}",
+        if text.is_empty() { "(no text)" } else { text }
+    )
+}
 async fn context(paths: &Paths, name: &str, window: &V) -> String {
     match name {
         "clipboard" => {
-            let text = out(tools::clip_text(), 15, 20000).await;
-            format!(
-                "Clipboard:\n{}",
-                if text.is_empty() { "(no text)" } else { &text }
-            )
+            held(&out(tools::clip_text(), 15, HELD).await)
         }
         "window" => format!(
             "Focused window: {}",
@@ -366,6 +371,12 @@ pub async fn prepare(paths: &Paths, id: &str, c: &V) -> Result<V, String> {
                 continue;
             }
             if name == "clipboard"
+                && let Some(text) = c["clip"].as_str()
+            {
+                extra.push(
+                    json!({"name":name,"text":held(&text.chars().take(HELD).collect::<String>())}),
+                )
+            } else if name == "clipboard"
                 && let Some(pic) = picture(paths, &out(tools::clip_kinds(), 15, 6000).await).await
             {
                 kept.push(attach(paths, id, pic.path()).await?)

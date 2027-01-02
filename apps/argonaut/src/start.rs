@@ -1,4 +1,6 @@
 //! A new chat: light, a greeting, and what one would ask most often.
+use std::time::Instant;
+
 use argonaut_client::{
     Desk,
     protocol::{Idea, Text},
@@ -76,18 +78,17 @@ pub fn ideas(desk: &Desk, met: bool) -> Vec<Idea> {
 }
 /// So many places there are, also before the first of them is known.
 const PLACES: usize = 6;
-/// What stands in each place, and since when.
-type Seen = Vec<(Text, std::time::Instant)>;
-/// What is new in its place comes in, one after the other. The first ones come with the page.
-fn since(seen: &mut Seen, ideas: &[Idea], begun: std::time::Instant) {
-    let first = seen.is_empty();
+/// What stands in each place, when something first stood there, and since when it is this.
+type Seen = Vec<(Text, Instant, Instant)>;
+/// A place comes in once. The engine learns more in the first seconds, and what is another idea then only changes its
+/// words where it stands.
+fn since(seen: &mut Seen, ideas: &[Idea]) {
     let now = motion::now();
     for (i, idea) in ideas.iter().enumerate() {
-        let at = if first { begun.max(now) } else { now };
         match seen.get_mut(i) {
             Some(was) if was.0 == idea.id => {}
-            Some(was) => *was = (idea.id.clone(), at),
-            None => seen.push((idea.id.clone(), at)),
+            Some(was) => (was.0, was.2) = (idea.id.clone(), now),
+            None => seen.push((idea.id.clone(), now, now)),
         }
     }
     seen.truncate(ideas.len())
@@ -231,9 +232,10 @@ pub fn start(
     let ready = trouble.is_empty();
     let seen = window.use_keyed_state("ideas", cx, |_, _| Seen::new());
     let came = seen.update(cx, |s, _| {
-        since(s, &ideas, at);
-        s.iter().map(|x| x.1).collect::<Vec<_>>()
+        since(s, &ideas);
+        s.iter().map(|x| (x.1, x.2)).collect::<Vec<_>>()
     });
+    let first = came.first().map(|c| c.0);
     let whole = if tall { 104. } else { 60. };
     let mut quick = vec![];
     for (i, q) in ideas.iter().take(PLACES).enumerate() {
@@ -264,16 +266,21 @@ pub fn start(
         } else {
             "sparkles"
         };
+        // another idea in a place that is there already
+        let other = match came[i].1 > came[i].0 {
+            true => motion::after(came[i].1, 0., 320., Ease::Out),
+            false => 1.,
+        };
         let one = tile(
             id,
             Tile::new(l.card, l.round(20.)).enabled(can),
             window,
             cx,
             |d, _| {
-                d.flex()
-                    .flex_col()
-                    .justify_center()
-                    .px(u(15.))
+                let words = col()
+                    .relative()
+                    .opacity(other)
+                    .top(u(7. * (1. - other)))
                     .when(tall, |d| {
                         d.child(
                             div()
@@ -293,16 +300,17 @@ pub fn start(
                             .text_size(u(12.))
                             .font_weight(FontWeight::MEDIUM)
                             .text_color(l.muted),
-                    )
+                    );
+                d.flex().flex_col().justify_center().px(u(15.)).child(words)
             },
         )
         .w_full()
         .h(u(whole))
         .when(can, |d| d.on_click(send));
         // the first ones come after the greeting
-        let after = if came[i] <= at { i + 3 } else { i };
+        let after = if Some(came[i].0) == first { i + 3 } else { i };
         quick.push(
-            arrive(came[i])
+            arrive(came[i].0)
                 .index(after)
                 .from(34.)
                 .small(0.95)
@@ -512,7 +520,6 @@ mod tests {
     }
     #[test]
     fn what_stays_does_not_come_again() {
-        let begun = motion::now();
         let of = |ids: &[&str]| {
             let one = |id: &&str| Idea {
                 id: (*id).into(),
@@ -521,13 +528,14 @@ mod tests {
             ids.iter().map(one).collect::<Vec<_>>()
         };
         let mut seen = Seen::new();
-        since(&mut seen, &of(&["a", "b", "c"]), begun);
+        since(&mut seen, &of(&["a", "b", "c"]));
         let was = seen.clone();
         std::thread::sleep(std::time::Duration::from_millis(2));
-        since(&mut seen, &of(&["a", "x"]), begun);
+        since(&mut seen, &of(&["a", "x"]));
         assert_eq!(seen.len(), 2);
         assert_eq!(seen[0], was[0]);
-        assert!(&*seen[1].0 == "x" && seen[1].1 > was[1].1);
+        // its place is where it was, only what stands in it is new
+        assert!(&*seen[1].0 == "x" && seen[1].1 == was[1].1 && seen[1].2 > was[1].2);
     }
     #[test]
     fn short_names_are_whole_and_long_ones_share() {

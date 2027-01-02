@@ -14,6 +14,7 @@ use argonaut_platform::service;
 use gpui::{App, AppContext, Context, Entity, EventEmitter, Task};
 
 use crate::{
+    clip::{self, Clip},
     menus,
     prefs::{Kept, Prefs},
     renew::{self, Renew},
@@ -249,6 +250,17 @@ impl Host {
         out
     }
     fn after(&mut self, cx: &mut Context<Self>) {
+        for send in self.desk.clipped() {
+            match clip::read(cx) {
+                Clip::Words(text) => send.clip = Some(text),
+                Clip::Files(files) => {
+                    send.with.retain(|w| &**w != "clipboard");
+                    send.files.extend(files)
+                }
+                // the engine may know more
+                Clip::Names | Clip::Nothing => {}
+            }
+        }
         for line in self.desk.lines() {
             if let Some(w) = &self.wire {
                 w.say(line)

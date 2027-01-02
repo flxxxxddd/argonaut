@@ -397,7 +397,7 @@ fn ways(cx: &App) -> Vec<(bool, WindowOptions)> {
         window_background: WindowBackgroundAppearance::Transparent,
         app_id: Some("cloud.cyka.argonaut.quick".into()),
         window_decorations: Some(WindowDecorations::Client),
-        ..Default::default()
+        ..paced()
     };
     #[cfg(target_os = "linux")]
     {
@@ -446,11 +446,21 @@ fn open(host: Entity<Host>, cx: &mut App) -> Task<anyhow::Result<WindowHandle<Pa
         app_id: Some("cloud.cyka.argonaut".into()),
         window_min_size: Some(gpui::size(px(LEAST.0), px(LEAST.1))),
         window_decorations: Some(edge()),
-        ..Default::default()
+        ..paced()
     };
     cx.open_window(options, |window, cx| {
         cx.new(|cx| Page::new(host, window, cx))
     })
+}
+/// How many frames there are is decided by what moves, see `pulse`. gpui would take every other one from a window one only
+/// looks at, and on Linux not evenly: who watches an agent work has the keyboard in another program.
+fn paced() -> WindowOptions {
+    let linux = cfg!(target_os = "linux");
+    WindowOptions {
+        inactive_frame_interval: (!linux).then_some(Duration::from_micros(16_667)),
+        low_power_frame_interval: (!linux).then_some(Duration::from_micros(33_333)),
+        ..Default::default()
+    }
 }
 /// A desktop that draws the edge itself is let do so. `ARGONAUT_FRAME=own` is for one that says so and does not.
 fn edge() -> WindowDecorations {

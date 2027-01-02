@@ -54,7 +54,8 @@ engine   {"chats":[…]}  {"live":{…}}  {"delta":{…}}  {"delta":{…}}  … 
 ```
 
 An empty `chat` makes a new one, and `project` is then the folder it works in. `live` is the answer as it stands, `delta` is what was added, and `message` is the whole
-of it when it is over. An answer is a list of `parts`: `text`, `thinking`, `tool`, `image`.
+of it when it is over. What `with` names goes along: with `"clipboard"` the engine asks the desktop for it, unless the
+window has read it and sends its text as `clip`. An answer is a list of `parts`: `text`, `thinking`, `tool`, `image`.
 
 A `tool` part has a `state`:
 

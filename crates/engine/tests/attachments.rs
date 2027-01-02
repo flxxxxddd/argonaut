@@ -80,6 +80,28 @@ async fn files_and_history() {
     );
     assert!(txt.exists())
 }
+#[tokio::test]
+async fn what_the_window_has_read_is_not_looked_for_again() {
+    let t = tempfile::tempdir().unwrap();
+    let paths = Paths {
+        home: t.path().into(),
+        state: t.path().join("state"),
+        config: t.path().join("cfg"),
+    };
+    for (clip, told) in [
+        (
+            " from the window\n".to_owned(),
+            "from the window".to_owned(),
+        ),
+        ("".into(), "(no text)".into()),
+        ("я".repeat(30_000), "я".repeat(20_000)),
+    ] {
+        let c = json!({"text":"hi","with":["clipboard"],"clip":clip});
+        let m = prepare(&paths, "aa", &c).await.unwrap();
+        let told = json!([{"name":"clipboard","text":format!("Clipboard:\n{told}")}]);
+        assert_eq!(m["context"], told)
+    }
+}
 #[cfg(target_os = "linux")]
 #[test]
 fn clipboard() {

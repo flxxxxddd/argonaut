@@ -7,7 +7,7 @@ use argonaut_client::{
     protocol::{Idea, Text},
     words::one_line,
 };
-use argonaut_ui::{motion::Ease, motion::key, *};
+use argonaut_ui::{motion::Ease, motion::key, words, *};
 use gpui::{prelude::*, *};
 
 use crate::{
@@ -927,6 +927,11 @@ impl Render for Small {
         let scale = 0.95 + 0.05 * rise;
         root.on_action(cx.listener(|s, _: &menus::Quit, w, cx| s.leave(w, cx)))
             .capture_key_down(cx.listener(Self::key))
+            .on_key_down(|e, _, cx| {
+                if words::copies(e, cx) {
+                    cx.stop_propagation()
+                }
+            })
             // beside it there is nothing of ours
             .on_mouse_down(MouseButton::Left, cx.listener(|s, _, w, cx| s.leave(w, cx)))
             .child(

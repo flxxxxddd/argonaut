@@ -24,6 +24,7 @@ use argonaut_ui::{
 use gpui::{prelude::*, *};
 
 use crate::{
+    clip::{self, Clip},
     column::Column,
     hands::Hands,
     parts::{faces, faces_wide},
@@ -36,6 +37,8 @@ pub struct Foot {
     /// how far back in what was asked before, 0 for what is written now
     recalled: usize,
     original: String,
+    /// what the engine's side had for it the last time
+    drafted: String,
     /// the plus was clicked, it stays open
     pub kept: bool,
     pub says: SharedString,
@@ -75,6 +78,7 @@ impl Foot {
             area,
             recalled: 0,
             original: String::new(),
+            drafted: String::new(),
             kept: false,
             says: "".into(),
             at: 0,
@@ -190,9 +194,16 @@ impl Column {
                     _ => self.page(window, cx, move |p, w, cx| p.tab(by, w, cx)),
                 }
             }
-            AreaEvent::Paste => {
-                self.act(cx, |t, d, _| t.paste(d));
-            }
+            AreaEvent::Paste => match clip::read(cx) {
+                Clip::Files(files) => {
+                    self.act(cx, |t, _, now| t.add(files, now));
+                }
+                Clip::Words(words) => self.foot.area.update(cx, |a, cx| a.insert(&words, cx)),
+                _ if !self.host.read(cx).desk.up => self.foot.area.update(cx, |a, cx| a.paste(cx)),
+                _ => {
+                    self.act(cx, |t, d, _| t.paste(d));
+                }
+            },
             AreaEvent::Focus if self.small => cx.notify(),
             AreaEvent::Focus => {
                 let id = self.id;
@@ -201,11 +212,16 @@ impl Column {
             AreaEvent::Blur => cx.notify(),
         }
     }
+    /// What has just been put into the field is not in the draft yet, so that is only followed when it has changed.
+    pub fn draft_moved(&self, cx: &App) -> bool {
+        self.talk(cx).is_some_and(|t| t.draft != self.foot.drafted)
+    }
     /// The engine has other words for it: a draft, or a question that came back.
     pub fn follow_draft(&mut self, cx: &mut Context<Self>) {
         let Some(draft) = self.talk(cx).map(|t| t.draft.clone()) else {
             return;
         };
+        self.foot.drafted.clone_from(&draft);
         if self.foot.area.read(cx).text() != draft {
             self.foot.area.update(cx, |a, cx| a.set(&draft, cx))
         }

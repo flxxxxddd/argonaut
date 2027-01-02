@@ -122,6 +122,28 @@ fn a_new_chat_gets_its_name_with_the_first_answer() {
     assert!(!r.desk.front().busy(&r.desk));
 }
 #[test]
+fn the_window_puts_the_clipboard_into_the_questions_that_want_it() {
+    let mut r = Room::new();
+    r.send("without it");
+    assert_eq!(r.desk.clipped().count(), 0);
+    let mut r = Room::new();
+    r.desk
+        .with(r.desk.front, |t, _, now| t.flip("clipboard", now));
+    // the room takes what goes out, so it is asked for before that
+    r.desk
+        .with(r.desk.front, |t, d, now| t.send("with it", None, d, now));
+    for s in r.desk.clipped() {
+        s.clip = Some("words".into())
+    }
+    assert_eq!(r.desk.clipped().count(), 0, "once is enough");
+    let said = r.said();
+    let sent = said.iter().find(|s| s["do"] == "send").unwrap();
+    assert_eq!(
+        (&sent["clip"], &sent["with"]),
+        (&json!("words"), &json!(["clipboard"]))
+    );
+}
+#[test]
 fn a_question_that_was_not_taken_comes_back() {
     let mut r = Room::new();
     r.desk

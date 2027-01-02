@@ -9,7 +9,7 @@ use argonaut_client::{
     recipe,
     words::tilde,
 };
-use argonaut_ui::{motion::Ease, motion::key, *};
+use argonaut_ui::{motion::Ease, motion::key, words, *};
 use gpui::{prelude::*, *};
 
 use crate::{
@@ -1516,7 +1516,9 @@ impl Render for Page {
             .key_context("Page")
             .capture_key_down(cx.listener(Self::key))
             .on_key_down(cx.listener(|p, e: &KeyDownEvent, w, cx| {
-                if e.keystroke.key == "escape" {
+                if words::copies(e, cx) {
+                    cx.stop_propagation()
+                } else if e.keystroke.key == "escape" {
                     p.escape(w, cx)
                 } else {
                     p.write(e, w, cx)

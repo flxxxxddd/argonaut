@@ -45,29 +45,43 @@ size=$(/usr/bin/sips -g pixelWidth -g pixelHeight "$from" | /usr/bin/awk '$1 ~ /
 if [ "$size" -gt 2400 ]; then set -- -Z 2400; fi
 exec /usr/bin/sips -s format jpeg -s formatOptions 88 "$@" "$from" --out "$to""#;
 
+/// grim does not work on GNOME and KDE, which have programs of their own for it. One that fails leaves no file, or an
+/// empty one.
+const SHOT: &str = r#"grim "$1" && exit
+spectacle -b -n -f -o "$1" && [ -s "$1" ] && exit
+gnome-screenshot -f "$1" && [ -s "$1" ]"#;
+
 fn script(text: &str) -> Command {
     let mut cmd = Command::new("/usr/bin/osascript");
     cmd.args(["-l", "JavaScript", "-e", text]);
     cmd
 }
 
+/// Asks the clipboard of Linux with `wayland`, or with xclip where there is no Wayland. Its kinds are called alike.
+fn ask(wayland: &[&str], kind: &str) -> Command {
+    let set = |name| std::env::var_os(name).is_some_and(|d| !d.is_empty());
+    let old = !set("WAYLAND_DISPLAY") && set("DISPLAY") && which("xclip").is_some();
+    let mut cmd = Command::new(if old { "xclip" } else { "wl-paste" });
+    if old {
+        cmd.args(["-selection", "clipboard", "-o", "-t", kind]);
+    } else {
+        cmd.args(wayland);
+    }
+    cmd
+}
 /// Prints what the clipboard holds: a line for each kind.
 pub fn clip_kinds() -> Command {
     if MAC {
         return board(KINDS);
     }
-    let mut cmd = Command::new("wl-paste");
-    cmd.arg("-l");
-    cmd
+    ask(&["-l"], "TARGETS")
 }
 /// Prints the files of the clipboard as `file://` addresses, one in a line.
 pub fn clip_files() -> Command {
     if MAC {
         return board(FILES);
     }
-    let mut cmd = Command::new("wl-paste");
-    cmd.args(["-n", "-t", "text/uri-list"]);
-    cmd
+    ask(&["-n", "-t", "text/uri-list"], "text/uri-list")
 }
 /// Prints the text of a pdf.
 pub fn pdf_text(from: &Path) -> Command {
@@ -109,30 +123,24 @@ pub fn clip_text() -> Command {
     if MAC {
         return board(TEXT);
     }
-    let mut cmd = Command::new("wl-paste");
-    cmd.args(["-n", "-t", "text"]);
-    cmd
+    ask(&["-n", "-t", "text"], "UTF8_STRING")
 }
 /// Writes a picture of the clipboard to its standard output.
 pub fn clip_picture(kind: &str) -> Command {
     if MAC {
         return board(PICTURE);
     }
-    let mut cmd = Command::new("wl-paste");
-    cmd.args(["-t", kind]);
-    cmd
+    ask(&["-t", kind], kind)
 }
 /// A picture of all screens into a png.
 pub fn screenshot(to: &Path) -> Command {
-    let mut cmd = Command::new(if MAC {
-        "/usr/sbin/screencapture"
-    } else {
-        "grim"
-    });
     if MAC {
-        cmd.args(["-x", "-t", "png"]);
+        let mut cmd = Command::new("/usr/sbin/screencapture");
+        cmd.args(["-x", "-t", "png"]).arg(to);
+        return cmd;
     }
-    cmd.arg(to);
+    let mut cmd = Command::new("/bin/sh");
+    cmd.args(["-c", SHOT, "sh"]).arg(to);
     cmd
 }
 /// ImageMagick before its version 7 is called otherwise. Ubuntu 24.04 still has that one.

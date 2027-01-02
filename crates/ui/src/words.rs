@@ -147,6 +147,16 @@ pub fn selected(cx: &App) -> Option<String> {
         .map(Selection::text)
         .filter(|t| !t.is_empty())
 }
+/// The keys that copy, for what is marked. False when they are others, or nothing is marked.
+pub fn copies(e: &KeyDownEvent, cx: &mut App) -> bool {
+    let k = &e.keystroke;
+    if !matches!(&*k.key, "c" | "insert") || !k.modifiers.secondary(cx) || k.modifiers.shift {
+        return false;
+    }
+    let Some(t) = selected(cx) else { return false };
+    cx.write_to_clipboard(ClipboardItem::new_string(t));
+    true
+}
 pub fn unselect(cx: &mut App) {
     if cx.has_global::<Selection>() {
         cx.set_global(Selection::default())
@@ -777,7 +787,15 @@ impl Element for Words {
             if s.group != group {
                 return;
             }
+            #[cfg(target_os = "linux")]
+            let drew = s.drags && s.from != s.to;
             s.drags = false;
+            #[cfg(target_os = "linux")]
+            if drew && let Some(t) = selected(cx) {
+                // the middle button puts it in, in any program
+                cx.write_to_primary(ClipboardItem::new_string(t))
+            }
+            let s = cx.global::<Selection>();
             if s.from == s.to
                 && hitbox.is_hovered(window)
                 && let Some(l) = link(e.position)

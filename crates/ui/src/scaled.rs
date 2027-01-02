@@ -89,7 +89,10 @@ pub struct Arrival {
     pub step: f32,
 }
 
+#[cfg_attr(feature = "pace", track_caller)]
 pub fn arrive(at: Instant) -> Arrival {
+    #[cfg(feature = "pace")]
+    motion::arrives(at, std::panic::Location::caller());
     Arrival {
         at,
         index: 0,

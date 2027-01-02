@@ -302,6 +302,8 @@ impl Area {
     fn go(&mut self, to: usize, select: bool, cx: &mut Context<Self>) {
         (self.blink, self.show, self.typed) = (true, true, false);
         if select {
+            // there is one thing that is marked, and it is the last one
+            crate::words::unselect(cx);
             let a = if self.back {
                 self.sel.end
             } else {
@@ -532,7 +534,9 @@ impl Area {
                     self.put(r, "", cx)
                 }
             }
+            "c" | "insert" if crate::words::copies(e, cx) => {}
             "a" if main => {
+                crate::words::unselect(cx);
                 (self.sel, self.back) = (0..self.text.len(), false);
                 cx.notify()
             }
@@ -548,6 +552,12 @@ impl Area {
                     }
                 }
             }
+            // as it was before there was a ctrl+V
+            "insert" if shift && self.asks => cx.emit(AreaEvent::Paste),
+            "insert" if shift => self.paste(cx),
+            "insert" if main && !self.sel.is_empty() && !self.secret => {
+                cx.write_to_clipboard(ClipboardItem::new_string(self.picked().into()))
+            }
             "v" if main && self.asks => cx.emit(AreaEvent::Paste),
             "v" if main => self.paste(cx),
             "z" if main => self.again(shift, cx),
@@ -555,6 +565,15 @@ impl Area {
             _ => return,
         }
         cx.stop_propagation();
+    }
+    /// The mouse lets go of it: what is marked now is there for the middle button.
+    fn picks(&mut self, _cx: &mut Context<Self>) {
+        let drew = std::mem::take(&mut self.drag);
+        #[cfg(target_os = "linux")]
+        if drew && !self.sel.is_empty() && !self.secret {
+            _cx.write_to_primary(ClipboardItem::new_string(self.picked().into()))
+        }
+        let _ = drew;
     }
     /// the text of the clipboard
     pub fn paste(&mut self, cx: &mut Context<Self>) {
@@ -979,6 +998,7 @@ impl Render for Area {
                     }
                 }),
             )
+            .map(|d| middle(d, cx))
             .on_mouse_move(cx.listener(|s, e: &MouseMoveEvent, _, cx| {
                 if s.drag {
                     if e.pressed_button.is_none() {
@@ -989,8 +1009,8 @@ impl Render for Area {
                     }
                 }
             }))
-            .on_mouse_up(MouseButton::Left, cx.listener(|s, _, _, _| s.drag = false))
-            .on_mouse_up_out(MouseButton::Left, cx.listener(|s, _, _, _| s.drag = false))
+            .on_mouse_up(MouseButton::Left, cx.listener(|s, _, _, cx| s.picks(cx)))
+            .on_mouse_up_out(MouseButton::Left, cx.listener(|s, _, _, cx| s.picks(cx)))
             .child(Body(cx.entity()))
             .when_some(hint, |d, hint| {
                 d.child(
@@ -1011,6 +1031,26 @@ impl Render for Area {
                 )
             })
     }
+}
+
+/// The middle button puts in what was marked last, wherever that is.
+#[cfg(target_os = "linux")]
+fn middle(d: Stateful<Div>, cx: &mut Context<Area>) -> Stateful<Div> {
+    d.on_mouse_down(
+        MouseButton::Middle,
+        cx.listener(|s, e: &MouseDownEvent, w, cx| {
+            let Some(t) = cx.read_from_primary().and_then(|c| c.text()) else {
+                return;
+            };
+            w.focus(&s.focus, cx);
+            let i = s.under(e.position);
+            s.put(i..i, &t.replace("\r\n", "\n"), cx)
+        }),
+    )
+}
+#[cfg(not(target_os = "linux"))]
+fn middle(d: Stateful<Div>, _: &mut Context<Area>) -> Stateful<Div> {
+    d
 }
 
 /// a field of one line in its frame
