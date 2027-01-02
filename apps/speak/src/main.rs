@@ -1,6 +1,9 @@
 //! Reads aloud what it is told on its standard input, and tells on its standard output what is heard. The lines are in
 //! `argonaut_voice::wire`. It ends when nothing more comes and all was read, or at once when it has to be quiet.
 //!
+//!     argonaut-speak                with the voice that is here
+//!     argonaut-speak --here         is there one?
+//!     argonaut-speak --get          loads it, and says how far that is: {"got":0.42}
 //!     argonaut-speak FOLDER         the folder with the model
 //!     argonaut-speak FOLDER FILE    the sound goes into a file instead, for tests
 mod card;
@@ -19,7 +22,7 @@ use std::{
 };
 
 use argonaut_voice::{
-    resampled,
+    resampled, voices,
     wire::{Order, Told},
 };
 use deck::{Deck, Text};
@@ -51,6 +54,29 @@ fn tell(t: &Told) -> bool {
     let mut out = io::stdout().lock();
     let line = serde_json::to_string(t).unwrap_or_default();
     writeln!(out, "{line}").and_then(|()| out.flush()).is_ok()
+}
+
+/// For a window that is not ours: where the voice lies and what it is made of is known here alone.
+fn gets() -> ExitCode {
+    let mut last = -1.;
+    let end = voices::get(|part| {
+        // a line for every hundredth, and nobody reads them when that window is gone
+        if part - last < 0.01 && part < 1. {
+            return true;
+        }
+        last = part;
+        let mut out = io::stdout().lock();
+        writeln!(out, r#"{{"got":{part:.3}}}"#)
+            .and_then(|()| out.flush())
+            .is_ok()
+    });
+    match end {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            tell(&Told::Failed(e));
+            ExitCode::FAILURE
+        }
+    }
 }
 
 fn hears(s: &Shared) {
@@ -134,9 +160,19 @@ fn makes(s: &Shared, dir: &Path) {
 }
 fn main() -> ExitCode {
     let mut args = std::env::args_os().skip(1).map(PathBuf::from);
-    let Some(dir) = args.next() else {
-        eprintln!("argonaut-speak: which folder is the model in?");
-        return ExitCode::from(2);
+    let first = args.next();
+    match first.as_deref().and_then(Path::to_str) {
+        Some("--get") => return gets(),
+        Some("--here") => return ExitCode::from(voices::find().is_none() as u8),
+        Some(o) if o.starts_with('-') => {
+            eprintln!("argonaut-speak: there is no {o}");
+            return ExitCode::from(2);
+        }
+        _ => {}
+    }
+    let Some(dir) = first.or_else(voices::find) else {
+        tell(&Told::Failed("the voice is not here yet".into()));
+        return ExitCode::FAILURE;
     };
     let file = args.next();
     let s = Arc::new(Shared {

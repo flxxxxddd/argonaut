@@ -9,6 +9,7 @@ The format is that of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), 
 
 - `argonaut-draw`, a program for other windows over the engine: it tells formulas and diagrams as shapes, so that they can
   paint what ours does. It is not in the packages.
+- `argonaut-speak` finds the voice by itself, and loads it with `--get`.
 
 ### Fixed
 

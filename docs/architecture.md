@@ -178,8 +178,8 @@ beside the window, and each has a time in which it has to be done.
 
 - `sum` is a formula, `wide` says that it has a line of its own, `open` that its end is not written yet. The answer has
   `wide`, `high` and `deep` in ems, and `pieces`: paths (`d`) and words with their place and ink.
-- `diagram` is the text of a block, `look` has the colours of the window. The answer is in points and has `parts`, and with each the moments
-  `when` it comes, and the boxes (`knots`) and lines (`ties`) that belong together, for a light under the pointer.
+- `diagram` is the text of a block, `look` has the colours of the window. The answer is in points and has `parts`, with the
+  moments `when` each comes, and the boxes (`knots`) and lines (`ties`) that belong together, for a light under the pointer.
 - `dark` says which of the two looks. What can not be drawn is answered with a `problem`.
 
 It is not in the packages, because our window does not need it: `cargo build --release -p argonaut-draw`.
@@ -192,7 +192,7 @@ needs no screen. `scripts/film.sh` makes the moving picture of the README in the
 `argonaut-speak FOLDER` has the folder of the model and reads texts on its standard input, one JSON object in a line: `say`
 with an `id`, `how`, `from`, `pause`, `ring` and `hush`. It says which text begins and ends and how loud it is. A program of
 its own because the model takes 400 MB while it reads: they are free again when it ends, and a crash there is no crash of the
-window.
+window. Without a folder it takes the voice that is here, `--here` says whether there is one, and `--get` loads it.
 
 - `words` turns what a voice can not read into words: numbers with their case, versions, paths, names of code, units.
 - `tongue` finds out the language of a text, also from those before it.
