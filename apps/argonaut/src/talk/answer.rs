@@ -108,7 +108,8 @@ pub fn answer(
         })
         .when(!m.error.is_empty(), |d| d.child(wrong(r, &e, to, cx)))
         .when(!busy, |d| {
-            d.children(files(m, to, &l, window, cx))
+            d.children(super::eyes::before_after(m, r.last, to, &l, window, cx))
+                .children(files(m, to, &l, window, cx))
                 .when(m.error.is_empty() || !whole.is_empty(), |d| {
                     d.child(acts(r, &e, whole, near, to, window, cx))
                 })

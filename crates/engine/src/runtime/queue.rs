@@ -78,8 +78,10 @@ fn last(c: &mut V) -> &mut V {
 pub(super) fn restore(c: &V, note: &str) -> io::Result<()> {
     let mut back =
         json!({"text":s(&c["text"]).trim(),"files":list(&c["files"]),"with":list(&c["with"])});
-    if c.get("effort").is_some() {
-        back["effort"] = c["effort"].clone()
+    for k in ["effort", "pointed"] {
+        if c.get(k).is_some() {
+            back[k] = c[k].clone()
+        }
     }
     emit(json!({"back":back,"note":note}))
 }
@@ -117,6 +119,14 @@ impl Owner {
             Ok(mut m) => {
                 let chat = self.chats.items.get(&id).unwrap_or(&V::Null);
                 dress(chat, &c, &mut m);
+                // what was opened before the first question is known under another name
+                let own = match s(&c["chat"]) {
+                    "" => s(&c["draft"]),
+                    _ => &id,
+                };
+                if let Some(open) = self.eyes.words(own).filter(|_| self.typed) {
+                    m["screens"] = json!(open)
+                }
                 // a follow-up waits for an answer that is not over yet
                 let back = film::put_back(&self.paths, chat).filter(|_| !self.busy(&id));
                 if let (Some(back), Some(all)) = (back, m["context"].as_array_mut()) {
@@ -188,12 +198,15 @@ impl Owner {
                 run.shown = view.clone();
             }
             emit(json!({"live":{"chat":id,"message":view}}))?;
-            self.chats.items.insert(id, chat);
+            self.chats.items.insert(id.clone(), chat);
         } else {
             chat["messages"].as_array_mut().unwrap().push(user);
             if self.begin(chat, !follow).is_err() {
                 return restore(&c, "could not save the conversation");
             }
+        }
+        if fresh && !s(&c["draft"]).is_empty() {
+            self.eyes.adopt(s(&c["draft"]), &id)
         }
         for f in list(&c["files"]) {
             let _ = self.chats.command(&json!({"do":"forget","path":f}));
@@ -221,6 +234,9 @@ impl Owner {
         {
             let _ = w.ack.send(true);
         }
+    }
+    pub(super) fn working(&self) -> Vec<String> {
+        self.queue.active.keys().cloned().collect()
     }
     pub(super) fn busy(&self, id: &str) -> bool {
         self.queue.active.contains_key(id)
@@ -316,7 +332,7 @@ impl Owner {
             let read = p["reach"] == "outside" && open;
             eligible = p["root"] != true
                 && p["place"] != "outside"
-                && (p.get("args").is_none() || edit || read);
+                && (p.get("args").is_none() || edit || read || p["serves"] == true);
             spare = copy && edit && eligible;
             // Only there a window offers to trust the chat, so the button never does nothing.
             if asks && eligible {

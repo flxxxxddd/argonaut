@@ -10,7 +10,7 @@ pub fn begin() -> Vec<Value> {
     let model = |id: &str| json!({"id": id});
     vec![
         json!({"engine": 1, "compact": "auto"}),
-        json!({"hello": {"deltas": true, "tools": true, "shells": true, "ideas": true, "recipes": true, "git": true, "bring": true, "race": true, "film": true, "v": 1}}),
+        json!({"hello": {"deltas": true, "tools": true, "shells": true, "ideas": true, "recipes": true, "git": true, "bring": true, "race": true, "film": true, "screens": true, "v": 1}}),
         json!({"config": {
             "model": "alias:smart",
             "stars": ["xvii/claude-sonnet-5-6"],
@@ -1448,4 +1448,147 @@ pub fn returns(done: bool) -> Value {
     json!({"film": {"chat": "a", "back": {"to": "s4", "preview": !done, "done": done, "stay": 1, "files": [
         file("src/link.rs", "back", 2, 2), file("src/listener.rs", "joined", 3, 9),
         file("src/old/poll.rs", "back", 88, 0), file("src/poll.rs", "goes", 0, 88), file("Cargo.lock", "conflict", 0, 0)]}}})
+}
+
+// ── what is looked at beside a chat ──
+/// A chat that builds a small shop, and looks at it.
+pub fn shop(later: bool) -> Value {
+    let mut parts = vec![
+        json!({"type": "text", "text": "The cart counted every click twice. I take the second listener out, and look at the page."}),
+        tool(
+            "s1",
+            "edit_file",
+            json!({"path": "src/cart.ts"}),
+            json!({
+            "change": {"path": "/home/me/projects/shop/src/cart.ts", "shown": "src/cart.ts", "added": 2, "removed": 5},
+            "diff": "@@ -8,3 +8,3 @@\n-button.onclick = add\n+button.addEventListener('click', add)"}),
+        ),
+        tool(
+            "s2",
+            "screen",
+            json!({"action": "look", "screen": "s1"}),
+            json!({"why": "look at the page", "command": "look at http://localhost:5173/", "act": "look", "screen": "s1", "output": "1 button Cart · 2\n2 button Shop the spring harvest"}),
+        ),
+    ];
+    if later {
+        parts.push(tool(
+            "s3",
+            "screen",
+            json!({"action": "tap", "screen": "s1"}),
+            json!({"why": "put a tea into the cart", "command": "tap button Add", "act": "tap", "screen": "s1", "output": "Cart · 3"}),
+        ));
+        parts.push(json!({"type": "text", "text": "One click is one tea now. On a phone the title was cut off as well, so I made it smaller there."}))
+    }
+    json!({"dialog": {"id": "shop", "model": "alias:smart", "mode": "agent", "project": "/home/me/projects/shop", "messages": [
+        {"id": "m1", "role": "user", "at": now() - HOUR / 6, "text": "the cart counts twice, fix it"},
+        {"id": "m2", "role": "assistant", "at": now() - HOUR / 7, "model": "xvii/claude-opus-5-6", "name": "Claude Opus 5.6", "took": 31.,
+            "run": {"id": "r", "seq": 9, "steps": 3}, "parts": parts}
+    ]}})
+}
+/// The same chat with pictures of what was seen in it. The last one is how it was before and how it is now.
+pub fn looked([page, dark, phone]: &[String; 3]) -> Value {
+    let mut v = shop(true);
+    let all = &mut v["dialog"]["messages"];
+    all[0]["context"] = json!([{"name": "button Cart · 2", "point": true}]);
+    let shot = |name: &str, path: &str, w: u32, h: u32| json!({"name": name, "path": path, "w": w, "h": h});
+    let parts = all[1]["parts"].as_array_mut().unwrap();
+    parts[2]["shots"] = json!([
+        shot("computer", page, 1280, 800),
+        shot("phone", phone, 390, 844)
+    ]);
+    all[1]["seen"] = json!({"before": page, "after": dark, "w": 1280, "h": 800, "part": 0.34, "screen": "s1", "place": "http://localhost:5173/"});
+    v
+}
+/// It wants to look at a page of others.
+pub fn strange() -> Value {
+    json!({"dialog": {"id": "shop", "model": "alias:smart", "mode": "agent", "project": "/home/me/projects/shop", "messages": [
+        {"id": "m1", "role": "user", "at": now() - HOUR / 6, "text": "make it look like the shop of the others"},
+        {"id": "m2", "role": "assistant", "at": now() - 4000, "model": "xvii/claude-opus-5-6", "name": "Claude Opus 5.6",
+            "run": {"id": "r", "seq": 3, "steps": 1}, "parts": [
+            {"type": "text", "text": "I look at theirs first."},
+            {"type": "tool", "id": "p1", "name": "screen", "state": "ask", "why": "see how theirs is laid out", "command": "open https://example.com/tea",
+                "act": "open", "host": "example.com", "args": {"action": "open"}, "output": ""}]}
+    ]}})
+}
+pub fn scene(id: &str, kind: &str, more: Value) -> Value {
+    let size = match kind {
+        "phone" => json!({"w": 390, "h": 844, "dots": 3., "hand": true}),
+        _ => json!({"w": 1280, "h": 800, "dots": 1., "hand": false}),
+    };
+    let mut v = json!({"id": id, "chat": "shop", "kind": kind, "what": "http://localhost:5173/", "title": "Leaf & Kettle",
+        "place": "http://localhost:5173/", "size": size, "dark": false, "loading": false, "wait": "", "error": "",
+        "back": true, "forward": false, "does": "", "film": false, "gone": false});
+    for (k, x) in more.as_object().unwrap() {
+        v[k] = x.clone()
+    }
+    v
+}
+/// What can be opened: on a computer with everything, or with nothing at all.
+pub fn can(all: bool) -> Value {
+    match all {
+        true => {
+            json!({"browsers": [{"id": "helium", "name": "Helium"}, {"id": "chrome", "name": "Chrome"}],
+            "obscura": {"bytes": 75_000_000, "version": "0.3.0"}, "desktop": null, "x86sim": true, "xcode": false, "axe": false,
+            "adb": true, "mac": false, "ffmpeg": true, "film": 6,
+            "ways": [{"command": "npm run dev", "name": "vite", "at": "/home/me/projects/shop"}, {"command": "npm run storybook", "name": "storybook", "at": "/home/me/projects/shop"}]})
+        }
+        false => {
+            json!({"browsers": [], "obscura": {"bytes": 75_000_000, "version": "0.3.0"},
+            "desktop": "a hidden screen needs Xvfb, which is not here: install xorg-server-xvfb", "x86sim": false, "xcode": false,
+            "axe": false, "adb": false, "mac": false, "ffmpeg": false, "ways": []})
+        }
+    }
+}
+pub fn open(all: bool, scenes: Vec<Value>) -> Value {
+    json!({"screens": {"chat": "shop", "open": scenes, "can": can(all)}})
+}
+pub fn phones() -> Value {
+    let one = |kind: &str, id: &str, name: &str, os: &str, on: bool, shape: &str| json!({"kind": kind, "id": id, "name": name, "os": os, "on": on, "real": false, "shape": shape});
+    json!({"screen-devices": {"rows": [
+        one("x86sim", "a", "iPhone 17 Pro", "iOS 27.2", true, "phone"),
+        one("x86sim", "b", "iPhone 17e", "iOS 27.2", false, "phone"),
+        one("x86sim", "c", "iPad Air", "iPadOS 27.2", false, "tablet"),
+        one("android", "d", "Pixel 11", "Android 17", false, "phone")]}})
+}
+/// A picture of the small shop.
+pub fn frame(id: &str, which: &str) -> Value {
+    use base64::{Engine, engine::general_purpose::STANDARD};
+    let data: &[u8] = match which {
+        "phone" => include_bytes!("phone.jpg"),
+        "dark" => include_bytes!("page-dark.jpg"),
+        _ => include_bytes!("page.jpg"),
+    };
+    json!({"frame": {"id": id, "n": 1, "kind": "image/jpeg", "data": STANDARD.encode(data), "sharp": true}})
+}
+pub fn log(id: &str) -> Value {
+    let one = |n: u64, kind: &str, text: &str, from: &str, more: Value| {
+        let mut v =
+            json!({"n": n, "at": now() - 9000 + n * 400, "kind": kind, "text": text, "from": from});
+        for (k, x) in more.as_object().unwrap() {
+            v[k] = x.clone()
+        }
+        v
+    };
+    json!({"screen-log": {"id": id, "clear": false, "rows": [
+        one(1, "server", "VITE v8.0.3  ready in 212 ms", "", json!({})),
+        one(2, "net", "GET /src/main.ts", "http://localhost:5173/src/main.ts", json!({"status": 200, "ms": 4, "bytes": 2210})),
+        one(3, "net", "GET /api/teas", "http://localhost:5173/api/teas", json!({"status": 200, "ms": 38, "bytes": 18_420})),
+        one(4, "log", "the cart is ready", "http://localhost:5173/src/cart.ts:4:11", json!({})),
+        one(5, "warn", "Image elements do not have explicit width and height", "http://localhost:5173/", json!({"times": 4})),
+        one(6, "net", "POST /api/cart", "http://localhost:5173/api/cart", json!({"status": 500, "ms": 112, "bytes": 91})),
+        one(7, "error", "Uncaught TypeError: cart.items is undefined", "http://localhost:5173/src/cart.ts:31:19", json!({})),
+    ]}})
+}
+/// The pictures of the shop lie in files of their own.
+pub fn laid(dir: &str) -> [String; 3] {
+    let of = |name: &str, data: &[u8]| {
+        let at = format!("{dir}/.{name}");
+        std::fs::write(&at, data).expect("a picture");
+        at
+    };
+    [
+        of("page.jpg", include_bytes!("page.jpg")),
+        of("page-dark.jpg", include_bytes!("page-dark.jpg")),
+        of("phone.jpg", include_bytes!("phone.jpg")),
+    ]
 }

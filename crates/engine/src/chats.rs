@@ -127,7 +127,7 @@ pub fn preview(m: &V) -> V {
         m.as_object()
             .into_iter()
             .flatten()
-            .filter(|(k, _)| !matches!(k.as_str(), "parts" | "context" | "usage"))
+            .filter(|(k, _)| !matches!(k.as_str(), "parts" | "context" | "usage" | "screens"))
             .map(|(k, v)| (k.clone(), v.clone()))
             .collect(),
     );
@@ -140,7 +140,7 @@ pub fn preview(m: &V) -> V {
         view["context"] = V::Array(
             list(&m["context"])
                 .iter()
-                .map(|x| pick(x, &["name", "at"]))
+                .map(|x| pick(x, &["name", "at", "point"]))
                 .collect(),
         )
     }
@@ -157,7 +157,7 @@ pub fn preview(m: &V) -> V {
             let short = by_hand(m).is_some() && s(&p["output"]).len() < 8000;
             if p["type"]=="tool" && !short && !card(p) && p["state"]=="done" && !s(&p["id"]).is_empty(){
                 let mut v=json!({"type":"tool","id":p["id"],"state":"done","lazy":!s(&p["output"]).is_empty() || p.get("diff").is_some(),"command":s(&p["command"]),"args":p["args"].as_object().is_some_and(|a|!a.is_empty()),"why":s(&p["why"]),"code":p["code"],"root":p["root"]==true});
-                for key in ["name","change","fact","links","page","stepId","attempt","at","took","cwd","changed","moved"] {
+                for key in ["name","change","fact","links","page","stepId","attempt","at","took","cwd","changed","moved","screen","act","shots","video","host"] {
                     if let Some(value)=p.get(key){v[key]=value.clone();}
                 }
                 v

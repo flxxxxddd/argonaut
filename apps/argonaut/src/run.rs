@@ -17,6 +17,7 @@ use crate::{
     prefs::Kept,
     single::{self, Turn},
     small::{AROUND, Small, WIDE},
+    stage::Free,
 };
 
 const SIZE: (f32, f32) = (1180., 820.);
@@ -39,6 +40,8 @@ struct Shown {
     then: Vec<Then>,
     small: Option<WindowHandle<Small>>,
     small_comes: bool,
+    /// the screens in a window of their own
+    free: Option<WindowHandle<Free>>,
     /// when the small one went
     left: Option<Instant>,
     /// the key that is heard in every program, and how it is written
@@ -105,6 +108,9 @@ pub fn run(words: String, quickly: bool) -> Result<(), String> {
             match said {
                 Said::Summon => show(cx, ""),
                 Said::Visit(url) => cx.open_url(url),
+                Said::Copied(text) => {
+                    cx.write_to_clipboard(ClipboardItem::new_string(text.to_string()))
+                }
                 _ => {}
             }
         })
@@ -117,6 +123,7 @@ pub fn run(words: String, quickly: bool) -> Result<(), String> {
             then: vec![],
             small: None,
             small_comes: false,
+            free: None,
             left: None,
             key: None,
             chord: String::new(),
@@ -192,7 +199,20 @@ fn closed(cx: &mut App, id: WindowId) {
         now.window = None;
     } else if now.small.is_some_and(|w| w.window_id() == id) {
         now.small = None;
+    } else if now.free.is_some_and(|w| w.window_id() == id) {
+        now.free = None;
+        let host = now.host.clone();
+        host.update(cx, |h, cx| {
+            h.with_desk(cx, |d| {
+                // it was closed, and not put back beside the chat
+                if d.stage.free {
+                    let whose = d.stage.whose.clone();
+                    d.stage.lower(&whose)
+                }
+            })
+        })
     }
+    let now = cx.global::<Shown>();
     let more = now.comes || now.small_comes;
     if large {
         let host = now.host.clone();
@@ -278,6 +298,59 @@ fn then(cx: &mut App) {
             })
             .ok();
     }
+}
+
+// ── the screens of a chat in a window of their own ──
+pub fn set_free(host: Entity<Host>, page: WeakEntity<Page>, cx: &mut App) {
+    if !cx.has_global::<Shown>() {
+        return;
+    }
+    if let Some(w) = cx.global::<Shown>().free
+        && w.update(cx, |_, w, _| w.activate_window()).is_ok()
+    {
+        return;
+    }
+    host.update(cx, |h, cx| h.with_desk(cx, |d| d.stage.free = true));
+    let size = size(px(1060.), px(820.));
+    let options = WindowOptions {
+        window_bounds: Some(WindowBounds::Windowed(Bounds::centered(None, size, cx))),
+        titlebar: Some(TitlebarOptions {
+            title: Some("Argonaut".into()),
+            appears_transparent: true,
+            traffic_light_position: Some(point(px(LIGHTS_AT.0), px(LIGHTS_AT.1))),
+        }),
+        app_owns_titlebar_drag: true,
+        window_background: behind(look(cx).glass),
+        app_id: Some("cloud.cyka.argonaut.screens".into()),
+        window_min_size: Some(gpui::size(px(LEAST.0), px(LEAST.1))),
+        window_decorations: Some(edge()),
+        ..paced()
+    };
+    let (h, p) = (host.clone(), page);
+    let window = cx.open_window(options, move |window, cx| {
+        cx.new(|cx| Free::new(h, p, window, cx))
+    });
+    cx.spawn(async move |cx| {
+        let window = window.await;
+        cx.update(|cx| match window {
+            Ok(w) => cx.global_mut::<Shown>().free = Some(w),
+            Err(e) => {
+                eprintln!("argonaut: there is no window for the screens: {e:#}");
+                host.update(cx, |h, cx| h.with_desk(cx, |d| d.stage.free = false))
+            }
+        })
+    })
+    .detach()
+}
+/// Something with the page of the large window, from another one.
+pub fn there(cx: &mut App, f: impl FnOnce(&mut Page, &mut Window, &mut Context<Page>) + 'static) {
+    if !cx.has_global::<Shown>() {
+        return;
+    }
+    cx.defer(move |cx| {
+        cx.global_mut::<Shown>().then.push(Box::new(f));
+        show(cx, "")
+    })
 }
 
 // ── the small window ──

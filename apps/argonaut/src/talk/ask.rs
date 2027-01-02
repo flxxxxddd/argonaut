@@ -58,13 +58,13 @@ pub fn ask(
             d.child(row().flex_wrap().justify_end().gap(u(6.)).children(
                 m.context.iter().enumerate().map(|(i, c)| {
                     let (at, name) = (c.at.clone(), c.name.to_string());
-                    let mark = if at.is_empty() {
-                        mark_of(&name)
-                    } else {
-                        sign(&at)
+                    let mark = match at.is_empty() {
+                        _ if c.point => "pointer",
+                        true => mark_of(&name),
+                        false => sign(&at),
                     };
                     // the name of a file stays as it is
-                    let name = if at.is_empty() {
+                    let name = if at.is_empty() && !c.point {
                         label(name)
                     } else {
                         said(name)

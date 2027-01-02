@@ -8,13 +8,13 @@ use std::{
 use argonaut_protocol::{
     Answered, Changes, Command, Copies, Delta, Dialog, Event, ExportPreview, Given, Handoff,
     Helped, Hooks, Idea, Inspect, Inspection, Instructions, Learned, LimitsNow, Memory, Message,
-    Mode, Parent, Part, Path, Paths, PlanMore, Profiles, RaceAct, Racing, ReplyDraft, Role,
-    Schedules, Screen, Send, ServerLook, Servers, Skills, Sought, State, Text, Thinking, Todo,
-    TodoList, Verify, View,
+    Mode, Parent, Part, Path, Paths, PlanMore, Pointed, Profiles, RaceAct, Racing, ReplyDraft,
+    Role, ScenePicked, Schedules, Screen, Send, ServerLook, Servers, Skills, Sought, State, Text,
+    Thinking, Todo, TodoList, Verify, View,
 };
 use serde_json::Value;
 
-use crate::{Said, Shared, names, review, words::price};
+use crate::{Said, Shared, desk::fresh_id, names, review, words::price};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct TalkId(pub(crate) u32);
@@ -206,6 +206,10 @@ pub struct Talk {
     pub paths: Option<Arc<Paths>>,
     /// files outside the project that were picked there
     pub named: Vec<Text>,
+    /// what it is called as long as it is not written yet
+    pub nick: Text,
+    /// things on a screen that were pointed at, for the next question
+    pub pointed: Vec<Pointed>,
     /// what the terminals of steps show
     pub screens: HashMap<Text, Screens>,
     /// how the last act with a helper went, by step and number
@@ -271,6 +275,8 @@ impl Talk {
             sought: None,
             paths: None,
             named: vec![],
+            nick: fresh_id().into(),
+            pointed: vec![],
             screens: HashMap::new(),
             helped: HashMap::new(),
             seq: 0,
@@ -440,6 +446,32 @@ impl Talk {
         self.weigh(now);
         self.save.start(now, 400)
     }
+    /// The name under which its screens are kept.
+    pub fn key(&self) -> Text {
+        match self.current.is_empty() {
+            true => self.nick.clone(),
+            false => self.current.clone(),
+        }
+    }
+    /// Something on a screen goes along with the next question, in words and as a picture.
+    pub fn point(&mut self, p: ScenePicked, now: Instant) {
+        if self.pointed.len() < 12 {
+            let ScenePicked {
+                name, text, path, ..
+            } = p;
+            self.pointed.push(Pointed { name, text, path })
+        }
+        self.weigh(now)
+    }
+    pub fn unpoint(&mut self, i: usize, desk: &mut Shared, now: Instant) {
+        if i < self.pointed.len() {
+            let path = self.pointed.remove(i).path;
+            self.weigh(now);
+            if !path.is_empty() {
+                desk.tell(Command::Forget { path })
+            }
+        }
+    }
     pub fn remove(&mut self, path: &str, desk: &mut Shared, now: Instant) {
         self.files.retain(|f| &**f != path);
         self.weigh(now);
@@ -490,7 +522,10 @@ impl Talk {
     ) -> bool {
         let with = with.unwrap_or_else(|| self.extra.clone());
         let followup = self.runs(desk);
-        let nothing = text.trim().is_empty() && with.is_empty() && self.files.is_empty();
+        let nothing = text.trim().is_empty()
+            && with.is_empty()
+            && self.files.is_empty()
+            && self.pointed.is_empty();
         if !desk.up || self.sent() && !followup || nothing || self.race.is_some() {
             return false;
         }
@@ -522,7 +557,11 @@ impl Talk {
             clip: None,
             chat: self.current.clone(),
             text: text.into(),
-            files: std::mem::take(&mut self.files),
+            files: std::mem::take(&mut self.files)
+                .into_iter()
+                .chain(self.pointed.iter().map(|p| p.path.clone()))
+                .filter(|p| !p.is_empty())
+                .collect(),
             with,
             named: std::mem::take(&mut self.named),
             model: self.model.clone(),
@@ -532,6 +571,8 @@ impl Talk {
             mode: desk.typed.then_some(self.mode),
             effort: (!self.once.is_empty()).then(|| self.once.clone()),
             window: None,
+            draft: (self.current.is_empty() && desk.screens).then(|| self.nick.clone()),
+            pointed: std::mem::take(&mut self.pointed),
         });
         self.asked = many.clone();
         desk.tell(match many.is_empty() {
@@ -582,14 +623,26 @@ impl Talk {
         desk: &mut Shared,
         now: Instant,
     ) -> bool {
-        let files = std::mem::take(&mut self.files);
-        let (draft, extra, once) = (self.draft.clone(), self.extra.clone(), self.once.clone());
         let was = std::mem::replace(&mut self.named, named);
+        let sent = self.send_with(text, vec![], desk, now);
+        self.named = was;
+        sent
+    }
+    /// The same with files of its own.
+    pub fn send_with(
+        &mut self,
+        text: &str,
+        files: Vec<Text>,
+        desk: &mut Shared,
+        now: Instant,
+    ) -> bool {
+        let files = std::mem::replace(&mut self.files, files);
+        let pointed = std::mem::take(&mut self.pointed);
+        let (draft, extra, once) = (self.draft.clone(), self.extra.clone(), self.once.clone());
         let several = std::mem::take(&mut self.several);
         let sent = self.send(text, Some(vec![]), desk, now);
-        self.several = several;
-        (self.files, self.draft, self.extra) = (files, draft, extra);
-        (self.once, self.named) = (once, was);
+        (self.several, self.pointed) = (several, pointed);
+        (self.files, self.draft, self.extra, self.once) = (files, draft, extra, once);
         sent
     }
     /// What an empty chat suggests: it is asked, or the chat it is about is opened.
@@ -925,6 +978,7 @@ impl Talk {
         self.sought = None;
         self.paths = None;
         self.named.clear();
+        self.nick = fresh_id().into();
         self.screens.clear();
         self.helped.clear();
         self.ask_effort = true;
@@ -978,6 +1032,9 @@ impl Talk {
         }
         self.draft = b.text.to_string();
         self.files = b.files;
+        self.pointed = b.pointed;
+        let of = |f: &Text| self.pointed.iter().any(|p| p.path == *f);
+        self.files.retain(|f| !of(f));
         self.extra = b.with;
         self.once = b.effort;
         self.weigh(now)

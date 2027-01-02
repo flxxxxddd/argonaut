@@ -7,6 +7,26 @@ The format is that of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), 
 
 ### Added
 
+- A page beside the chat, in the same window: the button with the two screens, or `/screen`. The agent opens what you work
+  on, sees it, clicks, types and reads its console, and you can use the same page with your own hands. It is the browser
+  that you have (Chrome, Chromium, Brave, Edge, Helium), hidden and with a profile of its own. In the settings you can
+  take Obscura instead, which comes with one click, or any browser at an address.
+- After it has changed something it looks at its own work and puts right what is wrong. Before and after stand under the
+  answer, with a slider between them.
+- The server of a project is found and started with its page, behind the fence, and ends with it.
+- An iPhone or an iPad beside the chat: the simulator of Xcode on a Mac, x86sim on Linux, which one click installs, and
+  Android phones and emulators through adb. The agent taps, types and swipes there, reads what is on the screen and starts
+  your app. `docs/install.md` says what the terms of Apple are about that.
+- Point at a thing on a page or a phone, and it goes into your question with its picture, its markup and its styles.
+- Console, network and the server under the page, with a button that has the agent fix what is red there.
+- As large as a phone, a tablet, a computer or its place, light or dark, or all of them at once.
+- Record what you do on a screen: a video, its steps in words, and the same steps again with one click. "It goes wrong here"
+  gives all of it to the agent.
+- Lay the picture of a design over a page or an app. It says how much is different, and the agent works until it fits.
+- Any program of the desktop on a hidden screen, on Linux: the agent starts yours there and tries it, and it is never in
+  your way.
+- What is open can be moved into a window of its own, and back.
+- The agent looks at pages of your own computer and of the project by itself. Any other site is asked for once in a chat.
 - A button for everything that had only a key or a slash command. Three dots over a chat open all that can be done with it,
   with the keys beside. Under the list of chats are what was used, chats of other agents, the palette and the keys, and
   the headphones beside the microphone begin a talk without hands.

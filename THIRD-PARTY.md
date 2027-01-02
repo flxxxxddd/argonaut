@@ -47,3 +47,11 @@ Whoever hands out binaries has to pass the notices of the crates along.
 
 bubblewrap, git, ImageMagick, poppler, notify-send and others are run as separate programs when they are installed. They
 are not a part of Argonaut. The list is in [docs/install.md](docs/install.md#what-it-uses).
+
+Three of them can be loaded with a button in the settings, from the pages of their makers and unchanged. None is a part of a
+release:
+
+- [Obscura](https://github.com/h4ckf0r0day/obscura), a browser without a window, under Apache-2.0.
+- [AXe](https://github.com/cameroncooke/AXe), hands for the simulator of Xcode, under GPL-3.0.
+- [x86sim](https://github.com/x86sim/x86sim), the simulator of Apple on Linux, under GPL-3.0. It loads files of Apple from
+  Apple, under the terms of Apple, see [docs/install.md](docs/install.md#iphones-on-a-computer-that-is-not-a-mac).

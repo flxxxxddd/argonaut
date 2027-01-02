@@ -44,6 +44,7 @@ mod renamed;
 pub mod repo;
 pub mod retell;
 pub mod schedule;
+pub mod screens;
 pub mod shellmarks;
 pub mod terminal;
 pub mod tiles;

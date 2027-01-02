@@ -356,7 +356,10 @@ impl Column {
         }
         let sets_off = t.sets_off();
         let focused = self.foot.area.read(cx).focused(window);
-        let full = !text.trim().is_empty() || !t.extra.is_empty() || !t.files.is_empty();
+        let full = !text.trim().is_empty()
+            || !t.extra.is_empty()
+            || !t.files.is_empty()
+            || !t.pointed.is_empty();
         let empty = t.messages.is_empty();
         let queued: Vec<String> = t
             .messages
@@ -371,6 +374,7 @@ impl Column {
             })
             .collect();
         let files: Vec<(Text, Option<Text>)> = t.files.iter().map(|f| (f.clone(), None)).collect();
+        let pointed = t.pointed.clone();
         let extra = t.extra.clone();
         let effort = match (&*t.once, &t.effort) {
             ("", Some(e)) => e.next.sent.to_string(),
@@ -649,6 +653,13 @@ impl Column {
                     .pt(u(12.))
                     .pb(u(10.))
                     .gap(u(8.))
+                    .when(!pointed.is_empty(), |d| {
+                        let to = to.clone();
+                        let out = move |i: usize, _: &mut Window, cx: &mut App| {
+                            to.act(cx, |t, d, now| t.unpoint(i, d, now));
+                        };
+                        d.child(files::pointed(&pointed, out, &l, window, cx))
+                    })
                     .when(!files.is_empty(), |d| {
                         d.child(files::tray("files", &files, Some(remove), &l, window, cx))
                     })

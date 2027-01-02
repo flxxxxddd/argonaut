@@ -28,6 +28,7 @@ use crate::{
     settings::Settings,
     side::Side,
     spots::Spots,
+    stage::Stage,
     talk::rows::RowKey,
     terminal::{Terminal, Whose},
     tiles::Tiles,
@@ -77,6 +78,8 @@ pub struct Page {
     /// the terminals beside the chats, and the one that was typed in last
     shells: Vec<(u32, Entity<Terminal>)>,
     typed: Option<u32>,
+    /// what is looked at beside a chat
+    pub stage: Option<Entity<Stage>>,
     chats: Entity<Chats>,
     /// how far the list of chats is out, in this frame
     pub slide: f32,
@@ -150,6 +153,7 @@ impl Page {
             columns: vec![],
             shells: vec![],
             typed: None,
+            stage: None,
             chats,
             slide: 0.,
             drawer: false,
@@ -200,11 +204,66 @@ impl Page {
             })
         }
     }
+    /// The place of the screens, as long as they stand here.
+    fn follow_stage(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let here = self.host.read(cx).desk.grid.find(Seat::Stage).is_some();
+        if here == self.stage.is_some() {
+            return;
+        }
+        if here {
+            let (host, me) = (self.host.clone(), cx.weak_entity());
+            self.stage = Some(cx.new(|cx| Stage::new(host, me, false, window, cx)));
+            return;
+        }
+        let had = self.here(window, cx) == Seat::Stage;
+        if self.floor.whole == Some(Seat::Stage) {
+            self.floor.whole = None
+        }
+        self.stage = None;
+        if had {
+            let me = cx.weak_entity();
+            window.defer(cx, move |w, cx| {
+                me.update(cx, |p, cx| p.home(w, cx)).ok();
+            })
+        }
+    }
+    /// This engine has them, and they are not switched off.
+    pub fn screens(&self, cx: &App) -> bool {
+        let d = &self.host.read(cx).desk;
+        d.screens && d.config.agent.screens.on != Some(false)
+    }
+    /// They come beside the chat, or go when they are there. An address is opened at once.
+    fn screen(&mut self, rest: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let address = rest.trim();
+        let stage = &self.host.read(cx).desk.stage;
+        let (whose, shown) = (stage.whose.clone(), stage.shown);
+        let front = self.host.read(cx).desk.front().key();
+        if address.is_empty() && shown && whose == front {
+            return self.close(Seat::Stage, window, cx);
+        }
+        self.floor.whole = None;
+        self.chat(cx, |t, d, _| match address {
+            "" => d.raise_stage(t),
+            at => d.show(
+                t,
+                argonaut_client::protocol::SceneOpen {
+                    address: Some(at.into()),
+                    ..Default::default()
+                },
+            ),
+        });
+        self.follow_stage(window, cx);
+        self.enter(Seat::Stage, window, cx)
+    }
     pub fn shell(&self, n: u32, _: &App) -> Option<Entity<Terminal>> {
         self.shells.iter().find(|s| s.0 == n).map(|s| s.1.clone())
     }
-    /// Where the keyboard is: in a terminal, or else in the chat in front.
+    /// Where the keyboard is: in a terminal or a screen, or else in the chat in front.
     pub fn here(&self, window: &Window, cx: &App) -> Seat {
+        let looks = |s: &Entity<Stage>| s.read(cx).has_keys(window, cx);
+        if self.stage.as_ref().is_some_and(looks) {
+            return Seat::Stage;
+        }
         let typed = |s: &&(u32, Entity<Terminal>)| s.1.read(cx).glass.is_focused(window);
         match self.shells.iter().find(typed) {
             Some(s) => Seat::Shell(s.0),
@@ -221,6 +280,11 @@ impl Page {
             Seat::Talk(id) => {
                 self.face(id, cx);
                 self.home(window, cx)
+            }
+            Seat::Stage => {
+                if let Some(s) = self.stage.clone() {
+                    s.update(cx, |s, cx| s.enter(window, cx))
+                }
             }
             Seat::Hole => {}
         }
@@ -301,12 +365,27 @@ impl Page {
                 }
                 cx.notify()
             }
+            Seat::Stage => {
+                let was = self.here(window, cx);
+                self.host.update(cx, |h, cx| {
+                    h.with_desk(cx, |d| {
+                        let whose = d.stage.whose.clone();
+                        d.stage.lower(&whose)
+                    })
+                });
+                self.follow_stage(window, cx);
+                if was == seat {
+                    self.home(window, cx)
+                }
+                cx.notify()
+            }
             Seat::Hole => {}
         }
     }
     /// A column for every chat that is open.
     pub fn follow(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.follow_shells(window, cx);
+        self.follow_stage(window, cx);
         // another chat has come to the front: what is beside belongs to that one now
         if let Some(kind) = self.side {
             let front = self.host.read(cx).desk.front();
@@ -362,6 +441,9 @@ impl Page {
                 self.home(window, cx)
             }
             Said::Visit(url) => cx.open_url(url),
+            Said::Copied(text) => {
+                cx.write_to_clipboard(ClipboardItem::new_string(text.to_string()))
+            }
             Said::Saved(_) | Said::Quick(_) => {}
         }
     }
@@ -576,7 +658,7 @@ impl Page {
         match id {
             "tiles" => self.command("overview", "", window, cx),
             "usage" => self.command("spent", "", window, cx),
-            "git" | "film" => self.command(id, "", window, cx),
+            "git" | "film" | "screen" => self.command(id, "", window, cx),
             "close" if self.full.is_some() => self.uncover(window, cx),
             "new" | "below" | "beside" | "free" | "retry" => self.command(id, "", window, cx),
             "close" if self.settings.is_some() => self.shut_settings(window, cx),
@@ -1100,6 +1182,8 @@ impl Page {
             _ if is(&["pause", "stop"]) && !busy => "nothing runs",
             _ if name == "terminal" && !d.shells_too => "not in this version",
             _ if name == "film" && !d.films => "not in this version",
+            _ if name == "screen" && !d.screens => "not in this version",
+            _ if name == "screen" && !self.screens(cx) => "it is switched off in the settings",
             _ if name == "film" && t.current.is_empty() => "nothing was done here yet",
             _ if name == "git" && !d.gits || name == "import" && !d.brings => "not in this version",
             _ if name == "git" && t.project.is_empty() => "this chat works in no folder",
@@ -1210,6 +1294,7 @@ impl Page {
             "beside" => self.more("", window, cx),
             "below" => self.under(window, cx),
             "terminal" => self.terminal(window, cx),
+            "screen" => self.screen(rest, window, cx),
             "zoom" => {
                 let id = self.front(cx);
                 self.whole(Seat::Talk(id), window, cx)

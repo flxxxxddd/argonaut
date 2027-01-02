@@ -386,6 +386,11 @@ pub async fn prepare(paths: &Paths, id: &str, c: &V) -> Result<V, String> {
                 extra.push(json!({"name":name,"text":context(paths,s(name),&c["window"]).await}))
             }
         }
+        // things on a screen that the user has pointed at
+        for p in list(&c["pointed"]).iter().take(20) {
+            let text: String = s(&p["text"]).chars().take(HELD).collect();
+            extra.push(json!({"name":p["name"],"text":text,"point":true}))
+        }
         for file in list(&c["files"]) {
             kept.push(attach(paths, id, Path::new(s(file))).await?)
         }

@@ -190,6 +190,36 @@ first: a folder ends with `/`, `near` is one the chat has worked with, and what 
 What is named goes along when the question is sent, up to 60 000 letters of each. A file outside of the project only does
 when the window says with `named` that it was picked by hand, and a file that holds keys never does.
 
+### What is open beside a chat
+
+```text
+window   {"do":"screens","chat":"…"}
+engine   {"screens":{"chat":"…","open":[…],"can":{"browsers":[…],"x86sim":true,"ways":[…],…}}}
+window   {"do":"screen","act":"open","chat":"…","serve":true}
+engine   {"screen":{"id":"s1","kind":"page","title":"Shop","place":"http://localhost:5173/",…}}
+window   {"do":"screen","act":"watch","id":"s1","wide":900,"high":600}
+engine   {"frame":{"id":"s1","n":1,"kind":"image/jpeg","data":"…"}}
+window   {"do":"screen","act":"seen","id":"s1"}
+engine   {"frame":{…}}
+```
+
+`hello` has `"screens":true` when an engine can do this. `open` takes one of `address`, `serve`, `command`, `device` and
+`program`. A chat that does not exist yet is called by a name the window makes up, `draft`; the same name in `send` makes
+what was opened belong to the new chat.
+
+A picture comes only after `seen` has said that the last one was drawn, so a slow window gets fewer and never old ones. All
+places are points of the screen, whatever size the picture has. `touch` is `down`, `move`, `up` or `wheel`; `key`, `text`,
+`go`, `back`, `reload`, `size`, `dark` and `button` do what they say.
+
+`under` tells what lies at a place (`screen-under`), `pick` takes it: `picked` has its name, its words for the model and a
+picture, and goes along in `pointed` and `files` of the next `send`. `screen-log` is the console, the network and the
+server. `record`, `stop` and `replay` keep the steps (`screen-film`), `matrix` makes a picture for each size
+(`screen-cells`). With `get` the command `screens` loads `obscura`, `axe` or `x86sim`, and `screen-get` says how far it is.
+
+The agent uses the same with its tool `screen`: a `tool` part then has the `screen`, what was done as `act`, and `shots`. In
+a state `ask` with a `host` somebody else's site is asked for. A `message` with `seen` has a picture from before its first
+edit and one from its end.
+
 ### Many at once
 
 `{"do":"tiles","chats":[ID,…]}` is answered with `tiles`, a few words about each: `does` is `thinks`, `writes`, `runs`,
@@ -231,6 +261,7 @@ pieces that are told and not used yet.
 | what was changed | `changes` `film` `undo` `copies` `export` `handoff` |
 | how much fits | `inspect` `compact` `compact-apply` `compact-undo` `compact-mode` `context-limit` |
 | what it knows | `instructions` `skills` `memory` `profiles` |
+| what is open beside a chat | `screens` `screen` |
 | what runs beside | `verify` `hooks` `schedules` `mcp` `workers` `helper` |
 | settings | `provider` `check` `fetch` `alias` `star` `model` `effort` `web` `fence` `access` `link` `doctor` |
 | a few words without a chat | `quick` |

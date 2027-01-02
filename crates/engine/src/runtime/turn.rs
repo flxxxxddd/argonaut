@@ -1,3 +1,6 @@
+mod see;
+pub(super) use see::listed;
+
 use super::*;
 use crate::{
     context::{CUT, CUT_COMMAND},
@@ -113,6 +116,7 @@ struct Turn {
     finder: Option<Request>,
     /// The project follows the work without a question.
     alone: bool,
+    eyes: see::Eyes,
 }
 struct Ahead {
     /// So many messages of this answer are in it.
@@ -330,13 +334,16 @@ impl Turn {
             return;
         };
         let at = compact::tail(added);
+        // It reads the words only.
+        let mut steps = added[..at].to_vec();
+        context::forget_pictures(&mut steps, 0);
         // Three bytes for a token, as everywhere. A small part is not worth the price.
-        let size = serde_json::to_vec(&added[..at]).map_or(0, |v| v.len() as u64 / 3);
+        let size = serde_json::to_vec(&steps).map_or(0, |v| v.len() as u64 / 3);
         if at == 0 || size < usable * 15 / 100 {
             return;
         }
         let (mut teller, client, tx) = (teller.clone(), client.clone(), self.tx.clone());
-        let (api, steps) = (r.api(), added[..at].to_vec());
+        let api = r.api();
         let (chat, keep) = (self.chat.clone(), s(&r.view["keep"]).to_owned());
         let task = tokio::spawn(async move {
             let part = retell::Part::Steps(api, &steps);
@@ -665,6 +672,17 @@ impl Turn {
                 && !std::mem::replace(&mut unsigned, true)
                 && generation::unsign(added)
             {
+                continue;
+            }
+            if let crate::stream::Error::Http(f) = &e
+                && matches!(f.status, 400 | 404 | 415 | 422 | 500 | 501)
+                && generation::sightless(&f.text)
+                && context::forget_pictures(added, 0)
+            {
+                // it goes on with what the screens say in words
+                generation::unsign(added);
+                r.is_blind();
+                self.eyes.sees = false;
                 continue;
             }
             if let crate::stream::Error::Http(f) = &e
@@ -1396,7 +1414,10 @@ impl Turn {
             Err(t) => (t, true),
         };
         if !bad {
-            self.follow(i, wrote, &mut text).await?
+            self.follow(i, wrote, &mut text).await?;
+            if wrote {
+                self.changed().await
+            }
         }
         let p = &mut self.parts()[i];
         p["state"] = json!("done");
@@ -1458,6 +1479,7 @@ impl Turn {
         if let Some(why) = ready {
             return self.denied(call, why).await;
         }
+        self.glance(&call.name).await;
         let outcome = self.step(paths, call, before, typed).await?;
         self.fire(
             paths,
@@ -1507,6 +1529,9 @@ impl Turn {
             }
             if matches!(call.name.as_str(), "search_web" | "read_page") {
                 return self.online(call, before).await;
+            }
+            if call.name == "screen" {
+                return self.screen(paths, call, before).await;
             }
             return self.typed(paths, call, before).await;
         }
@@ -1592,7 +1617,8 @@ impl Turn {
         p["output"] = json!(text);
         p["code"] = json!(code);
         p["told"] = json!(told);
-        if !left.files.is_empty() || left.more > 0 {
+        let wrote = !left.files.is_empty() || left.more > 0;
+        if wrote {
             // the names of some are enough to say what it was
             let some = left.files.iter().take(20);
             let some: Vec<V> = some
@@ -1602,6 +1628,9 @@ impl Turn {
                 json!({"files":some,"count":left.files.len() + left.more,"more":left.more})
         }
         self.save(Point::Save).await?;
+        if wrote {
+            self.changed().await
+        }
         let artifact = paths.state.join("runs").join(s(&job.part["id"]));
         let _ = tokio::fs::remove_file(artifact.with_extension("code")).await;
         let _ = tokio::fs::remove_file(artifact).await;
@@ -1623,6 +1652,7 @@ impl Turn {
                 .unwrap_or(&req.model)
         );
         let mut added = vec![];
+        self.eyes.sees = req.sees();
         let mut cuts = 0;
         let started = Instant::now();
         for step in 0.. {
@@ -1684,6 +1714,12 @@ impl Turn {
                 self.message["note"] = json!("cut off: the chat got too long for this model")
             }
             if answer.calls.is_empty() {
+                if req.typed && !req.limits.no_tools && self.unseen() {
+                    self.message["looks"] = json!([step]);
+                    added.push(answer.said);
+                    added.push(json!({"role":"user","content":context::LOOK}));
+                    continue;
+                }
                 break;
             }
             if req.limits.no_tools {
@@ -1722,7 +1758,7 @@ impl Turn {
             {
                 *text += &hint
             }
-            added.extend(req.api().results(&done));
+            self.show(req.api(), &mut added, req.api().results(&done));
             if !self.message["plan_end"].is_null() {
                 return Ok(());
             }
@@ -1809,6 +1845,7 @@ pub(super) fn spawn(owner: &Owner, id: &str) -> tokio::task::JoinHandle<()> {
         fence: fence::Fence::of(&owner.cfg),
         finder: owner.quickest(s(&c["model"])).ok(),
         alone: moves::follows(&owner.cfg) == "auto",
+        eyes: see::Eyes::of(&owner.eyes, &owner.cfg),
     };
     let view = c["view"].clone();
     let compact = c["compact"].as_str().unwrap_or(view::mode(&owner.cfg));
@@ -1835,6 +1872,7 @@ pub(super) fn spawn(owner: &Owner, id: &str) -> tokio::task::JoinHandle<()> {
         if let Err(e) = result {
             turn.message["error"] = json!(e)
         }
+        turn.difference().await;
         turn.stamp();
         let _ = turn.tx.send(turn.send(Point::Done, None)).await;
     })

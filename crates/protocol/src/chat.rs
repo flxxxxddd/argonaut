@@ -196,6 +196,8 @@ wire! {
         pub receipt: Option<Usage>,
         pub unsent: Vec<Arc<Message>>,
         pub queued: Vec<Arc<Message>>,
+        /// what has changed on the screen with this answer
+        pub seen: Option<crate::Seen>,
     }
     pub struct Beaten {
         pub model: Text,
@@ -214,6 +216,8 @@ wire! {
         /// where it is, when it is a file that was named
         pub at: Text,
         pub text: Text,
+        /// something on a screen that was pointed at
+        pub point: bool,
     }
     pub struct Approved {
         pub revision: u64,
@@ -290,6 +294,15 @@ wire! {
         pub workers: Vec<Worker>,
         pub links: Vec<Link>,
         pub page: Option<Page>,
+        /// the screen it works on, and what it does there
+        pub screen: Text,
+        pub act: Text,
+        pub shots: Vec<crate::SceneShot>,
+        pub video: Text,
+        /// whose page it is, when that is asked for
+        pub host: Text,
+        /// a server or a program behind the fence, which goes on after the step
+        pub serves: bool,
     }
     pub struct Left {
         /// some of them by their names

@@ -99,6 +99,7 @@ pub static ALL: &[Action] = &[
     on("window", "seek", "search", "main-f", "find words in this chat", "search in page поиск в чате слова"),
     on("window", "side", "note", "main-shift-b", "the panel on the side", "right panel панель справа"),
     on("window", "terminal", "terminal-2", "main-j ctrl-`", "into a terminal, and back to the chat", "shell терминал"),
+    on("window", "screen", "devices", "main-i", "a page, a phone or a program beside the chat", "browser simulator preview screen iphone android localhost dev server браузер симулятор экран превью айфон"),
     on("window", "diff", "history", "main-shift-g", "what was changed", "changes правки изменения"),
     on("window", "settings", "settings", "main-,", "settings", "preferences настройки"),
     on("window", "help", "info-circle", "main-/", "every command and key", "shortcuts справка клавиши"),

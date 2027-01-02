@@ -2,7 +2,7 @@
 use serde::Serialize;
 use serde_json::Value;
 
-use crate::{Given, Mode, Profile, ReplyDraft, Text};
+use crate::{Given, Mode, Profile, ReplyDraft, SceneAct, ScreensSet, Text};
 
 /// The name of a chat. An empty one is a chat that does not exist yet.
 pub type Chat = Text;
@@ -147,6 +147,9 @@ pub enum Command {
     /// `skip`: no step is asked for, anywhere. `follow`: `ask`, `auto` or `off`.
     Access { #[serde(skip_serializing_if = "none")] skip: Option<bool>, #[serde(skip_serializing_if = "none")] follow: Option<Text> },
     Link(LinkAct),
+    /// what is open beside a chat, and the settings; `get` loads `obscura`, `axe` or `x86sim`
+    Screens { chat: Chat, draft: Text, #[serde(skip_serializing_if = "none")] project: Option<Text>, #[serde(skip_serializing_if = "none")] set: Option<ScreensSet>, #[serde(skip_serializing_if = "none")] get: Option<Text> },
+    Screen { #[serde(flatten)] act: SceneAct },
 
     // ── a few words, without a chat ──
     Quick { id: Text, act: Text, text: String, #[serde(skip_serializing_if = "none")] own: Option<String> },
@@ -177,6 +180,21 @@ pub struct Send {
     pub effort: Option<Text>,
     #[serde(skip_serializing_if = "none")]
     pub window: Option<Window>,
+    /// What a new chat was called while it was not written yet: what was opened beside it stays with it.
+    #[serde(skip_serializing_if = "none")]
+    pub draft: Option<Text>,
+    /// things on a screen that were pointed at
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub pointed: Vec<Pointed>,
+}
+/// Words that go along with a question under a name.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct Pointed {
+    pub name: Text,
+    pub text: Text,
+    /// its picture, which is among the files as well
+    pub path: Text,
 }
 /// The window that was in front.
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]

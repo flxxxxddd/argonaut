@@ -1,7 +1,7 @@
 //! Files that go along: pictures as they are, the rest by name. They glide to their places when one goes.
 use std::{path::Path, rc::Rc};
 
-use argonaut_client::protocol::Text;
+use argonaut_client::protocol::{Pointed, Text};
 use argonaut_ui::{motion::Ease, motion::key, *};
 use gpui::{prelude::*, *};
 
@@ -201,6 +201,96 @@ fn file(
             }
         })
         .into_any_element()
+}
+
+/// Things on a screen that were pointed at, each with its picture and its name. A click takes one away.
+pub fn pointed(
+    all: &[Pointed],
+    remove: impl Fn(usize, &mut Window, &mut App) + 'static,
+    l: &Look,
+    window: &mut Window,
+    cx: &mut App,
+) -> Div {
+    let remove = Rc::new(remove);
+    let all: Vec<_> = all
+        .iter()
+        .enumerate()
+        .map(|(i, p)| {
+            // the same thing can be pointed at twice
+            let k = key(("pointed", &p.path, &p.name));
+            let hot = motion::is_hot(k);
+            let edge = motion::dye(key((k, "edge")), if hot { l.accent } else { l.line }, 140.);
+            let (remove, ink) = (remove.clone(), l.accent);
+            let one = warmed(div().id(("pointed", i)), k)
+                .flex()
+                .items_center()
+                .h(u(46.))
+                .pl(u(6.))
+                .pr(u(11.))
+                .gap(u(9.))
+                .rounded(u(l.round(14.)))
+                .bg(l.card)
+                .border_1()
+                .border_color(edge)
+                .cursor_pointer()
+                .child(
+                    div()
+                        .flex_none()
+                        .size(u(34.))
+                        .rounded(u(l.round(9.)))
+                        .overflow_hidden()
+                        .bg(l.control)
+                        .child(
+                            img(Path::new(&*p.path).to_path_buf())
+                                .size_full()
+                                .rounded(u(l.round(9.)))
+                                .object_fit(ObjectFit::Cover)
+                                .with_fallback(move || {
+                                    div()
+                                        .size_full()
+                                        .flex()
+                                        .items_center()
+                                        .justify_center()
+                                        .child(icon("pointer", 16., ink))
+                                        .into_any_element()
+                                }),
+                        ),
+                )
+                .child(
+                    col()
+                        .flex_1()
+                        .min_w_0()
+                        .child(said(one_line(&p.name)).text_size(u(12.)))
+                        .child(
+                            label("pointed at")
+                                .text_size(u(11.))
+                                .font_weight(FontWeight::MEDIUM)
+                                .text_color(l.muted),
+                        ),
+                )
+                .child(icon("x", 13., if hot { l.accent } else { l.muted }).flex_none())
+                .aria_label(SharedString::from(format!(
+                    "leave {} out",
+                    one_line(&p.name)
+                )))
+                .on_click(move |_, w, cx| {
+                    cx.stop_propagation();
+                    remove(i, w, cx)
+                });
+            let name = measure(&one_line(&p.name), 12., FontWeight::SEMIBOLD, window);
+            div()
+                .flex_none()
+                .w(u((name + 84.).clamp(150., 260.)))
+                .child(
+                    arrive(first_seen(k, window, cx))
+                        .index(i)
+                        .from(0.)
+                        .small(0.7)
+                        .wrap(one.w_full()),
+                )
+        })
+        .collect();
+    div().w_full().flex().flex_wrap().gap(u(GAP)).children(all)
 }
 
 #[cfg(test)]

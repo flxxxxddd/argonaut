@@ -30,7 +30,7 @@ static ASKER: AtomicU64 = AtomicU64::new(0);
 const KEPT: usize = 2000;
 const KEPT_BYTES: usize = 4_000_000;
 /// News of the store go to everyone, an answer only to the one who asked.
-const NEWS: [&str; 16] = [
+const NEWS: [&str; 17] = [
     "mute",
     "workers",
     "config",
@@ -47,6 +47,7 @@ const NEWS: [&str; 16] = [
     "verify",
     "terminal",
     "shot",
+    "screen",
 ];
 pub struct Hub {
     epoch: String,
@@ -171,6 +172,24 @@ impl Hub {
                 inner.bytes -= old.len()
             }
         }
+    }
+}
+impl Hub {
+    /// Only to these windows, and kept for nobody: a picture that came too late is worth nothing. A window that is
+    /// behind misses it.
+    fn hand(&self, to: &[u64], event: &V) {
+        let line: Arc<str> = format!("{event}\n").into();
+        let inner = self.inner.lock().unwrap();
+        for c in to.iter().filter_map(|id| inner.clients.get(id)) {
+            let _ = c.tx.try_send(line.clone());
+        }
+    }
+}
+/// Says something to some windows that will be old in a moment. Everyone may call it, at any time.
+pub fn hand(to: &[u64], event: V) {
+    match Hub::get() {
+        Some(hub) => hub.hand(to, &event),
+        None => drop(emit(event)),
     }
 }
 pub fn asked_by(id: u64) {

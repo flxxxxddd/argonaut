@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>A small shop</title>
+<meta name="viewport" content="width=device-width">
+<style>
+  :root { color-scheme: light dark; --b: #fff; --f: #222 }
+  @media (prefers-color-scheme: dark) { :root { --b: #111; --f: #eee } }
+  body { margin: 0; padding: 20px; font: 16px sans-serif; background: var(--b); color: var(--f) }
+  .tall { height: 1400px }
+  button { padding: 8px 14px }
+  .over { position: fixed; inset: 0; background: #0008; display: none }
+  .over.on { display: grid; place-items: center }
+  @media (max-width: 500px) { .wide { display: none } }
+</style>
+<header><h1>A small shop</h1><nav><a href="#two">Second part</a> <a href="/other.html">Other page</a></nav></header>
+<main>
+  <p class="wide">Only on wide screens</p>
+  <form onsubmit="event.preventDefault(); said.textContent = 'hello ' + name_.value + ', ' + size.value + (gift.checked ? ', as a gift' : '')">
+    <label>Your name <input id="name_" placeholder="who"></label>
+    <input type="checkbox" id="fast" hidden><label for="fast">Quickly</label>
+    <label>Size <select id="size"><option>small</option><option>large</option></select></label>
+    <label><input type="checkbox" id="gift"> as a gift</label>
+    <button>Order</button>
+    <button type="button" disabled>Not now</button>
+  </form>
+  <p id="said" role="status"></p>
+  <button id="ask" onclick="over.classList.add('on')">Ask</button>
+  <button id="broken" onclick="console.warn('soon', {a: 1}); null.x">Break</button>
+  <button id="load" onclick="fetch('/none.json').then(r => said.textContent = 'got ' + r.status)">Load</button>
+  <button id="later" onclick="setTimeout(() => said.textContent = 'it is done', 500)">Later</button>
+  <div class="tall"></div>
+  <h2 id="two">Second part</h2>
+  <shop-card></shop-card>
+</main>
+<div class="over" id="over"><div role="dialog" aria-label="Sure?"><button onclick="over.classList.remove('on')">Yes</button></div></div>
+<script>
+  customElements.define("shop-card", class extends HTMLElement {
+    connectedCallback() { this.attachShadow({ mode: "open" }).innerHTML = "<button onclick=\"said.textContent='inside'\">In a shadow</button>" }
+  });
+  console.log("ready", 3);
+</script>

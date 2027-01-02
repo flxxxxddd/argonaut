@@ -62,6 +62,9 @@ fn typical(model: &str) -> Option<(u64, u64)> {
     }
 }
 
+/// What one picture of a screen costs about, in tokens. They are made so that none costs more.
+pub(crate) const SHOT: u64 = 1600;
+
 /// The server keeps what it has read up to here.
 fn mark(content: &mut V) {
     if content.is_string() {
@@ -118,7 +121,12 @@ impl Request {
         messages.extend_from_slice(added);
         let original_len = messages.len();
         let (path, body) = self.body(messages, most, platform);
-        let wire = bytes(&body);
+        // Pictures of this answer are not like text: what each of them costs is known.
+        let steps = || list(&body["messages"]).iter().rev().take(added.len());
+        let shots = steps().flat_map(|m| list(&m["content"]));
+        let shots = shots.filter(|p| matches!(s(&p["type"]), "image" | "image_url"));
+        let (shots, shown) = shots.fold((0, 0), |(n, size), p| (n + 1, size + bytes(p)));
+        let wire = bytes(&body) - shown;
         let mut sizes = json!({});
         let mut remaining = wire;
         let mut count = |key: &str, v: &V| {
@@ -126,7 +134,7 @@ impl Request {
                 return;
             }
             let n = bytes(v);
-            remaining -= n;
+            remaining = remaining.saturating_sub(n);
             sizes[key] = json!(sizes[key].as_u64().unwrap_or_default() + n);
         };
         count("instructions", &body["system"]);
@@ -154,7 +162,11 @@ impl Request {
                 .unwrap_or_default();
             if let Some(parts) = content.as_array() {
                 for (j, p) in parts.iter().enumerate() {
-                    if matches!(s(&p["type"]), "image" | "image_url" | "document" | "file") {
+                    let drawn = matches!(s(&p["type"]), "image" | "image_url");
+                    if drawn && latest.is_some_and(|l| i > l) {
+                        continue;
+                    }
+                    if drawn || matches!(s(&p["type"]), "document" | "file") {
                         media += bytes(p)
                     }
                     count(if j < files { "attachments" } else { category }, p);
@@ -214,7 +226,7 @@ impl Request {
                 .saturating_sub(((c.bytes - wire) as f64 * rate) as u64),
             None if self.ratio.is_some() => (text as f64 * rate).ceil() as u64,
             None => text.div_ceil(3),
-        };
+        } + shots * SHOT;
         let priced = media == 0 || known.is_some();
         let method = match (exact, media > 0, known.is_some(), self.ratio.is_some()) {
             (true, ..) => "counted",
@@ -225,7 +237,7 @@ impl Request {
         };
         let estimate = priced.then_some(floor);
         let free = usable.zip(estimate).map(|(n, e)| n.saturating_sub(e));
-        let mut report = json!({"limitSource":source,"limitFetched":age,"limitStale":age.map(|at| now().saturating_sub(at) > 86400),"ownerInput":owner,"provider":self.provider["id"],"model":self.model,"path":path,"bytes":wire,"breakdownBytes":sizes,"estimate":estimate,"floor":floor,"media":media,"method":method,"window":window,"inputLimit":separate,"outputLimit":output,"reserve":reserve,"margin":margin,"usable":usable,"free":free});
+        let mut report = json!({"limitSource":source,"limitFetched":age,"limitStale":age.map(|at| now().saturating_sub(at) > 86400),"ownerInput":owner,"provider":self.provider["id"],"model":self.model,"path":path,"bytes":wire,"breakdownBytes":sizes,"estimate":estimate,"floor":floor,"media":media,"shots":shots,"method":method,"window":window,"inputLimit":separate,"outputLimit":output,"reserve":reserve,"margin":margin,"usable":usable,"free":free});
         // Freeze the tariff at dispatch; repricing retained history would make
         // old receipts change when the catalog or active route changes.
         if let Some(pricing) = self.pricing() {

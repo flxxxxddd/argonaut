@@ -51,6 +51,8 @@ pub struct Limits {
     /// This server does not count tokens on request.
     pub no_count: bool,
     pub no_search: bool,
+    /// It takes no pictures.
+    pub blind: bool,
 }
 /// What a server has said about the size of one request.
 #[derive(Clone, Copy)]
@@ -269,6 +271,8 @@ impl Request {
                 && c["provider"] == self.provider["id"]
             {
                 let media = c["media"].as_u64().unwrap_or_default();
+                let shots = c["shots"].as_u64().unwrap_or_default();
+                let input = input.saturating_sub(shots * snapshot::SHOT);
                 if self.counted.is_none() && input > 0 {
                     self.counted = Some(Counted {
                         bytes,
@@ -281,6 +285,18 @@ impl Request {
                     return;
                 }
             }
+        }
+    }
+    /// Pictures are worth their price for it. What is not known of it is tried.
+    pub fn sees(&self) -> bool {
+        let said = &self.metadata()["sees"];
+        let known = || known::model(&self.model).is_none_or(|m| m["blind"] != true);
+        !self.limits.blind && said.as_bool().unwrap_or_else(known)
+    }
+    pub(crate) fn is_blind(&mut self) {
+        self.limits.blind = true;
+        if let Some(cache) = &self.cache {
+            cache.remember(self)
         }
     }
     pub(crate) fn refuses_search(&mut self) {
@@ -328,7 +344,9 @@ impl Request {
             self.counted = Some(Counted {
                 bytes: snap.report["bytes"].as_u64().unwrap_or_default(),
                 media: snap.report["media"].as_u64().unwrap_or_default(),
-                tokens,
+                tokens: tokens.saturating_sub(
+                    snap.report["shots"].as_u64().unwrap_or_default() * snapshot::SHOT,
+                ),
             })
         }
         tokens.is_some()
@@ -473,6 +491,13 @@ pub fn foreign(text: &str) -> bool {
     text.contains("bound to a different conversation")
         || text.contains("signature") && text.contains("thinking") && text.contains("invalid")
 }
+/// The server says that the model takes no pictures.
+pub fn sightless(text: &str) -> bool {
+    let text = text.to_lowercase();
+    ["image", "picture", "vision", "multimodal", "multi-modal"]
+        .iter()
+        .any(|w| text.contains(w))
+}
 /// The answer goes on without its earlier reasoning. Text and calls stay.
 pub fn unsign(added: &mut [V]) -> bool {
     let mut changed = false;
@@ -548,6 +573,7 @@ impl Compatibility {
         target.no_cache |= r.limits.no_cache;
         target.no_count |= r.limits.no_count;
         target.no_search |= r.limits.no_search;
+        target.blind |= r.limits.blind;
         if !r.limits.efforts.is_empty() {
             target.efforts = r.limits.efforts.clone()
         }

@@ -1,0 +1,28 @@
+[package]
+name = "argonaut-screens"
+description = "What a program looks like while it runs: pages in a browser, phones, and programs of the desktop, all seen and touched in one way"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+argonaut-platform.workspace = true
+base64 = "0.22"
+futures-util = { version = "0.3", default-features = false, features = ["sink"] }
+image.workspace = true
+regex = "1"
+serde = { workspace = true, features = ["rc"] }
+serde_json.workspace = true
+tokio = { workspace = true, features = ["rt", "macros", "sync", "process", "time", "io-util", "net", "fs"] }
+tokio-tungstenite = { version = "0.30", default-features = false, features = ["connect"] }
+url = "2"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+x11rb = { version = "0.13", features = ["xtest"] }
+
+[dev-dependencies]
+tempfile.workspace = true
+tokio = { workspace = true, features = ["rt-multi-thread"] }

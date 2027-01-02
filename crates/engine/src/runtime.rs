@@ -17,6 +17,7 @@ mod purse;
 mod queue;
 mod race;
 mod run;
+mod screens;
 pub(crate) use run::GO_ON;
 mod search;
 mod servers;
@@ -91,6 +92,7 @@ struct Owner {
     telling: HashMap<String, Vec<tokio::sync::oneshot::Sender<V>>>,
     checks_log: checks::Checks,
     board: terminal::Board,
+    eyes: crate::screens::Screens,
     watch: watch::Watch,
     mcp: mcp::Pool,
     /// Which window waits for the next preview, search and quick answer.
@@ -327,7 +329,7 @@ impl Owner {
         if c["do"] == "hello" {
             self.deltas = c["deltas"] == true;
             self.typed = c["tools"] == true;
-            let mut hello = json!({"deltas":self.deltas,"tools":self.typed,"shells":true,"ideas":true,"recipes":true,"git":true,"bring":true,"race":true,"film":true});
+            let mut hello = json!({"deltas":self.deltas,"tools":self.typed,"shells":true,"ideas":true,"recipes":true,"git":true,"bring":true,"race":true,"film":true,"screens":true});
             if let Some(hub) = protocol::Hub::get() {
                 // One old window decides for all: everyone understands whole messages.
                 self.deltas = hub.deltas(protocol::asker(), self.deltas);
@@ -368,6 +370,8 @@ impl Owner {
             "recipes" => return self.recipes(&c),
             "git" => return self.git(&c),
             "film" => return self.film(&c),
+            "screens" => return self.screens(&c),
+            "screen" => return self.screen(&c),
             "bring" => return self.bring(&c),
             "tiles" => {
                 let of = |id: &V| self.chats.items.get(s(id)).map(tiles::tile);
@@ -508,8 +512,16 @@ impl Owner {
             return Ok(());
         }
         match s(&c["do"]) {
-            "delete" => self.race_left(s(&c["chat"])),
-            "wipe" => self.races_gone(),
+            "delete" => {
+                self.race_left(s(&c["chat"]));
+                let (eyes, id) = (self.eyes.clone(), s(&c["chat"]).to_owned());
+                tokio::spawn(async move { eyes.close_of(&id).await });
+            }
+            "wipe" => {
+                self.races_gone();
+                let eyes = self.eyes.clone();
+                tokio::spawn(async move { eyes.close_all().await });
+            }
             _ => {}
         }
         match self.chats.command(&c) {
@@ -567,6 +579,7 @@ pub fn serve(paths: Paths, detached: bool) -> io::Result<()> {
         plan: view::Plan::default(),
         checks_log: checks::Checks::default(),
         board: terminal::Board::default(),
+        eyes: crate::screens::Screens::new(&paths),
         watch: watch::Watch::default(),
         mcp: mcp::Pool::default(),
         asked: [0; 3],
@@ -651,12 +664,17 @@ pub fn serve(paths: Paths, detached: bool) -> io::Result<()> {
             Event::Joined(_) => owner.greet()?,
             Event::Left(id) => {
                 owner.watch.left(id);
+                owner.eyes.left(id);
                 // The rest may understand deltas now.
                 if let Some(hub) = protocol::Hub::get() {
                     owner.deltas = hub.deltas(id, true)
                 }
             }
-            Event::Tick => owner.tick()?,
+            Event::Tick => {
+                let (eyes, busy) = (owner.eyes.clone(), owner.working());
+                tokio::spawn(async move { eyes.sweep(|id| busy.iter().any(|b| b == id)).await });
+                owner.tick()?
+            }
             Event::Inspected(n, data) => {
                 if n == owner.preview.generation {
                     emit(json!({"inspection":data}))?
@@ -699,6 +717,10 @@ pub fn serve(paths: Paths, detached: bool) -> io::Result<()> {
             Event::Account(original, update, add) => owner.account(original, update, add)?,
             Event::End => {
                 owner.shutdown();
+                // browsers, servers and phones that were started here do not outlive it
+                let eyes = owner.eyes.clone();
+                let most = Duration::from_secs(4);
+                let _ = rt.block_on(async { tokio::time::timeout(most, eyes.close_all()).await });
                 break;
             }
             Event::Command(mut c) => {

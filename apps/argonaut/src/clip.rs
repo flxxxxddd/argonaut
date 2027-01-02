@@ -77,6 +77,42 @@ fn sorted(item: &ClipboardItem, mut keep: impl FnMut(&Image) -> Option<PathBuf>)
         _ => Clip::Words(text.replace("\r\n", "\n")),
     }
 }
+/// A picture goes into the clipboard. On Linux the window can only put words there, so a program does it that most have.
+pub fn picture(at: &Path, cx: &mut App) {
+    #[cfg(target_os = "linux")]
+    {
+        let wayland = std::env::var_os("WAYLAND_DISPLAY").is_some_and(|d| !d.is_empty());
+        let png = at.extension().is_some_and(|e| e == "png");
+        let kind = if png { "image/png" } else { "image/jpeg" };
+        let (name, args): (_, &[&str]) = match wayland {
+            true => ("wl-copy", &["--type", kind]),
+            false => ("xclip", &["-selection", "clipboard", "-t", kind, "-i"]),
+        };
+        let done = argonaut_platform::which(name).and_then(|p| {
+            let mut run = std::process::Command::new(p);
+            run.args(args).stdin(std::fs::File::open(at).ok()?);
+            run.stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null());
+            let mut child = run.spawn().ok()?;
+            // it ends by itself, and nobody waits for it in the window
+            std::thread::spawn(move || child.wait());
+            Some(())
+        });
+        if done.is_none() {
+            cx.write_to_clipboard(ClipboardItem::new_string(at.display().to_string()))
+        }
+    }
+    #[cfg(not(target_os = "linux"))]
+    if let Ok(data) = std::fs::read(at) {
+        let png = at.extension().is_some_and(|e| e == "png");
+        let kind = if png {
+            gpui::ImageFormat::Png
+        } else {
+            gpui::ImageFormat::Jpeg
+        };
+        cx.write_to_clipboard(ClipboardItem::new_image(&Image::from_bytes(kind, data)))
+    }
+}
 /// The path of a `file://` address.
 fn address(url: &str) -> Option<PathBuf> {
     use std::{ffi::OsString, os::unix::ffi::OsStringExt};

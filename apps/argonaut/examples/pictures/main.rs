@@ -101,6 +101,18 @@ mod unix {
                 .expect("no window");
             self
         }
+        /// What a click on a button of the screens does.
+        fn spot(&mut self, id: &'static str) -> &mut Self {
+            let (page, w) = (self.page.clone(), self.s.window());
+            self.s
+                .cx
+                .update_window(w, |_, w, cx| {
+                    let s = page.read(cx).stage.clone().expect("no screens");
+                    s.update(cx, |s, cx| s.pretend(id, w, cx))
+                })
+                .expect("no window");
+            self
+        }
         /// What is behind the three dots of the chat in front.
         fn more(&mut self) -> &mut Self {
             let (page, w) = (self.page.clone(), self.s.window());
@@ -1083,6 +1095,104 @@ mod unix {
             s.wait(1600).save("seek-deeper");
             s.types("0").wait(600).save("seek-nothing");
         }
+        if wants("screen") {
+            let mut s = Set::new(&dir, 1440., 900.);
+            s.feed(scenes::begin()).feed([scenes::shop(true)]).wait(900);
+            s.feed([scenes::open(
+                true,
+                vec![scenes::scene("s1", "page", serde_json::json!({}))],
+            )]);
+            s.wait(150).save("screen-comes").wait(600);
+            s.feed([scenes::frame("s1", "page"), scenes::log("s1")]);
+            s.wait(900).save("screen");
+            let does = serde_json::json!({"does": "tap button Add"});
+            s.feed([serde_json::json!({"screen": scenes::scene("s1", "page", does)})]);
+            s.wait(900).save("screen-does");
+            s.feed([
+                serde_json::json!({"screen": scenes::scene("s1", "page", serde_json::json!({}))}),
+            ]);
+            s.wait(500).spot("more").wait(700).save("screen-menu");
+            s.spot("more").wait(400);
+            s.spot("log-console").wait(700).save("screen-log");
+            s.spot("log-console").wait(500);
+            let phone = scenes::scene(
+                "s2",
+                "phone",
+                serde_json::json!({"title": "iPhone 17 Pro", "place": "cloud.leaf.shop", "what": "a", "phone": "x86sim"}),
+            );
+            s.feed([
+                serde_json::json!({"screen": phone}),
+                scenes::frame("s2", "phone"),
+            ]);
+            s.wait(900).save("screen-phone");
+            s.spot("one-more").wait(200).feed([scenes::phones()]);
+            s.wait(900).save("screen-start");
+        }
+        if wants("screen-dark") {
+            let mut s = Set::new(&dir, 1440., 900.);
+            s.dark()
+                .feed(scenes::begin())
+                .feed([scenes::shop(true)])
+                .wait(900);
+            let of = |more| scenes::scene("s1", "page", more);
+            s.feed([scenes::open(
+                true,
+                vec![of(serde_json::json!({"dark": true}))],
+            )]);
+            s.feed([scenes::frame("s1", "dark"), scenes::log("s1")]);
+            s.wait(900).spot("point").wait(200);
+            s.s.point(1000., 300.);
+            let under = serde_json::json!({"screen-under": {"id": "s1", "n": 1, "name": "button Shop the spring harvest",
+                "area": {"x": 48, "y": 347, "w": 232, "h": 50}}});
+            s.wait(200).feed([under]);
+            s.wait(500).save("screen-dark-point");
+            let [page, dark, phone] = scenes::laid(&dir);
+            let cell = |name: &str, path: &str, w, h| serde_json::json!({"id": "s1", "name": name, "path": path, "w": w, "h": h});
+            s.feed([serde_json::json!({"screen-film": {"id": "s1", "steps": 4, "words": "1. click Add", "seconds": 8.2, "video": "/tmp/a.mp4"}}),
+                serde_json::json!({"screen-shot": {"id": "s1", "path": page, "w": 1280, "h": 800, "name": ""}})]);
+            s.wait(900).save("screen-dark-film");
+            s.feed([serde_json::json!({"screen-cells": {"id": "s1", "cells": [cell("phone", &phone, 390, 844),
+                cell("computer", &page, 1280, 800), cell("computer, dark", &dark, 1280, 800)]}})]);
+            s.wait(900).save("screen-dark-cells");
+        }
+        for (name, dark) in [("screen-talk", false), ("screen-talk-dark", true)] {
+            if !wants(name) {
+                continue;
+            }
+            let mut s = Set::new(&dir, 940., 1180.);
+            if dark {
+                s.dark();
+            }
+            let pictures = scenes::laid(&dir);
+            s.feed(scenes::begin())
+                .feed([scenes::looked(&pictures)])
+                .wait(1600)
+                .save(name);
+            s.feed([scenes::open(true, vec![])]);
+            for name in ["button Shop the spring harvest", "image a cup of tea"] {
+                let p = serde_json::json!({"picked": {"id": "s1", "chat": "shop", "name": name, "text": "", "path": pictures[0],
+                    "area": {"x": 0, "y": 0, "w": 10, "h": 10}}});
+                s.feed([p]);
+            }
+            s.feed([scenes::strange()]);
+            s.wait(1200).save(&format!("{name}-asks"));
+        }
+        if wants("screen-slim") {
+            let mut s = Set::new(&dir, 900., 760.);
+            s.feed(scenes::begin()).feed([scenes::shop(true)]).wait(900);
+            s.feed([scenes::open(
+                true,
+                vec![scenes::scene("s1", "page", serde_json::json!({}))],
+            )]);
+            s.feed([scenes::frame("s1", "page"), scenes::log("s1")]);
+            s.wait(900).save("screen-slim");
+            let mut s = Set::new(&dir, 1280., 900.);
+            s.feed(scenes::begin())
+                .feed([scenes::shop(false)])
+                .wait(900);
+            s.command("screen").feed([scenes::open(false, vec![])]);
+            s.wait(1200).save("screen-nothing");
+        }
         if want.iter().any(|w| w == "pace") {
             pace(&dir)
         }
@@ -1566,6 +1676,16 @@ mod unix {
             s.s.click(1085., 152.);
             s.feed([serde_json::json!({"linking": {"busy": true, "error": "the server says no: this invite was used"}})]);
             s.wait(1300).save("form-link");
+        }
+        if wants("settings-screens") {
+            for (name, all, wide) in [
+                ("settings-screens", true, 1280.),
+                ("settings-screens-little", false, 760.),
+            ] {
+                let mut s = Set::new(&dir, wide, 860.);
+                s.feed(scenes::begin()).feed([scenes::open(all, vec![])]);
+                s.wait(300).settings("screens").wait(1200).save(name);
+            }
         }
         if wants("settings-small") {
             let mut s = Set::new(&dir, 640., 760.);

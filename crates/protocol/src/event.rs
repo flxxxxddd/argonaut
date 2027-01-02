@@ -90,6 +90,23 @@ events! {
     /// the steps of a chat, one after the other
     Film(Box<Film>) = "film",
     Tiles(Vec<Tile>) = "tiles",
+    /// what is open beside a chat, and what can be opened here
+    Scenes(Box<Scenes>) = "screens",
+    /// the state of one of them
+    Scene(Box<Scene>) = "screen",
+    SceneFrame(Box<SceneFrame>) = "frame",
+    SceneLog(SceneLog) = "screen-log",
+    SceneUnder(SceneUnder) = "screen-under",
+    ScenePicked(ScenePicked) = "picked",
+    SceneNote(SceneNote) = "screen-note",
+    SceneCells(SceneCells) = "screen-cells",
+    SceneShot(SceneShot) = "screen-shot",
+    SceneFilm(SceneFilm) = "screen-film",
+    SceneApps(SceneApps) = "screen-apps",
+    SceneGet(SceneGet) = "screen-get",
+    SceneGone(SceneGone) = "screen-gone",
+    SceneWords(SceneWords) = "screen-words",
+    Phones(Phones) = "screen-devices",
     ServerCheck(ServerCheck) = "checked",
     /// a server was saved, this is its id
     Saved(Text) = "saved",

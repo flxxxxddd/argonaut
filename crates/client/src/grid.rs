@@ -17,6 +17,8 @@ pub enum Seat {
     Talk(TalkId),
     /// a shell of its own
     Shell(u32),
+    /// what is looked at beside a chat
+    Stage,
     /// what is on its way here
     Hole,
 }

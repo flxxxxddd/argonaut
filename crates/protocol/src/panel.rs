@@ -709,6 +709,7 @@ wire! {
         pub files: Vec<Text>,
         pub with: Vec<Text>,
         pub effort: Text,
+        pub pointed: Vec<crate::Pointed>,
     }
     pub struct ChatSwitch {
         pub chat: Text,
@@ -739,6 +740,8 @@ wire! {
         pub race: bool,
         /// it shows the way of a chat step by step
         pub film: bool,
+        /// it opens pages, phones and programs beside a chat
+        pub screens: bool,
         pub v: Option<u64>,
         pub at: Option<Place>,
     }

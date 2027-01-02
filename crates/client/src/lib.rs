@@ -16,6 +16,7 @@ pub mod recipe;
 pub mod review;
 pub mod slash;
 pub mod spent;
+pub mod stage;
 mod talk;
 mod wire;
 pub mod words;

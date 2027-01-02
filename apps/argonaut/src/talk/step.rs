@@ -9,7 +9,11 @@ use argonaut_client::{
 use argonaut_ui::{code, marks::Kind, motion::Ease, motion::key, prose::paper, *};
 use gpui::{prelude::*, *};
 
-use crate::{hands::Hands, talk::rows::Row, terminal::Terminal};
+use crate::{
+    hands::Hands,
+    talk::{eyes, rows::Row},
+    terminal::Terminal,
+};
 
 /// What kind of work a step is.
 pub struct Face {
@@ -22,6 +26,8 @@ pub struct Face {
     pub shell: bool,
     /// it goes on in another folder
     pub moves: bool,
+    /// it looks at a page, a phone or a program, or uses it
+    pub eyes: bool,
 }
 impl Face {
     pub fn of(p: &Part) -> Self {
@@ -30,18 +36,20 @@ impl Face {
         // the tools of Claude Code begin with a capital letter, and none of ours does
         let foreign = name.starts_with("mcp__") || name.starts_with(char::is_uppercase);
         let platform = !p.args.is_null() && (name.is_empty() || name == "xvii");
+        let eyes = name == "screen";
         Face {
             edit,
             foreign,
             platform,
             // beyond the fence of its project
-            outside: &*p.place == "outside" && !p.root,
+            outside: (&*p.place == "outside" || eyes && p.outside) && !p.root,
             online: ["search_web", "read_page"].contains(&name),
             looks: !name.is_empty()
                 && !edit
                 && !foreign
-                && !["run_command", "xvii", "remember", "work_in"].contains(&name),
+                && !["run_command", "xvii", "remember", "work_in", "screen"].contains(&name),
             moves: name == "work_in",
+            eyes,
             shell: !platform && !edit && !p.root && (name.is_empty() || name == "run_command"),
         }
     }
@@ -55,6 +63,12 @@ impl Face {
             f if f.online => "world",
             f if f.moves => "folder",
             f if f.looks => "search",
+            f if f.eyes => match &*p.act {
+                "look" | "compare" | "matrix" => "eye",
+                _ if !p.host.is_empty() => "world",
+                "tap" | "type" | "key" | "scroll" | "drag" | "hover" => "hand-click",
+                _ => "devices",
+            },
             _ => "terminal-2",
         }
     }
@@ -69,6 +83,9 @@ fn side(p: &Part, f: &Face, span: &str) -> String {
     match p.state {
         State::Ask => match () {
             _ if p.root => "as root",
+            _ if !p.host.is_empty() => "it is not of this project",
+            _ if p.serves => "in the project only",
+            _ if f.eyes && p.outside => "without a fence",
             _ if f.outside && p.outside => "outside the fence",
             _ if f.outside => "without a fence",
             _ if &*p.place == "inside" => "in the project only",
@@ -214,7 +231,7 @@ pub fn step<F: Fn(&ClickEvent, &mut Window, &mut App) + 'static>(
         })
         .child(
             work(SharedString::from(format!("step-{}", p.id)), sign, text)
-                .detail(detail, !f.edit && !f.online && !mine)
+                .detail(detail, !f.edit && !f.online && !f.eyes && !mine)
                 .side(end, failed)
                 .shines(runs)
                 .can(!asks)
@@ -297,7 +314,8 @@ fn body(
         // The command itself. While it asks it is shown as it is, to the last space.
         .when(!p.command.is_empty() && !f.edit && !known, |d| {
             let lang = match () {
-                _ if asks || f.online || f.moves => "",
+                _ if f.eyes && p.serves => "bash",
+                _ if asks || f.online || f.moves || f.eyes => "",
                 _ if f.platform || f.looks || f.foreign => "json",
                 _ => "bash",
             };
@@ -335,6 +353,12 @@ fn body(
                     }),
             )
         })
+        .when(asks && !p.host.is_empty(), |d| {
+            d.child(quiet(
+                "the agent sees what is there, and can click and type like you. it is asked once in this chat",
+                &l,
+            ))
+        })
         .when(asks && f.outside, |d| {
             d.child(quiet(
                 if p.outside {
@@ -371,6 +395,8 @@ fn body(
             from.retain(|x| x.0.starts_with("http://") || x.0.starts_with("https://"));
             from.truncate(12);
             d.when(!from.is_empty(), |d| d.child(sources(from)))
+                .when(!p.shots.is_empty(), |d| d.child(eyes::shots(&p.shots, &l)))
+                .when(!p.video.is_empty(), |d| d.child(eyes::video(&p.video)))
                 .children(p.changed.as_ref().map(|c| left(c, &l)))
                 .when(waits, |d| {
                     d.child(
@@ -379,7 +405,7 @@ fn body(
                             .child(shine("reading", true, l.muted, cx)),
                     )
                 })
-                .when(!waits && nothing, |d| {
+                .when(!waits && nothing && p.shots.is_empty(), |d| {
                     d.child(
                         label("it printed nothing")
                             .text_size(u(12.))
@@ -462,6 +488,8 @@ fn yes_or_no(p: &Arc<Part>, f: &Face, to: &Hands, cx: &App) -> impl IntoElement 
         _ if f.edit => "write it",
         _ if f.online => "open it",
         _ if f.moves => "work there",
+        _ if !p.host.is_empty() => "let it in there",
+        _ if p.serves => "start it",
         _ if f.outside => "run it outside",
         _ if !p.reach.is_empty() => "read it",
         _ => "run",
@@ -607,5 +635,13 @@ mod tests {
         let f = Face::of(&p);
         assert!(f.online && f.icon(&p) == "world");
         assert_eq!(side(&p, &f, ""), "1 page");
+        let p = part(
+            r#"{"type":"tool","name":"screen","state":"ask","act":"open","host":"example.com"}"#,
+        );
+        let f = Face::of(&p);
+        assert!(f.eyes && !f.looks && !f.shell && f.icon(&p) == "world");
+        assert_eq!(side(&p, &f, ""), "it is not of this project");
+        let p = part(r#"{"type":"tool","name":"screen","state":"ask","act":"open","serves":true}"#);
+        assert_eq!(side(&p, &Face::of(&p), ""), "in the project only");
     }
 }

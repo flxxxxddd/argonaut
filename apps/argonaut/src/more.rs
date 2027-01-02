@@ -40,6 +40,7 @@ const LINES: [&[Line]; 3] = [
     &[
         line("find", "search", "find words in this chat", "seek"),
         line("film", "movie", "how it was made", "film"),
+        line("screen", "devices", "a page, a phone or a program to look at", "screen"),
         line("git", "git-branch", "what has changed in the project", "git"),
         line("diff", "history", "its edits, and take them back", "diff"),
         line("verify", "check", "run the checks of the project", ""),

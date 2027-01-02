@@ -15,6 +15,7 @@ argonaut-client = { path = "crates/client" }
 argonaut-fetch = { path = "crates/fetch" }
 argonaut-platform = { path = "crates/platform" }
 argonaut-protocol = { path = "crates/protocol" }
+argonaut-screens = { path = "crates/screens" }
 argonaut-sync = { path = "apps/sync" }
 argonaut-ui = { path = "crates/ui" }
 argonaut-update = { path = "crates/update" }

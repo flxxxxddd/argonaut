@@ -27,6 +27,9 @@ brings the hands, and keeps them on a leash you hold.
   project.
 - **Has a terminal for you too.** `!` before a line runs it at once, and a shell stands under or beside the chat. The agent
   sees what came out when you want it to.
+- **Sees what it builds.** A page, an iPhone or Android simulator, or any program stands beside the chat. The agent looks at
+  it, clicks and types like you, reads the console, and puts right what is wrong before it says that it is done. Point at
+  something on it, and it goes along with your question.
 - **Plans and asks.** In plan mode nothing changes until you have approved the plan. Questions come as cards, one at a time.
 - **Asks several models at once.** Up to four answer side by side, each in a copy of the project. You take the best one.
 - **Shares the work.** Helpers read side by side, or change a copy of the project. You take their changes or throw them away.
@@ -43,6 +46,8 @@ brings the hands, and keeps them on a leash you hold.
 | | |
 |:--:|:--:|
 | ![A plan to look at](assets/screenshots/plan.webp) | ![An answer with its steps](assets/screenshots/chat.webp) |
+
+![A shop is open beside the chat, in the dark. The agent has changed its page, looked at it and put a tea into the cart; the console is under it, and a button of the page is pointed at](assets/screenshots/screen.webp)
 
 ## Install
 

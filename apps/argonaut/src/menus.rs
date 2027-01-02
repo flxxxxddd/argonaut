@@ -165,6 +165,7 @@ pub fn show(keys: &Keys, cx: &mut App) {
             does("Find a Chat", "find"),
             does("Panel on the Side", "side"),
             does("Terminal", "terminal"),
+            does("Page, Phone or Program", "screen"),
             does("All of the Room", "zoom"),
             line(),
             does("How It Was Made", "film"),

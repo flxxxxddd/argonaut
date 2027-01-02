@@ -66,6 +66,23 @@ None of these has to be there. When one is missing, only what depends on it does
 | notices | `libnotify` | there |
 | commands as root | `polkit` | there |
 | the engine as a service | `systemd` | there |
+| pages beside a chat | Chromium, Chrome, Helium, Brave or Edge, or Obscura from the settings | the same |
+| simulators of iPhone and iPad | `x86sim`, from the settings | Xcode, and AXe from the settings |
+| Android phones and emulators | `adb` | `adb` |
+| a hidden screen for programs of the desktop | `Xvfb` (`xorg-server-xvfb`, `xvfb`) | not yet |
+| videos of what was done | `ffmpeg` | `ffmpeg` |
+
+On the hidden screen a program is drawn by the processor. One that wants Vulkan needs a driver for that, `vulkan-swrast` on
+Arch and `mesa-vulkan-drivers` on Debian.
+
+### iPhones on a computer that is not a Mac
+
+[x86sim](https://github.com/x86sim/x86sim) runs the simulator of Apple on Linux. It is a program of others under the GPL, and
+Argonaut only starts it when it is there. The button "get it" in *Settings, screens* runs its own installer, which loads files
+of Apple from Apple.
+
+The terms of Apple for Xcode and its simulators allow them on computers that Apple has made, and on no others. So whether
+you do this is your decision, and nothing of it comes with Argonaut. On a Mac there is no such question.
 
 ## Start it
 

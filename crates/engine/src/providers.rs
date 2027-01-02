@@ -208,6 +208,15 @@ pub fn catalog(data: &V) -> Result<Vec<V>, Failure> {
         {
             entry["reasoning"] = reasoning
         }
+        // OpenRouter and Anthropic say what a model takes
+        let takes = &m["architecture"]["input_modalities"];
+        let sees = m["capabilities"]["image_input"]["supported"].as_bool();
+        if let Some(sees) = sees.or(takes
+            .is_array()
+            .then(|| list(takes).iter().any(|t| t == "image")))
+        {
+            entry["sees"] = json!(sees)
+        }
         if let Some(max) = m["max_tokens"].as_u64() {
             entry["most"] = json!(max)
         }

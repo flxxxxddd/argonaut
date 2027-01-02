@@ -58,6 +58,7 @@ mod film;
 mod git;
 pub mod mention;
 mod panel;
+mod scene;
 pub mod seek;
 
 pub use chat::*;
@@ -67,6 +68,7 @@ pub use event::*;
 pub use film::*;
 pub use git::*;
 pub use panel::*;
+pub use scene::*;
 
 /// Words that many places of a window hold at once.
 pub type Text = Arc<str>;

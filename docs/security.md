@@ -48,6 +48,27 @@ can ask for it. With "by itself" in the settings it does so without a question. 
 folder, and no longer around the old one. Your home folder, `/` and the like never become a project that way, and neither do
 the copies several models work in.
 
+## What is open beside a chat
+
+Pages open in a browser without a window and with a clean profile of its own: your logins, your cookies and your extensions
+are not in it. What the agent may do there depends on whose it is.
+
+- **Yours**: pages from this computer and files of the project, a simulator, an emulator, a program on the hidden screen.
+  It looks at them and uses them by itself.
+- **Of others**: a site, a file outside the project, a real phone. The first time in each chat you are asked, also in a
+  trusted one. In free mode it is refused. Only "dangerously skip permissions" goes without a question.
+- A dev server and a program are commands like any other: they run behind the fence, and are asked for where commands are.
+- With the network closed for commands, a script in a page is asked for as well, since a page can send things out.
+
+What stands on a page is text that is not yours, see below. A page that is open can also load from other sites, as it does in
+any browser; what is asked for is where the agent goes and what it uses.
+
+A browser of yours that runs already and is given by its address in the settings has your logins in it, and then the agent has
+them too. What is done while you record is kept as steps with the texts that were typed, so type no password then.
+
+Nothing is loaded before you press "get it". Obscura and AXe are then checked against a known sum. The installer of x86sim is
+the one of its makers and runs as you.
+
 ## Several models at once
 
 When several models answer the same and may change files, each works in a copy of the project and is not asked there: the

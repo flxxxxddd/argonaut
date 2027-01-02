@@ -16,6 +16,7 @@ use crate::{
     film::Reel,
     grid::{Grid, Seat, Side},
     review::Review,
+    stage::Stage,
     talk::{Screens, Talk, TalkId, Timer},
 };
 
@@ -42,6 +43,8 @@ pub enum Said {
     Reopened,
     /// a page that the user wants to see in the browser
     Visit(Text),
+    /// words of a screen, for the clipboard
+    Copied(Text),
 }
 /// How servers and programs do.
 #[derive(Clone, Debug, Default)]
@@ -107,6 +110,9 @@ pub struct Shared {
     pub films: bool,
     /// the one that is looked at
     pub film: Option<Arc<Reel>>,
+    /// the engine opens pages, phones and programs beside a chat
+    pub screens: bool,
+    pub stage: Stage,
     /// the page with the chats is in front of the eyes
     pub watched: bool,
     /// something lies over the chats in this window
@@ -359,7 +365,7 @@ fn settled(was: Option<Vec<Idea>>, mut new: Vec<Idea>) -> Vec<Idea> {
     out.into_iter().flatten().chain(new).collect()
 }
 /// Nobody else has made this one.
-fn fresh_id() -> String {
+pub(crate) fn fresh_id() -> String {
     use std::hash::{BuildHasher, Hasher, RandomState};
     format!("{:016x}", RandomState::new().build_hasher().finish())
 }
@@ -400,6 +406,8 @@ impl Desk {
                 gits: false,
                 films: false,
                 film: None,
+                screens: false,
+                stage: Stage::default(),
                 reviews: HashMap::new(),
                 recipe_said: None,
                 watched: false,
@@ -728,14 +736,17 @@ impl Desk {
     /// What is open, to have it again after a restart. The words in the front one are kept by the engine.
     pub fn opened(&self) -> serde_json::Value {
         let front = self.shared.front;
+        // the stage comes back by itself, when there is something on it
+        let mut grid = self.grid.clone();
+        grid.take(Seat::Stage);
         serde_json::json!({
             "at": self.place(front),
             "open": self.order().into_iter()
                 .filter_map(|id| self.talk(id))
                 .map(|t| (&*t.current, if t.id == front { "" } else { &t.draft }))
                 .collect::<Vec<_>>(),
-            "sizes": self.grid.sizes(),
-            "shells": self.grid.seats().enumerate()
+            "sizes": grid.sizes(),
+            "shells": grid.seats().enumerate()
                 .filter_map(|(i, s)| match s {
                     Seat::Shell(n) => self.shell(n).map(|s| (i, &*s.id, &*s.at)),
                     _ => None,
@@ -891,6 +902,13 @@ impl Desk {
                 d.recipes.clear();
                 d.gits = h.git;
                 d.films = h.film;
+                d.screens = h.screens;
+                d.stage.lost();
+                if d.screens {
+                    for t in &self.talks {
+                        d.look_for_screens(t)
+                    }
+                }
                 d.brings = h.bring;
                 d.races = h.race;
                 d.bringing.lost();
@@ -910,6 +928,53 @@ impl Desk {
             Event::Film(f) => {
                 if let Some(r) = d.film.as_mut().filter(|r| r.chat == f.chat) {
                     Arc::make_mut(r).take(&f)
+                }
+            }
+            Event::Scenes(s) => d.stage.listed(*s),
+            Event::Scene(s) => d.stage.heard(*s),
+            Event::SceneLog(l) => d.stage.logged(l),
+            Event::SceneNote(n) => d.stage.said(n),
+            Event::SceneGet(g) => d.stage.got(g),
+            Event::SceneCells(c) => {
+                let id = c.id.clone();
+                d.stage.add(&id, |s| s.cells = Some(Arc::new(c)))
+            }
+            Event::SceneFilm(f) => {
+                let id = f.id.clone();
+                d.stage.add(&id, |s| s.film = Some(Arc::new(f)))
+            }
+            Event::SceneShot(s) => {
+                let id = s.id.clone();
+                d.stage.add(&id, |o| o.shot = Some(Arc::new(s)))
+            }
+            Event::SceneApps(a) => {
+                let (id, rows) = (a.id, Arc::new(a.rows));
+                d.stage.add(&id, |o| o.apps = Some(rows))
+            }
+            Event::SceneWords(w) => {
+                if !w.text.is_empty() {
+                    d.said.push(Said::Copied(w.text))
+                }
+            }
+            Event::SceneGone(g) => {
+                let chat = d.stage.whose.clone();
+                let gone = argonaut_protocol::Scene {
+                    id: g.id,
+                    chat,
+                    gone: true,
+                    ..Default::default()
+                };
+                d.stage.heard(gone)
+            }
+            Event::Phones(p) => {
+                d.stage.phones = Some(Arc::new(p));
+                d.stage.seeks = false
+            }
+            Event::ScenePicked(p) => {
+                // it goes along with the next question of its chat
+                let to = self.talks.iter_mut().find(|t| t.key() == p.chat);
+                if let Some(t) = to {
+                    t.point(p, now)
                 }
             }
             Event::Bring(b) => d.bringing.listed(b),
@@ -1002,10 +1067,17 @@ impl Desk {
                     (None, None) => Some(self.shared.front),
                     (to, _) => to,
                 };
-                let d = &self.shared;
-                let mut of = |id: TalkId, dialog| {
+                let d = &mut self.shared;
+                let mut of = |id: TalkId, dialog: argonaut_protocol::Dialog| {
                     if let Some(t) = self.talks.iter_mut().find(|t| t.id == id) {
-                        t.show(dialog, d, now)
+                        if t.sent() && t.current.is_empty() {
+                            d.stage.rename(&t.nick, &dialog.id)
+                        }
+                        let other = t.current != dialog.id;
+                        t.show(dialog, d, now);
+                        if other {
+                            d.look_for_screens(t)
+                        }
                     }
                 };
                 match (to, small) {
@@ -1114,6 +1186,33 @@ impl Desk {
         }
     }
 
+    /// The stage has a place as long as a chat that is open wants it.
+    fn stand(&mut self) {
+        let mut all = self.order();
+        all.sort_by_key(|id| *id != self.shared.front);
+        let keys: Vec<Text> = all
+            .iter()
+            .filter_map(|id| Some(self.talk(*id)?.key()))
+            .collect();
+        let d = &mut self.shared;
+        let up = d.stage.belongs(&keys) && !d.stage.free;
+        let whose = keys.iter().position(|k| *k == d.stage.whose);
+        let there = self.grid.find(Seat::Stage).is_some();
+        if there && !up {
+            self.grid.take(Seat::Stage)
+        }
+        if up && !there {
+            let by = Seat::Talk(all[whose.unwrap_or(0)]);
+            self.grid.put(Seat::Stage, by, Side::Right);
+            // what is looked at needs more of it than what is said
+            if let (Some((i, _)), Some((j, _))) = (self.grid.find(by), self.grid.find(Seat::Stage))
+                && j == i + 1
+            {
+                self.grid.pull(i, None, 0.42, 0.58)
+            }
+        }
+    }
+
     // ── time ──
     /// When [`Desk::tick`] has something to do.
     pub fn due(&self) -> Option<Instant> {
@@ -1137,6 +1236,7 @@ impl Desk {
         for t in &mut self.talks {
             t.follow(&mut self.shared, now)
         }
+        self.stand();
         if !self.shared.typed {
             return;
         }

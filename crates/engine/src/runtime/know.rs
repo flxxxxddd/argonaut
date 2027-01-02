@@ -37,6 +37,9 @@ impl Owner {
         if moves::follows(&self.cfg) == "off" || race::runs(chat) || race::copies(chat) {
             hidden.push("work_in".into())
         }
+        if self.cfg["agent"]["screens"]["on"] == false || race::copies(chat) {
+            hidden.push("screen".into())
+        }
         let api = config::resolve(&self.cfg, s(&chat["model"]))
             .map(|(p, _)| context::Api::of(p))
             .unwrap_or(context::Api::Anthropic);

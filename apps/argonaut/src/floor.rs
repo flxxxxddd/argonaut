@@ -427,6 +427,10 @@ impl Page {
                 t.update(cx, |t, _| t.stand = stand);
                 t.into_any_element()
             }),
+            Seat::Stage => self.stage.clone().map(|s| {
+                s.update(cx, |s, _| s.stand = stand);
+                s.into_any_element()
+            }),
             Seat::Hole => None,
         };
         let came = window.use_keyed_state(("came", id), cx, |_, _| motion::now());
@@ -627,6 +631,7 @@ impl Page {
                 Some((_, Side::Middle)) => "refresh",
                 Some(_) => "layout-columns",
                 None if matches!(h.load, Load::Seat(Seat::Shell(_))) => "terminal-2",
+                None if h.load == Load::Seat(Seat::Stage) => "devices",
                 None => "message",
             };
             div()

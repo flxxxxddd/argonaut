@@ -1,6 +1,7 @@
 //! The talk itself: what was said, and the work between.
 pub mod answer;
 pub mod ask;
+pub mod eyes;
 pub mod helpers;
 pub mod lag;
 pub mod receipt;

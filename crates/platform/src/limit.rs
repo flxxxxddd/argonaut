@@ -71,6 +71,17 @@ pub fn output(cmd: &mut Command, input: Option<&[u8]>, time: Duration) -> io::Re
     })
 }
 
+/// The end of a group that was started by us and is led by this process. It may put its things away first, but not for long.
+pub fn end(group: i32) {
+    let group = Pid::from_raw(group);
+    if killpg(group, Signal::SIGTERM).is_ok() {
+        thread::spawn(move || {
+            thread::sleep(Duration::from_millis(700));
+            let _ = killpg(group, Signal::SIGKILL);
+        });
+    }
+}
+
 /// What to put before a command so that it ends in time even when this program is gone.
 /// Empty where the system has nothing for it: then only the caller watches the clock.
 pub fn words(seconds: u64) -> Vec<String> {

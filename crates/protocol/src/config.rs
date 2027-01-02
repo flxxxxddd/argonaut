@@ -67,6 +67,7 @@ wire! {
         pub skip: bool,
         /// how the project of a chat follows its work: `ask`, `auto` or `off`
         pub follow: Text,
+        pub screens: crate::Screens,
         #[serde(rename = "memoryBytes")]
         pub memory_bytes: Option<u64>,
     }

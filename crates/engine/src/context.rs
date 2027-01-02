@@ -1,4 +1,5 @@
 pub const CUT: &str = "[from argonaut: your answer reached the limit of its length and was cut off. Go on exactly where it stopped, without repeating what is there.]";
+pub const LOOK: &str = "[from argonaut: you have changed files while a screen with your work is open, and have not looked at it since. Look at it now with the screen tool, at the picture too, and try what you have changed. Put right what is not as it should be. Then end, without repeating what you have said.]";
 pub const CUT_COMMAND: &str = "[from argonaut: your answer reached the limit of its length while you wrote a command. That command did not run, nothing of it. Do it in smaller steps: write a large file in parts, about 200 lines with each command, the first with > and the others with >>.]";
 pub const TITLE: &str = "Above is the beginning of a chat. Give it a name for a list of chats: 2 to 5 words that say what it is about, so that it can be told from other chats.
 - Write it in the language of the question, not in English when the question is not English.
@@ -8,6 +9,37 @@ Reply with the name only, no quotes, no period.";
 use crate::*;
 use base64::{Engine, engine::general_purpose::STANDARD};
 use std::collections::BTreeMap;
+/// A picture for the model, in base64.
+#[derive(Clone)]
+pub struct Shot {
+    pub of: String,
+    pub kind: &'static str,
+    pub data: String,
+}
+fn pictured(p: &V) -> bool {
+    matches!(s(&p["type"]), "image" | "image_url")
+}
+/// How many pictures the steps of this answer have brought.
+pub fn pictures(added: &[V]) -> usize {
+    let all = added.iter().flat_map(|m| list(&m["content"]));
+    all.filter(|p| pictured(p)).count()
+}
+/// The oldest of them go, but for so many. What comes after them is read anew, so it is done seldom.
+pub fn forget_pictures(added: &mut [V], keep: usize) -> bool {
+    let mut gone = pictures(added).saturating_sub(keep);
+    let changed = gone > 0;
+    for p in added
+        .iter_mut()
+        .filter_map(|m| m["content"].as_array_mut())
+        .flatten()
+    {
+        if gone > 0 && pictured(p) {
+            *p = json!({"type":"text","text":"(it is not shown any more)"});
+            gone -= 1
+        }
+    }
+    changed
+}
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Api {
     Anthropic,
@@ -30,6 +62,24 @@ impl Api {
                 .iter()
                 .map(|(id, text, _)| json!({"role":"tool","tool_call_id":id,"content":text}))
                 .collect(),
+        }
+    }
+    /// What the steps have seen, right after what they say. Later answers have only the words.
+    pub fn seen(self, results: &mut Vec<V>, shots: Vec<Shot>) {
+        let mut parts = vec![];
+        for s in shots {
+            parts.push(json!({"type":"text","text":format!("[the picture of {}]", s.of)}));
+            parts.push(self.file(&json!({"kind":"image","mime":s.kind}), s.data))
+        }
+        if parts.is_empty() {
+            return;
+        }
+        match (
+            self,
+            results.last_mut().and_then(|m| m["content"].as_array_mut()),
+        ) {
+            (Self::Anthropic, Some(all)) => all.extend(parts),
+            _ => results.push(json!({"role":"user","content":parts})),
         }
     }
     pub(crate) fn file(self, f: &V, data: String) -> V {
@@ -102,6 +152,9 @@ impl Api {
         }
         for c in list(&m["context"]) {
             parts.push(json!({"type":"text","text":c["text"]}))
+        }
+        if let Some(open) = m["screens"].as_str() {
+            parts.push(json!({"type":"text","text":open}))
         }
         let text = s(&m["text"]).trim();
         if !text.is_empty() || parts.is_empty() {
@@ -209,7 +262,13 @@ impl Api {
                 if !done.is_empty() {
                     out.extend(self.results(&done))
                 } else if last != Some(n) {
-                    out.push(json!({"role":"user","content":if list(&m["halves"]).contains(&json!(n)){CUT_COMMAND}else{CUT}}))
+                    let was = |k: &str| list(&m[k]).contains(&json!(n));
+                    let why = match () {
+                        _ if was("halves") => CUT_COMMAND,
+                        _ if was("looks") => LOOK,
+                        _ => CUT,
+                    };
+                    out.push(json!({"role":"user","content":why}))
                 }
             }
         }

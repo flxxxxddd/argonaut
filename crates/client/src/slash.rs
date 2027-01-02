@@ -51,6 +51,7 @@ pub static ALL: &[Slash] = &[
     slash("beside", "layout-columns", "one more chat next to this one"),
     slash("below", "layout-rows", "one more chat under this one").rare(),
     slash("terminal", "terminal-2", "a terminal of your own under this chat").or(&["shell"]),
+    slash("screen", "devices", "a page, a phone or a program that the agent sees too").or(&["browser", "simulator", "preview"]).takes("[address]"),
     slash("zoom", "maximize", "all of the room for this chat, and back").rare(),
     slash("close", "x", "close this one, the chat stays saved"),
     slash("model", "sparkles", "pick a model"),

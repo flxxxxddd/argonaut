@@ -7,6 +7,7 @@ flowchart BT
     platform["<b>platform</b><br/>folders, fence, service,<br/>notices, tools of the desktop"]
     protocol["<b>protocol</b><br/>commands and events"]
     fetch["<b>fetch</b><br/>files from the net"]
+    screens["<b>screens</b><br/>pages, phones, programs"]
     engine["<b>engine</b><br/>chats, models, tools,<br/>permissions, sealing"]
     client["<b>client</b><br/>a window without the window"]
     ui["<b>ui</b><br/>colours, movement, controls"]
@@ -16,7 +17,8 @@ flowchart BT
     speak["<b>speak</b><br/>makes the voice"]
     draw["<b>draw</b><br/>shapes for other windows"]
     sync["<b>sync</b><br/>keeps sealed boxes"]
-    engine --> platform
+    engine --> platform & fetch & screens
+    screens --> platform
     client --> protocol & platform
     voice --> fetch & platform
     update --> fetch
@@ -35,6 +37,7 @@ The window never links to the engine. It starts it, or finds it running, and spe
 crates/platform    what differs between Linux and macOS
 crates/protocol    what the engine and a window say to each other, as types
 crates/engine      the agent: a library, and the program argonaut-engine
+crates/screens     a page, a phone or a program: pictures of it, hands in it, and what it says
 crates/client      what the chats look like right now, without drawing any of it
 crates/ui          what the window is drawn with, in GPUI
 crates/voice       the microphone, the models of speech, and what is said to the program that reads aloud
@@ -72,6 +75,7 @@ A window that comes back says what it has seen last. It gets what it missed, or 
 | `compact`, `layers`, `retell`, `context`, `accounting` | how much fits, what is shortened, what it has cost |
 | `chats`, `storage`, `snapshot` | what is kept, written whole or not at all |
 | `memory`, `knowledge`, `recipes`, `profiles`, `schedule`, `verify` | facts, instructions and skills, questions that are kept, roles, plans in time, checks of a project |
+| `screens`, `runtime::screens`, `runtime::turn::see` | what is open beside a chat, what a window does with it, and the tool of the agent for the same |
 | `repo` | the Git repository of a project: what has changed, and the steps from there to a server |
 | `import` | chats of Claude Code and Codex as chats of ours: `story` puts one together, `claude` and `codex` read their files |
 | `mcp` | tools of others |
@@ -128,6 +132,23 @@ another chat has written meanwhile is not taken for the work of this command.
 
 The film of a chat is made of these records when somebody asks for it, nothing more is kept for it. To go back, the steps
 after that moment are taken out of each file one by one, and what somebody else has written there is joined like in Git.
+
+### What is open beside a chat
+
+`crates/screens` makes three things look the same: a picture, a list of what is on it in words (`look`), a hand, and a log.
+
+- A **page** is in a browser without a window and with a profile of its own, and we speak the DevTools protocol with it.
+  That is the Chromium, Chrome, Helium, Brave or Edge that is there, or Obscura, or one that runs already.
+- A **phone** is a simulator of Apple, a real Android phone or an emulator. On a Mac the simulators of Xcode are used, with
+  AXe for the taps; elsewhere x86sim; for Android `adb`.
+- A **program** of the desktop runs in an X server without a screen (Xvfb, Linux only), and we are the X client that looks.
+
+Both use the same one. The engine holds it, so a window gets pictures as large as it shows them and only after it has drawn
+the last one, and sends back a hand in points. The model gets words first and a picture when something has changed. Before
+the first edit of an answer and at its end a picture is taken; that is the slider under the answer. When files that can be
+seen were changed and nobody has looked since, the answer does not end before the agent has.
+
+A dev server runs behind the fence like any command and ends with its page.
 
 ## The window from inside
 

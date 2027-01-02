@@ -8,7 +8,7 @@ use std::{
 use argonaut_client::{
     Desk, News, Said, Shared, Talk, TalkId, Wire,
     keys::Keys,
-    protocol::{Line, Text},
+    protocol::{Event, Line, SceneAct, Text},
 };
 use argonaut_platform::service;
 use gpui::{App, AppContext, Context, Entity, EventEmitter, Task};
@@ -18,6 +18,7 @@ use crate::{
     menus,
     prefs::{Kept, Prefs},
     renew::{self, Renew},
+    stage::Frames,
     voice::{How, Mouth},
 };
 
@@ -57,6 +58,8 @@ pub struct Host {
     pub renew: Entity<Renew>,
     /// one voice for all windows
     pub mouth: Entity<Mouth>,
+    /// what the screens beside the chats show
+    pub frames: Entity<Frames>,
     kept: Kept,
     /// a question that is to be kept, until the page for that takes it
     pub keeps: Option<Text>,
@@ -100,6 +103,7 @@ impl Host {
             stuck: String::new(),
             renew: cx.new(|_| Renew::default()),
             mouth: cx.new(|_| Mouth::default()),
+            frames: cx.new(|_| Frames::default()),
             kept,
             keys,
             deaf: String::new(),
@@ -201,8 +205,45 @@ impl Host {
         }
     }
 
+    /// A picture of a screen, or what is under the hand there: nothing else in the window has changed. What is left is
+    /// for the desk.
+    fn aside(&mut self, line: Line, cx: &mut Context<Self>) -> Option<Line> {
+        let quick = |e: &Event| matches!(e, Event::SceneFrame(_) | Event::SceneUnder(_));
+        if line.events.is_empty() || !line.events.iter().all(quick) {
+            return Some(line);
+        }
+        for e in line.events {
+            match e {
+                Event::SceneFrame(f) => self.pictured(f, cx),
+                Event::SceneUnder(u) => self.frames.update(cx, |f, cx| f.lies(u, cx)),
+                _ => {}
+            }
+        }
+        None
+    }
+    /// What a hand does on a screen. It is so much that nothing is looked at anew because of it.
+    pub fn scene(&mut self, act: SceneAct) {
+        self.desk.scene(act);
+        self.flush()
+    }
+    fn flush(&mut self) {
+        for line in self.desk.lines() {
+            if let Some(w) = &self.wire {
+                w.say(line)
+            }
+        }
+    }
     fn hear(&mut self, all: Vec<News>, cx: &mut Context<Self>) {
+        let mut some = false;
         for n in all {
+            let n = match n {
+                News::Line(line) => match self.aside(line, cx) {
+                    Some(line) => News::Line(line),
+                    None => continue,
+                },
+                n => n,
+            };
+            some = true;
             match n {
                 News::Up => {
                     self.desk.up();
@@ -218,6 +259,9 @@ impl Host {
                 News::Down(why) => self.desk.down(why),
             }
         }
+        if !some {
+            return;
+        }
         self.after(cx);
         self.keep_up(cx)
     }
@@ -227,6 +271,9 @@ impl Host {
         self.met = true;
         let line = Line::read(line);
         debug_assert!(line.faults.is_empty(), "{:?}", line.faults);
+        let Some(line) = self.aside(line, cx) else {
+            return;
+        };
         self.desk.take(line);
         self.after(cx)
     }
@@ -261,11 +308,7 @@ impl Host {
                 Clip::Names | Clip::Nothing => {}
             }
         }
-        for line in self.desk.lines() {
-            if let Some(w) = &self.wire {
-                w.say(line)
-            }
-        }
+        self.flush();
         for said in std::mem::take(&mut self.desk.said) {
             cx.emit(said)
         }

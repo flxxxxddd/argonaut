@@ -56,6 +56,9 @@ impl Owner {
                     }
                 }
             }
+            if r.mode.acts() && !r.hidden.iter().any(|t| t == "screen") {
+                r.extra += &self.eyes.note()
+            }
             if moves::skips(&self.cfg) && r.mode.acts() {
                 r.extra += "\n\nThe user has turned the questions off: every step runs at once, also outside the project, and nobody looks at it first. Think before what can not be undone, and leave what was not asked for."
             }

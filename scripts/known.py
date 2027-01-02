@@ -49,6 +49,10 @@ def row(name, rows):
         out["budget"] = next(o.get("min") or 1 for o in made["reasoning_options"] if o["type"] == "budget_tokens")
     elif made and not made.get("reasoning"):
         out["thinks"] = False
+    # only when nobody says that it sees: a picture that is not wanted is refused, one that is kept back is never missed
+    takes = [t for _, m in rows if (t := (m.get("modalities") or {}).get("input"))]
+    if takes and not any("image" in t for t in takes):
+        out["blind"] = True
     for key in "context", "input", "output":
         if n := most(models, lambda m: (m.get("limit") or {}).get(key)):
             out[key] = n

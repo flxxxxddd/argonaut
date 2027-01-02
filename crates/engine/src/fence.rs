@@ -135,6 +135,16 @@ pub fn missing() -> Option<&'static str> {
     argonaut_platform::fence::missing()
 }
 impl Room {
+    /// One more folder is open, for this command only.
+    pub fn with(mut self, path: &Path, write: bool) -> Self {
+        self.also.push((path.into(), write));
+        self
+    }
+    /// A server that nobody can reach shows nothing.
+    pub fn reachable(mut self) -> Self {
+        self.net = true;
+        self
+    }
     /// What to put before a command. `tty`: it has a terminal and Ctrl+C is for the command alone.
     pub fn argv(&self, tty: bool) -> io::Result<Vec<OsString>> {
         storage::private(&self.own)?;

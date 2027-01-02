@@ -34,6 +34,7 @@ pub mod side;
 mod single;
 pub mod small;
 pub mod spots;
+pub mod stage;
 mod start;
 pub mod talk;
 pub mod terminal;

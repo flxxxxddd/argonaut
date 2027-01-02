@@ -195,6 +195,7 @@ pub fn bar(
     let desk = &page.host.read(cx).desk;
     let (typed, more) = (desk.typed, !desk.full());
     let (shells, empty) = (desk.shells_too, desk.front().messages.is_empty());
+    let (screens, seen) = (page.screens(cx), desk.stage.shown);
     let place = page.place(cx);
     let last_chat = matches!(seat, Seat::Talk(_)) && desk.talks.len() == 1;
     let edge = if stand.edges.0 { 0. } else { 14. };
@@ -264,6 +265,7 @@ pub fn bar(
                 .when(!stand.alone && !stand.whole && !last_chat, |d| {
                     let about = match seat {
                         Seat::Shell(_) => "close it, and end what runs in it",
+                        Seat::Stage => "put it away, what is open stays open",
                         _ => "close it, the chat stays saved",
                     };
                     d.child(
@@ -276,6 +278,17 @@ pub fn bar(
                     d.child(
                         small("terminal", "terminal-2", "a terminal of your own")
                             .on_click(on(to, |p, w, cx| p.terminal(w, cx))),
+                    )
+                })
+                .when(stand.last && screens && stand.wide > 430., |d| {
+                    d.child(
+                        small(
+                            "screen",
+                            "devices",
+                            "a page, a phone or a program, that the agent sees too",
+                        )
+                        .selected(seen)
+                        .on_click(on(to, |p, w, cx| p.command("screen", "", w, cx))),
                     )
                 })
                 .when(stand.last && more, |d| {

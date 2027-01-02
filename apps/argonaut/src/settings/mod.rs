@@ -12,6 +12,7 @@ mod models;
 pub(crate) mod parts;
 mod recipes;
 mod schedules;
+mod screens;
 mod server;
 mod servers;
 mod window;
@@ -53,9 +54,10 @@ const fn leaf(
     }
 }
 #[rustfmt::skip]
-static PAGES: [Leaf; 9] = [
+static PAGES: [Leaf; 10] = [
     leaf("ai", "models", "sparkles", "servers, their models and short names for them", "llm claude gpt openai anthropic api key provider модели нейросеть сервер ключ"),
     leaf("ai", "agent", "wand", "how it works, how hard it thinks and who helps", "limits effort reasoning subagents агент лимиты"),
+    leaf("ai", "screens", "devices", "pages, phones and programs that the agent sees and uses", "browser simulator iphone ipad android chrome helium brave obscura x86sim xcode preview debug браузер симулятор айфон айпад андроид экран превью отладка"),
     leaf("ai", "chats", "message", "what is kept, and the same chats on your other computers", "history undo sync link история чаты синхронизация"),
     leaf("ai", "memory", "database", "what goes along with every chat", "facts skills profiles память факты навыки профили"),
     leaf("ai", "commands", "bookmark", "questions you ask often, each by its name", "prompts templates slash recipes custom шаблоны команды промпты заготовки"),
@@ -129,6 +131,7 @@ impl Settings {
         let to = to.clone();
         match PAGES[i].name {
             "agent" => cx.new(|cx| agent::Agent::new(to, window, cx)).into(),
+            "screens" => cx.new(|cx| screens::Screens::new(to, window, cx)).into(),
             "chats" => cx.new(|cx| chats::Kept::new(to, window, cx)).into(),
             "memory" => cx.new(|cx| memory::Memory::new(to, cx)).into(),
             "automation" => cx
@@ -482,6 +485,7 @@ mod tests {
     #[test]
     fn a_group_has_its_name_over_it() {
         assert_eq!((down(0), down(1)), (26., 68.));
-        assert_eq!(down(6) - down(5), 42. + 34.);
+        let i = place("appearance");
+        assert_eq!(down(i) - down(i - 1), 42. + 34.);
     }
 }

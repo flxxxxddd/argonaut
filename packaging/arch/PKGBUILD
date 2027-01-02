@@ -9,12 +9,16 @@ license=('MIT OR Apache-2.0')
 depends=(alsa-lib fontconfig gcc-libs glibc hicolor-icon-theme libxcb libxkbcommon libxkbcommon-x11 vulkan-icd-loader wayland)
 makedepends=(cmake git glslang pkgconf rust shaderc spirv-headers vulkan-headers)
 optdepends=(
+    'android-tools: android phones beside a chat'
     'bubblewrap: the fence around commands'
+    'chromium: pages beside a chat, any browser of its kind will do'
+    'ffmpeg: a video of what was done on a page'
     'git: projects, copies for helpers'
     'imagemagick: pictures in other formats'
     'libnotify: notices'
     'poppler: pdf files'
     'polkit: commands as root'
+    'xorg-server-xvfb: a hidden screen for programs that the agent tries'
 )
 provides=(argonaut)
 conflicts=(argonaut)
