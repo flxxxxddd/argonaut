@@ -3,7 +3,12 @@ mod common;
 use argonaut_engine::{list, s};
 use common::{Hub, server::*};
 use serde_json::{Value as V, json};
-use std::{fs, path::PathBuf, process::Command};
+use std::{
+    fs,
+    path::PathBuf,
+    process::Command,
+    time::{Duration, Instant},
+};
 
 const PAGE: &str = r#"<!doctype html><title>Shop</title><body style="margin:0;font:16px sans-serif">
 <h1>Shop</h1><label>Name <input id=n></label><button onclick="o.textContent='Hello '+n.value">Greet</button>
@@ -150,7 +155,13 @@ fn the_agent_uses_its_page_and_looks_at_its_work() {
             break;
         }
     }
-    assert!(!PathBuf::from(s(&seen["before"])).exists());
+    // the screen ends by itself, the pictures go with the chat
+    let old = PathBuf::from(s(&seen["before"]));
+    let until = Instant::now() + Duration::from_secs(10);
+    while old.exists() && Instant::now() < until {
+        std::thread::sleep(Duration::from_millis(20))
+    }
+    assert!(!old.exists());
 }
 
 #[test]
